@@ -461,7 +461,11 @@
      (1) 내 기물이 있는 칸
      (2) 내가 둘 수 있는 모든 합법수: 출발칸 + 도착칸(빈 칸·잡을 수 있는 상대 기물 칸)
      (3) 내가 체크 당했을 때: 체크를 건 상대 공격 기물이 있는 칸
+     (4) 내 폰의 정면 바로 앞 1칸 (상대 기물로 막혀 있어도 항상 보임)
+     (5) 백의 첫 수 직후(history 1수): 흑에게도 백이 둔 출발칸·도착칸 공개
+     (6) 직전 수에서 상대가 내 기물을 잡았다면: 상대가 출발한 칸 + 내 기물이 잡힌 칸 공개
      나머지는 전부 안개.
+     opts.moves: 지금까지 둔 수 목록(각 항목 {from,to,piece,captured,...}) — 선택.
   ------------------------------------------------------------------ */
   function emptyGrid(value) {
     var g = [];
@@ -473,13 +477,21 @@
     return g;
   }
 
-  function visibility(s, color) {
+  function visibility(s, color, opts) {
     var vis = emptyGrid(false), r, c, i;
     var b = s.board;
 
     for (r = 0; r < 8; r++) {
       for (c = 0; c < 8; c++) {
-        if (b[r][c] && colorOf(b[r][c]) === color) vis[r][c] = true;
+        var p = b[r][c];
+        if (p && colorOf(p) === color) {
+          vis[r][c] = true;
+          // 내 폰 정면 바로 앞 1칸은 막혀 있어도 항상 시야에 보인다.
+          if (typeOf(p) === "P") {
+            var frontR = r + pawnDir(color);
+            if (inside(frontR, c)) vis[frontR][c] = true;
+          }
+        }
       }
     }
 
@@ -493,6 +505,23 @@
     if (king && isAttacked(s, king.r, king.c, opponent(color))) {
       var atk = attackers(s, king.r, king.c, opponent(color));
       for (i = 0; i < atk.length; i++) vis[atk[i].r][atk[i].c] = true;
+    }
+
+    var hist = opts && opts.moves ? opts.moves : null;
+    var ply = hist ? hist.length : (opts && typeof opts.ply === "number" ? opts.ply : 0);
+    var last = hist && hist.length ? hist[hist.length - 1]
+      : (opts && opts.lastMove ? opts.lastMove : null);
+
+    // 백의 첫 수 직후 흑의 첫 턴: 백이 둔 출발칸과 도착칸(도착한 백 기물 포함)을 흑도 본다.
+    if (ply === 1 && color === BLACK && last && last.from && last.to) {
+      vis[last.from.r][last.from.c] = true;
+      vis[last.to.r][last.to.c] = true;
+    }
+
+    // 직전 수에서 상대가 내 기물을 잡았다면: 공격자 출발칸 + 내 기물이 잡힌 칸을 내 이번 턴 동안 공개.
+    if (last && last.captured && colorOf(last.captured) === color && last.from && last.to) {
+      vis[last.from.r][last.from.c] = true;
+      vis[last.to.r][last.to.c] = true;
     }
     return vis;
   }
@@ -582,24 +611,24 @@
 
   /* ---------------- consts ---------------- */
   var GLYPH = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+  var PIECE_NAME = { K: "킹", Q: "퀸", R: "룩", B: "비숍", N: "나이트", P: "폰" };
   var VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
   var CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   var THEME = {
-    frame: "#2b2118",
-    light: "#e8d6b0",
-    dark: "#b3854e",
-    fogA: "#111111",
-    fogB: "#161616",
-    grid: "rgba(70, 48, 26, 0.28)",
-    gridFog: "rgba(255, 255, 255, 0.045)",
-    label: "rgba(246, 236, 214, 0.5)",
-    select: "rgba(168, 71, 31, 0.30)",
-    dot: "rgba(40, 32, 18, 0.42)",
-    ring: "rgba(168, 71, 31, 0.9)",
-    lastFrom: "rgba(168, 71, 31, 0.14)",
-    lastTo: "rgba(168, 71, 31, 0.30)",
-    check: "rgba(214, 48, 38, 0.55)"
+    frameTop: "#382c21",
+    frameBottom: "#201913",
+    light: "#f3e8d2",
+    dark: "#bf9264",
+    fogA: "#171613",
+    fogB: "#121110",
+    dot: "rgba(52, 36, 18, 0.36)",
+    ring: "#e06a3c",
+    selectFill: "rgba(255, 214, 160, 0.26)",
+    selectStroke: "rgba(255, 176, 104, 0.95)",
+    lastFrom: "rgba(255, 206, 130, 0.20)",
+    lastTo: "rgba(255, 178, 96, 0.34)",
+    hoverFill: "rgba(255, 232, 180, 0.28)"
   };
 
   /* ---------------- DOM ---------------- */
@@ -618,6 +647,7 @@
 
   var btnExit = $("btn-exit");
   var btnResign = $("btn-resign");
+  var btnSound = $("btn-sound");
   var roomCodeBox = $("room-code-box");
   var roomCodeText = $("room-code-text");
   var btnCopyCode = $("btn-copy-code");
@@ -648,6 +678,10 @@
   var promoModal = $("promo-modal");
   var promoButtons = Array.prototype.slice.call(document.querySelectorAll(".promo-btn"));
 
+  var toastEl = $("capture-toast");
+  var toastIcon = $("capture-toast-icon");
+  var toastText = $("capture-toast-text");
+
   var UI = {};
   ["top", "bottom"].forEach(function (pos) {
     UI[pos] = {
@@ -662,6 +696,149 @@
     };
   });
 
+  /* ---------------- sound (Web Audio, 파일 없음) ---------------- */
+  var audioCtx = null, audioMaster = null, noiseBuf = null;
+  var soundOn = true;
+  try { soundOn = window.localStorage.getItem("fogChessSound") !== "off"; } catch (err) {}
+
+  function ensureAudio() {
+    if (!soundOn) return null;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AC();
+        audioMaster = audioCtx.createGain();
+        audioMaster.gain.value = 0.5;
+        audioMaster.connect(audioCtx.destination);
+      } catch (err) { audioCtx = null; return null; }
+    }
+    if (audioCtx.state === "suspended") {
+      try { audioCtx.resume(); } catch (err) {}
+    }
+    return audioCtx;
+  }
+
+  // 브라우저 자동재생 정책: 첫 클릭/터치/키 입력에서 AudioContext를 깨운다.
+  function unlockAudio() { if (soundOn) ensureAudio(); }
+  ["pointerdown", "mousedown", "touchstart", "keydown"].forEach(function (ev) {
+    window.addEventListener(ev, unlockAudio, { passive: true, capture: true });
+  });
+
+  function noiseSource(c) {
+    if (!noiseBuf) {
+      var len = Math.floor(c.sampleRate * 0.5);
+      noiseBuf = c.createBuffer(1, len, c.sampleRate);
+      var data = noiseBuf.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    var src = c.createBufferSource();
+    src.buffer = noiseBuf;
+    return src;
+  }
+
+  function playTap(c, when, opt) {
+    opt = opt || {};
+    var gain = opt.gain === undefined ? 0.5 : opt.gain;
+    var freq = opt.freq || 1500;
+    var dur = opt.dur || 0.07;
+
+    var src = noiseSource(c);
+    var bp = c.createBiquadFilter();
+    bp.type = "bandpass"; bp.frequency.value = freq; bp.Q.value = 0.9;
+    var ng = c.createGain();
+    ng.gain.setValueAtTime(0.0001, when);
+    ng.gain.exponentialRampToValueAtTime(gain, when + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    src.connect(bp); bp.connect(ng); ng.connect(audioMaster);
+    src.start(when); src.stop(when + dur + 0.03);
+
+    var osc = c.createOscillator();
+    var og = c.createGain();
+    var f0 = opt.thump || 190;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(f0, when);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, f0 * 0.45), when + dur * 1.1);
+    og.gain.setValueAtTime(0.0001, when);
+    og.gain.exponentialRampToValueAtTime(gain * 0.7, when + 0.005);
+    og.gain.exponentialRampToValueAtTime(0.0001, when + dur * 1.35);
+    osc.connect(og); og.connect(audioMaster);
+    osc.start(when); osc.stop(when + dur * 1.5 + 0.03);
+  }
+
+  function playNote(c, when, freq, dur, opt) {
+    opt = opt || {};
+    var osc = c.createOscillator();
+    osc.type = opt.type || "sine";
+    osc.frequency.setValueAtTime(freq, when);
+    if (opt.toFreq) osc.frequency.exponentialRampToValueAtTime(opt.toFreq, when + dur);
+    var g = c.createGain();
+    var peak = opt.gain === undefined ? 0.18 : opt.gain;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(peak, when + (opt.attack || 0.012));
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    osc.connect(g); g.connect(audioMaster);
+    osc.start(when); osc.stop(when + dur + 0.04);
+  }
+
+  function playSound(name) {
+    if (!soundOn) return;
+    var c = ensureAudio();
+    if (!c || c.state === "closed") return;
+    var t = c.currentTime + 0.01;
+
+    if (name === "move") {
+      // 나무 말을 보드에 놓는 짧고 경쾌한 '탁'
+      playTap(c, t, { freq: 1600, gain: 0.42, thump: 185, dur: 0.055 });
+    } else if (name === "capture") {
+      playTap(c, t, { freq: 980, gain: 0.66, thump: 140, dur: 0.11 });
+      playTap(c, t + 0.05, { freq: 2400, gain: 0.3, thump: 92, dur: 0.06 });
+      playNote(c, t + 0.012, 330, 0.17, { type: "triangle", gain: 0.11, toFreq: 220 });
+    } else if (name === "check") {
+      playNote(c, t, 784, 0.22, { type: "triangle", gain: 0.2 });
+      playNote(c, t + 0.13, 988, 0.34, { type: "triangle", gain: 0.2 });
+      playNote(c, t + 0.13, 523.25, 0.3, { type: "sine", gain: 0.09 });
+    } else if (name === "start") {
+      [392, 523.25, 659.25, 783.99].forEach(function (f, i) {
+        playNote(c, t + i * 0.075, f, 0.3, { type: "triangle", gain: 0.13 });
+      });
+    } else if (name === "win") {
+      [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+        playNote(c, t + i * 0.085, f, 0.44, { type: "triangle", gain: 0.16 });
+        playNote(c, t + i * 0.085, f / 2, 0.38, { type: "sine", gain: 0.07 });
+      });
+      playNote(c, t + 0.36, 1318.5, 0.5, { type: "sine", gain: 0.09 });
+    } else if (name === "lose") {
+      [392, 329.63, 261.63, 220].forEach(function (f, i) {
+        playNote(c, t + i * 0.1, f, 0.42, { type: "sine", gain: 0.15 });
+        playNote(c, t + i * 0.1, f / 2, 0.36, { type: "triangle", gain: 0.055 });
+      });
+    } else if (name === "draw") {
+      playNote(c, t, 440, 0.34, { type: "sine", gain: 0.15 });
+      playNote(c, t + 0.17, 440, 0.46, { type: "sine", gain: 0.13 });
+    } else if (name === "toggle") {
+      playNote(c, t, 660, 0.12, { type: "triangle", gain: 0.13 });
+    }
+  }
+
+  function syncSoundButton() {
+    if (!btnSound) return;
+    btnSound.classList.toggle("muted", !soundOn);
+    btnSound.setAttribute("aria-pressed", soundOn ? "true" : "false");
+    btnSound.setAttribute("aria-label", soundOn ? "소리 끄기" : "소리 켜기");
+    btnSound.title = soundOn ? "소리 끄기" : "소리 켜기";
+  }
+
+  if (btnSound) {
+    btnSound.addEventListener("click", function () {
+      soundOn = !soundOn;
+      try { window.localStorage.setItem("fogChessSound", soundOn ? "on" : "off"); } catch (err) {}
+      syncSoundButton();
+      if (soundOn) { ensureAudio(); playSound("toggle"); }
+    });
+  }
+  syncSoundButton();
+
   /* ---------------- state ---------------- */
   var mode = null;                 // 'offline' | 'online' | null
   var timeLimit = 60;              // 0 = 무제한
@@ -671,7 +848,8 @@
   var selection = null;            // {r,c}
   var over = null;                 // {type, winner}
   var revealAll = false;
-  var lastMove = null;             // {from,to}
+  var lastMove = null;             // move object {from,to,captured,piece,...}
+  var moveHistory = [];            // 지금까지 둔 수 (시야 규칙에 사용)
   var capturedBy = { w: [], b: [] };
   var wins = { w: 0, b: 0 };
   var pendingPromo = null;         // {from,to}
@@ -683,13 +861,28 @@
   var roomRef = null, roomId = null, mySeat = null, roomData = null;
   var roomStatus = null;
   var appliedKey = "";
+  var appliedRound = -1;
   var turnStartedAt = null;
   var timeoutWritten = false;
   var opponentLeftShown = false;
   var lastRound = -1;
 
-  // 온라인 대전 상태
+  // 애니메이션 / 드래그 / 안개 / 토스트
+  var anims = [];                  // {kind:'move'|'capture'|'return', ...}
+  var dragInfo = null;
+  var hoverTarget = null;
+  var pendingOfflineMove = null;
+  var fog = null, fogReady = false;
+  var lastMoveAt = 0, captureAt = 0;
+  var toastTimer = null, toastHideTimer = null;
+  var rafId = 0, lastTs = 0;
+  var spriteCache = {}, spriteKey = "";
+
   var isMine = function (p) { return !!p && FC.colorOf(p) === myColor; };
+
+  function nowMs() {
+    return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+  }
 
   /* ---------------- layout ---------------- */
   function layout() {
@@ -716,6 +909,12 @@
     margin = Math.round(size * 0.042);
     cell = (size - margin * 2) / 8;
     render();
+    ensureLoop();
+  }
+
+  function relayoutSoon() {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(function () { layout(); });
+    else layout();
   }
 
   /* ---------------- geometry ---------------- */
@@ -724,6 +923,12 @@
 
   function cellRect(dr, dc) {
     return { x: margin + dc * cell, y: margin + dr * cell, w: cell, h: cell };
+  }
+
+  function squareCenter(r, c) {
+    var d = disp(r, c);
+    var rect = cellRect(d.r, d.c);
+    return { x: rect.x + cell / 2, y: rect.y + cell / 2 };
   }
 
   function pointToCell(x, y) {
@@ -756,7 +961,7 @@
 
   function computeVisibility(color) {
     if (revealAll) return FC.emptyGrid(true);
-    return FC.visibility(state, color);
+    return FC.visibility(state, color, { moves: moveHistory });
   }
 
   function targetsFrom(sel) {
@@ -799,145 +1004,64 @@
     return m + ":" + (s < 10 ? "0" + s : s);
   }
 
-  /* ---------------- render ---------------- */
-  function render() {
+  /* ---------------- animation loop / fog ---------------- */
+  function ensureLoop() {
+    if (rafId) return;
+    if (typeof requestAnimationFrame !== "function") return;
+    lastTs = 0;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function requestRender() {
+    if (typeof requestAnimationFrame !== "function") { render(); return; }
+    ensureLoop();
+  }
+
+  function frame(ts) {
+    rafId = 0;
+    if (!mode || gameSec.hidden) { lastTs = 0; return; }
+    var dt = lastTs ? Math.min(0.05, Math.max(0, (ts - lastTs) / 1000)) : 0.016;
+    lastTs = ts;
+    updateFog(dt);
+    render(ts);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function updateFog(dt) {
     if (!size) return;
-    var view = viewColor();
-    var vis = computeVisibility(view);
-    var targets = targetsFrom(selection);
-    var destMap = {};
-    for (var t = 0; t < targets.length; t++) {
-      var key = targets[t].to.r + "," + targets[t].to.c;
-      destMap[key] = targets[t];
-    }
-
-    ctx.clearRect(0, 0, size, size);
-
-    // 보드 프레임
-    ctx.fillStyle = THEME.frame;
-    roundRect(0, 0, size, size, 10);
-    ctx.fill();
-
-    var dr, dc, r, c, rect, isLight;
-
-    // 사각형
-    for (dr = 0; dr < 8; dr++) {
-      for (dc = 0; dc < 8; dc++) {
-        var pos = undisp(dr, dc);
-        rect = cellRect(dr, dc);
-        isLight = (pos.r + pos.c) % 2 === 0;
-        ctx.fillStyle = isLight ? THEME.light : THEME.dark;
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    // 오프라인 가림막 뒤에서는 안개 전환을 잠시 멈춰 두어, 가림막을 걷을 때 페이드가 보이게 한다.
+    if (mode === "offline" && curtainVisible && fogReady) return;
+    var vis = computeVisibility(viewColor());
+    if (!fogReady || !fog) {
+      fog = [];
+      for (var r = 0; r < 8; r++) {
+        var row = [];
+        for (var c = 0; c < 8; c++) row.push(vis[r][c] ? 0 : 1);
+        fog.push(row);
       }
+      fogReady = true;
+      return;
     }
-
-    // 마지막 수 표시 (보이는 칸만)
-    if (lastMove) {
-      if (vis[lastMove.from.r][lastMove.from.c]) {
-        rect = cellRect(disp(lastMove.from.r, lastMove.from.c).r, disp(lastMove.from.r, lastMove.from.c).c);
-        ctx.fillStyle = THEME.lastFrom;
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+    var k = 1 - Math.exp(-dt * 16);
+    for (var rr = 0; rr < 8; rr++) {
+      for (var cc = 0; cc < 8; cc++) {
+        var target = vis[rr][cc] ? 0 : 1;
+        var cur = fog[rr][cc];
+        if (cur !== target) {
+          cur += (target - cur) * k;
+          if (Math.abs(target - cur) < 0.01) cur = target;
+          fog[rr][cc] = cur;
+        }
       }
-      if (vis[lastMove.to.r][lastMove.to.c]) {
-        rect = cellRect(disp(lastMove.to.r, lastMove.to.c).r, disp(lastMove.to.r, lastMove.to.c).c);
-        ctx.fillStyle = THEME.lastTo;
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      }
-    }
-
-    // 선택 칸
-    if (selection) {
-      var dsel = disp(selection.r, selection.c);
-      rect = cellRect(dsel.r, dsel.c);
-      ctx.fillStyle = THEME.select;
-      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-    }
-
-    // 체크 표시 (내 킹)
-    if (!over && FC.inCheck(state, view)) {
-      var king = FC.findKing(state.board, view);
-      if (king) {
-        var dk = disp(king.r, king.c);
-        rect = cellRect(dk.r, dk.c);
-        var grad = ctx.createRadialGradient(
-          rect.x + cell / 2, rect.y + cell / 2, cell * 0.1,
-          rect.x + cell / 2, rect.y + cell / 2, cell * 0.62
-        );
-        grad.addColorStop(0, THEME.check);
-        grad.addColorStop(1, "rgba(214,48,38,0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      }
-    }
-
-    // 합법수 표시
-    for (var dk2 in destMap) {
-      if (!Object.prototype.hasOwnProperty.call(destMap, dk2)) continue;
-      var parts = dk2.split(",");
-      var tr = Number(parts[0]), tc = Number(parts[1]);
-      var d = disp(tr, tc);
-      rect = cellRect(d.r, d.c);
-      var cx = rect.x + cell / 2, cy = rect.y + cell / 2;
-      if (!state.board[tr][tc]) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(2.5, cell * 0.13), 0, Math.PI * 2);
-        ctx.fillStyle = THEME.dot;
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.lineWidth = Math.max(2, cell * 0.07);
-        ctx.strokeStyle = THEME.ring;
-        ctx.arc(cx, cy, cell * 0.41, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-
-    // 기물 (보이는 칸만)
-    for (r = 0; r < 8; r++) {
-      for (c = 0; c < 8; c++) {
-        var p = state.board[r][c];
-        if (!p) continue;
-        if (!vis[r][c]) continue;
-        drawPiece(r, c, p);
-      }
-    }
-
-    // 안개
-    for (dr = 0; dr < 8; dr++) {
-      for (dc = 0; dc < 8; dc++) {
-        var pos2 = undisp(dr, dc);
-        if (vis[pos2.r][pos2.c]) continue;
-        rect = cellRect(dr, dc);
-        ctx.fillStyle = (pos2.r + pos2.c) % 2 === 0 ? THEME.fogA : THEME.fogB;
-        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-      }
-    }
-
-    // 격자
-    ctx.lineWidth = 1;
-    for (dr = 0; dr < 8; dr++) {
-      for (dc = 0; dc < 8; dc++) {
-        var pos3 = undisp(dr, dc);
-        rect = cellRect(dr, dc);
-        ctx.strokeStyle = vis[pos3.r][pos3.c] ? THEME.grid : THEME.gridFog;
-        ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1);
-      }
-    }
-
-    // 좌표 라벨
-    ctx.font = Math.max(8, Math.round(size * 0.022)) + 'px "Noto Sans KR", sans-serif';
-    ctx.fillStyle = THEME.label;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (var i = 0; i < 8; i++) {
-      var filePos = undisp(7, i);
-      ctx.fillText("abcdefgh"[filePos.c], margin + i * cell + cell / 2, size - margin / 2);
-      var rankPos = undisp(i, 0);
-      ctx.fillText(String(8 - rankPos.r), margin / 2, margin + i * cell + cell / 2);
     }
   }
 
-  function roundRect(x, y, w, h, r) {
+  /* ---------------- drawing helpers ---------------- */
+  function sqKey(r, c) { return r + "," + c; }
+  function easeOutCubic(p) { var q = 1 - p; return 1 - q * q * q; }
+
+  function roundRectPath(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + r, y);
     ctx.lineTo(x + w - r, y);
@@ -951,27 +1075,377 @@
     ctx.closePath();
   }
 
-  function drawPiece(r, c, piece) {
-    var d = disp(r, c);
-    var rect = cellRect(d.r, d.c);
-    var cx = rect.x + cell / 2;
-    var cy = rect.y + cell / 2 + cell * 0.02;
+  // 기물 스프라이트(입체감 있는 토큰)를 한 번 그려 캐시한다.
+  function currentSpriteKey() {
+    return Math.round(cell * 100) + ":" + (window.devicePixelRatio || 1);
+  }
+
+  function paintPiece(g, cx, cy, piece, cellPx) {
     var white = FC.colorOf(piece) === "w";
     var glyph = GLYPH[FC.typeOf(piece)] || "?";
+    var rad = cellPx * 0.345;
 
-    ctx.font = Math.round(cell * 0.84) + 'px "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", serif';
+    // 바닥 그림자
+    g.beginPath();
+    g.ellipse(cx, cy + rad * 0.78, rad * 0.86, rad * 0.3, 0, 0, Math.PI * 2);
+    g.fillStyle = "rgba(22, 12, 4, 0.30)";
+    g.fill();
+
+    // 토큰 몸체
+    var body = g.createRadialGradient(cx - rad * 0.38, cy - rad * 0.48, rad * 0.08, cx, cy, rad * 1.18);
+    if (white) {
+      body.addColorStop(0, "#ffffff");
+      body.addColorStop(0.55, "#f7ecd8");
+      body.addColorStop(1, "#d4c19c");
+    } else {
+      body.addColorStop(0, "#6e6459");
+      body.addColorStop(0.5, "#352e27");
+      body.addColorStop(1, "#100d0a");
+    }
+    g.beginPath();
+    g.arc(cx, cy, rad, 0, Math.PI * 2);
+    g.fillStyle = body;
+    g.fill();
+    g.lineWidth = Math.max(1, cellPx * 0.028);
+    g.strokeStyle = white ? "rgba(122, 96, 58, 0.55)" : "rgba(0, 0, 0, 0.65)";
+    g.stroke();
+
+    // 윗면 하이라이트
+    g.beginPath();
+    g.arc(cx, cy, rad * 0.85, Math.PI * 1.08, Math.PI * 1.7);
+    g.lineWidth = Math.max(1, rad * 0.09);
+    g.lineCap = "round";
+    g.strokeStyle = white ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 255, 255, 0.24)";
+    g.stroke();
+
+    // 기물 글리프
+    var fs = Math.max(8, Math.round(rad * 1.56));
+    g.font = "600 " + fs + 'px "Noto Sans Symbols 2", "Segoe UI Symbol", "DejaVu Sans", serif';
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = white ? "rgba(70, 46, 18, 0.22)" : "rgba(0, 0, 0, 0.55)";
+    g.fillText(glyph, cx + rad * 0.035, cy + rad * 0.1);
+
+    var gg = g.createLinearGradient(cx, cy - rad * 0.62, cx, cy + rad * 0.62);
+    if (white) {
+      gg.addColorStop(0, "#5c472f");
+      gg.addColorStop(1, "#2c2113");
+    } else {
+      gg.addColorStop(0, "#fff8ea");
+      gg.addColorStop(1, "#d7c4a0");
+    }
+    g.fillStyle = gg;
+    g.fillText(glyph, cx, cy + rad * 0.02);
+  }
+
+  function getSprite(piece) {
+    var key = currentSpriteKey();
+    if (spriteKey !== key) { spriteCache = {}; spriteKey = key; }
+    if (spriteCache[piece]) return spriteCache[piece];
+
+    var ss = Math.max(2, Math.ceil(window.devicePixelRatio || 1));
+    var box = cell * 1.14;
+    var cv = document.createElement("canvas");
+    cv.width = Math.ceil(box * ss);
+    cv.height = Math.ceil(box * ss);
+    var g = cv.getContext("2d");
+    g.setTransform(ss, 0, 0, ss, 0, 0);
+    paintPiece(g, box / 2, box / 2, piece, cell);
+    var sp = { canvas: cv, box: box };
+    spriteCache[piece] = sp;
+    return sp;
+  }
+
+  function drawPieceAt(cx, cy, piece, scale, alpha, lifted) {
+    if (!piece) return;
+    scale = scale === undefined ? 1 : scale;
+    alpha = alpha === undefined ? 1 : alpha;
+    if (alpha <= 0.01) return;
+    var sp = getSprite(piece);
+    var w = sp.box * scale, h = sp.box * scale;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (lifted) {
+      ctx.shadowColor = "rgba(20, 10, 0, 0.35)";
+      ctx.shadowBlur = cell * 0.16;
+      ctx.shadowOffsetY = cell * 0.07;
+    }
+    ctx.drawImage(sp.canvas, cx - w / 2, cy - h / 2, w, h);
+    ctx.restore();
+  }
+
+  function highlightTile(sqPos, vis, color, gap, rad) {
+    if (!sqPos || !vis[sqPos.r][sqPos.c]) return;
+    var d = disp(sqPos.r, sqPos.c);
+    var rect = cellRect(d.r, d.c);
+    ctx.fillStyle = color;
+    roundRectPath(rect.x + gap, rect.y + gap, rect.w - gap * 2, rect.h - gap * 2, rad);
+    ctx.fill();
+  }
+
+  function drawRevealPulse(sqPos, t, phase, gap, rad) {
+    if (!sqPos) return;
+    if (fog && fog[sqPos.r][sqPos.c] > 0.5) return;
+    var d = disp(sqPos.r, sqPos.c);
+    var rect = cellRect(d.r, d.c);
+    var p = 0.5 + 0.5 * Math.sin(t / 300 + phase * 1.3);
+    ctx.save();
+    ctx.lineWidth = Math.max(2, cell * 0.065);
+    ctx.strokeStyle = "rgba(255, 198, 108, " + (0.55 + 0.4 * p).toFixed(3) + ")";
+    ctx.shadowColor = "rgba(255, 180, 80, 0.8)";
+    ctx.shadowBlur = cell * 0.18;
+    roundRectPath(rect.x + gap * 1.5, rect.y + gap * 1.5, rect.w - gap * 3, rect.h - gap * 3, rad);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ---------------- render ---------------- */
+  function render(ts) {
+    if (!size) return;
+    var t = typeof ts === "number" ? ts : nowMs();
+    var view = viewColor();
+    var vis = computeVisibility(view);
+
+    if (!fogReady) updateFog(0);
+
+    var targets = targetsFrom(selection);
+    var dests = {};
+    var keys = [];
+    for (var ti = 0; ti < targets.length; ti++) {
+      var dk = sqKey(targets[ti].to.r, targets[ti].to.c);
+      if (!dests[dk]) { dests[dk] = targets[ti]; keys.push(dk); }
+    }
+
+    if (anims.length) {
+      anims = anims.filter(function (a) { return t < a.start + a.dur; });
+    }
+
+    ctx.clearRect(0, 0, size, size);
+
+    // 보드 프레임
+    var fg = ctx.createLinearGradient(0, 0, 0, size);
+    fg.addColorStop(0, THEME.frameTop);
+    fg.addColorStop(1, THEME.frameBottom);
+    ctx.fillStyle = fg;
+    roundRectPath(0, 0, size, size, Math.max(10, size * 0.04));
+    ctx.fill();
+
+    var gap = Math.max(1, cell * 0.03);
+    var rad = Math.max(3, cell * 0.16);
+    var dr, dc, r, c, pos, rect;
+
+    // 타일
+    for (dr = 0; dr < 8; dr++) {
+      for (dc = 0; dc < 8; dc++) {
+        pos = undisp(dr, dc);
+        rect = cellRect(dr, dc);
+        ctx.fillStyle = (pos.r + pos.c) % 2 === 0 ? THEME.light : THEME.dark;
+        roundRectPath(rect.x + gap, rect.y + gap, rect.w - gap * 2, rect.h - gap * 2, rad);
+        ctx.fill();
+      }
+    }
+
+    // 마지막 수 / 선택 칸 바탕
+    if (lastMove) {
+      highlightTile(lastMove.from, vis, THEME.lastFrom, gap, rad);
+      highlightTile(lastMove.to, vis, THEME.lastTo, gap, rad);
+    }
+    if (selection) highlightTile(selection, vis, THEME.selectFill, gap, rad);
+
+    // 정적 기물
+    var skip = {};
+    for (var ai = 0; ai < anims.length; ai++) {
+      var an = anims[ai];
+      if (an.kind === "move" || an.kind === "return") skip[sqKey(an.to.r, an.to.c)] = true;
+    }
+    for (r = 0; r < 8; r++) {
+      for (c = 0; c < 8; c++) {
+        var p = state.board[r][c];
+        if (!p) continue;
+        if (skip[sqKey(r, c)]) continue;
+        if (fog && fog[r][c] > 0.985) continue;
+        var ctr = squareCenter(r, c);
+        drawPieceAt(ctr.x, ctr.y, p, 1, 1, false);
+      }
+    }
+
+    // 안개 페이드 오버레이
+    if (fog) {
+      for (dr = 0; dr < 8; dr++) {
+        for (dc = 0; dc < 8; dc++) {
+          pos = undisp(dr, dc);
+          var a = fog[pos.r][pos.c];
+          if (a <= 0.004) continue;
+          rect = cellRect(dr, dc);
+          ctx.globalAlpha = a;
+          ctx.fillStyle = (pos.r + pos.c) % 2 === 0 ? THEME.fogA : THEME.fogB;
+          roundRectPath(rect.x + gap, rect.y + gap, rect.w - gap * 2, rect.h - gap * 2, rad);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 선택 칸 글로우 테두리
+    if (selection) {
+      var ds = disp(selection.r, selection.c);
+      var srect = cellRect(ds.r, ds.c);
+      ctx.save();
+      ctx.shadowColor = "rgba(255, 168, 96, 0.75)";
+      ctx.shadowBlur = cell * 0.18;
+      ctx.lineWidth = Math.max(2, cell * 0.06);
+      ctx.strokeStyle = THEME.selectStroke;
+      roundRectPath(srect.x + gap * 1.5, srect.y + gap * 1.5, srect.w - gap * 3, srect.h - gap * 3, rad);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 드래그 중 합법 칸 강조
+    if (dragInfo && dragInfo.active) {
+      for (var ki = 0; ki < keys.length; ki++) {
+        var tm = dests[keys[ki]];
+        highlightTile(tm.to, vis, THEME.hoverFill, gap, rad);
+      }
+      if (hoverTarget) {
+        var dh = disp(hoverTarget.r, hoverTarget.c);
+        var rh = cellRect(dh.r, dh.c);
+        ctx.save();
+        ctx.shadowColor = "rgba(255, 220, 150, 0.85)";
+        ctx.shadowBlur = cell * 0.2;
+        ctx.lineWidth = Math.max(2, cell * 0.07);
+        ctx.strokeStyle = "rgba(255, 240, 205, 0.95)";
+        roundRectPath(rh.x + gap * 1.5, rh.y + gap * 1.5, rh.w - gap * 3, rh.h - gap * 3, rad);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 합법수 표시 (점 / 잡기 링)
+    for (var di = 0; di < keys.length; di++) {
+      var m = dests[keys[di]];
+      var tr = m.to.r, tc = m.to.c;
+      var d = disp(tr, tc);
+      rect = cellRect(d.r, d.c);
+      var cx = rect.x + cell / 2, cy = rect.y + cell / 2;
+      if (!state.board[tr][tc]) {
+        var pulse = 1 + 0.07 * Math.sin(t / 340 + tr + tc);
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(3, cell * 0.125) * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = THEME.dot;
+        ctx.fill();
+      } else {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.40, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(2.2, cell * 0.075);
+        ctx.strokeStyle = THEME.ring;
+        ctx.shadowColor = "rgba(224, 106, 60, 0.7)";
+        ctx.shadowBlur = cell * 0.16;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 체크 펄스
+    if (!over && FC.inCheck(state, view)) {
+      var king = FC.findKing(state.board, view);
+      if (king) {
+        var dk = disp(king.r, king.c);
+        rect = cellRect(dk.r, dk.c);
+        var kcx = rect.x + cell / 2, kcy = rect.y + cell / 2;
+        var kp = 0.55 + 0.45 * Math.sin(t / 230);
+        var kg = ctx.createRadialGradient(kcx, kcy, cell * 0.08, kcx, kcy, cell * 0.74);
+        kg.addColorStop(0, "rgba(236, 68, 54, " + (0.62 * kp).toFixed(3) + ")");
+        kg.addColorStop(0.62, "rgba(236, 68, 54, " + (0.22 * kp).toFixed(3) + ")");
+        kg.addColorStop(1, "rgba(236, 68, 54, 0)");
+        ctx.fillStyle = kg;
+        roundRectPath(rect.x + gap, rect.y + gap, rect.w - gap * 2, rect.h - gap * 2, rad);
+        ctx.fill();
+        ctx.save();
+        ctx.lineWidth = Math.max(1.5, cell * 0.045);
+        ctx.strokeStyle = "rgba(255, 120, 104, " + (0.55 + 0.4 * kp).toFixed(3) + ")";
+        roundRectPath(rect.x + gap * 1.5, rect.y + gap * 1.5, rect.w - gap * 3, rect.h - gap * 3, rad);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 직전 수 도착 펄스
+    if (lastMove && lastMoveAt) {
+      var age = t - lastMoveAt;
+      if (age >= 0 && age < 520) {
+        var pa = 1 - age / 520;
+        var dl = disp(lastMove.to.r, lastMove.to.c);
+        var rl = cellRect(dl.r, dl.c);
+        ctx.save();
+        ctx.lineWidth = Math.max(1.5, cell * 0.05);
+        ctx.strokeStyle = "rgba(255, 190, 110, " + (0.65 * pa).toFixed(3) + ")";
+        var grow = (1 - pa) * cell * 0.22;
+        roundRectPath(rl.x + gap + grow, rl.y + gap + grow, rl.w - (gap + grow) * 2, rl.h - (gap + grow) * 2, rad);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 포획 공개 칸(공격자 출발칸 · 내 기물이 잡힌 칸) 펄스
+    var lastHist = moveHistory.length ? moveHistory[moveHistory.length - 1] : null;
+    if (lastHist && lastHist.captured && FC.colorOf(lastHist.captured) === view) {
+      drawRevealPulse(lastHist.from, t, 0, gap, rad);
+      drawRevealPulse(lastHist.to, t, 1, gap, rad);
+    }
+    if (captureAt && lastHist && lastHist.to) {
+      var cage = t - captureAt;
+      if (cage >= 0 && cage < 720) {
+        var cp = cage / 720;
+        var cdd = disp(lastHist.to.r, lastHist.to.c);
+        var crr = cellRect(cdd.r, cdd.c);
+        ctx.save();
+        ctx.lineWidth = Math.max(1.5, cell * 0.05) * (1 - cp * 0.5);
+        ctx.strokeStyle = "rgba(255, 176, 84, " + (0.75 * (1 - cp)).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.arc(crr.x + cell / 2, crr.y + cell / 2, cell * (0.28 + cp * 0.55), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 이동·포획·복귀 애니메이션 기물
+    for (var aj = 0; aj < anims.length; aj++) {
+      var a2 = anims[aj];
+      var raw = Math.max(0, Math.min(1, (t - a2.start) / a2.dur));
+      if (a2.kind === "capture") {
+        var capC = squareCenter(a2.to.r, a2.to.c);
+        drawPieceAt(capC.x, capC.y, a2.piece, 1 - raw * 0.32, 1 - raw, false);
+      } else if (a2.kind === "move") {
+        var fC = squareCenter(a2.from.r, a2.from.c);
+        var tC = squareCenter(a2.to.r, a2.to.c);
+        var e = easeOutCubic(raw);
+        drawPieceAt(fC.x + (tC.x - fC.x) * e, fC.y + (tC.y - fC.y) * e, a2.piece,
+          1 + 0.12 * Math.sin(Math.PI * raw), 1, raw > 0.15 && raw < 0.9);
+      } else if (a2.kind === "return") {
+        var tC2 = squareCenter(a2.to.r, a2.to.c);
+        var e2 = easeOutCubic(raw);
+        drawPieceAt(a2.x + (tC2.x - a2.x) * e2, a2.y + (tC2.y - a2.y) * e2, a2.piece,
+          1.08 - 0.08 * e2, 1, true);
+      }
+    }
+
+    // 드래그 중인 기물 (포인터를 따라감)
+    if (dragInfo && dragInfo.active && dragInfo.piece) {
+      drawPieceAt(dragInfo.x, dragInfo.y, dragInfo.piece, 1.16, 1, true);
+    }
+
+    // 좌표 라벨
+    ctx.font = Math.max(8, Math.round(size * 0.023)) + 'px "Noto Sans KR", sans-serif';
+    ctx.fillStyle = "rgba(246, 236, 214, 0.55)";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-
-    ctx.fillStyle = "rgba(0,0,0,0.26)";
-    ctx.fillText(glyph, cx + cell * 0.025, cy + cell * 0.045);
-
-    ctx.fillStyle = white ? "#fdf8ec" : "#221a12";
-    ctx.fillText(glyph, cx, cy);
-
-    ctx.lineWidth = Math.max(1, cell * 0.035);
-    ctx.strokeStyle = white ? "rgba(58, 40, 20, 0.75)" : "rgba(238, 226, 200, 0.5)";
-    ctx.strokeText(glyph, cx, cy);
+    for (var i = 0; i < 8; i++) {
+      var filePos = undisp(7, i);
+      ctx.fillText("abcdefgh"[filePos.c], margin + i * cell + cell / 2, size - margin / 2);
+      var rankPos = undisp(i, 0);
+      ctx.fillText(String(8 - rankPos.r), margin / 2, margin + i * cell + cell / 2);
+    }
   }
 
   /* ---------------- strips / hint ---------------- */
@@ -1057,7 +1531,7 @@
     } else if (mode === "offline") {
       if (curtainVisible) msg = "턴을 넘기는 중입니다.";
       else {
-        msg = colorName(state.turn) + " 차례 — 기물을 선택하세요.";
+        msg = colorName(state.turn) + " 차례 — 기물을 클릭하거나 드래그하세요.";
         strong = true;
         if (FC.inCheck(state, state.turn)) msg = "체크! " + colorName(state.turn) + " 킹을 지켜야 합니다.";
       }
@@ -1065,7 +1539,7 @@
       if (roomStatus !== "playing") {
         msg = roomId ? "상대를 기다리는 중입니다. 방 코드를 공유하세요." : "방을 만들거나 상대의 코드를 입력하세요.";
       } else if (state.turn === myColor) {
-        msg = "당신의 차례입니다 (" + colorName(myColor) + ") — 기물을 선택하세요.";
+        msg = "당신의 차례입니다 (" + colorName(myColor) + ") — 클릭 또는 드래그로 이동";
         strong = true;
         if (FC.inCheck(state, myColor)) msg = "체크! 킹을 지켜야 합니다.";
         else if (remainingMs(myColor) !== null && remainingMs(myColor) <= 0) msg = "시간이 초과되었습니다. 상대가 종료를 처리합니다.";
@@ -1105,6 +1579,97 @@
     }
   }
 
+  /* ---------------- capture toast ---------------- */
+  function josa(word, withBatchim, without) {
+    if (!word) return "";
+    var code = word.charCodeAt(word.length - 1);
+    var has = (code - 0xAC00) % 28 !== 0;
+    return word + (has ? withBatchim : without);
+  }
+
+  function hideToast() {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    if (toastHideTimer) { clearTimeout(toastHideTimer); toastHideTimer = null; }
+    if (toastEl) {
+      toastEl.classList.remove("show");
+      toastEl.hidden = true;
+    }
+  }
+
+  function showCaptureToast(move) {
+    if (!toastEl || !move || !move.captured) return;
+    var byColor = FC.colorOf(move.piece);
+    var victimColor = FC.colorOf(move.captured);
+    var byGlyph = GLYPH[FC.typeOf(move.piece)] || "";
+    var vicGlyph = GLYPH[FC.typeOf(move.captured)] || "";
+    var byName = PIECE_NAME[FC.typeOf(move.piece)] || "기물";
+    var vicName = PIECE_NAME[FC.typeOf(move.captured)] || "기물";
+    var text = colorName(byColor) + " " + byGlyph + " " + josa(byName, "이", "가") + " " +
+      colorName(victimColor) + " " + vicGlyph + " " + josa(vicName, "을", "를") + " 잡았어요";
+
+    toastIcon.textContent = vicGlyph;
+    toastIcon.className = "capture-toast-icon " + victimColor;
+    toastText.textContent = text;
+
+    toastEl.hidden = false;
+    toastEl.classList.remove("show");
+    void toastEl.offsetWidth;
+    toastEl.classList.add("show");
+
+    if (toastTimer) clearTimeout(toastTimer);
+    if (toastHideTimer) clearTimeout(toastHideTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove("show");
+      toastHideTimer = setTimeout(function () { toastEl.hidden = true; }, 340);
+    }, 2600);
+  }
+
+  /* ---------------- animations ---------------- */
+  function startMoveAnim(move) {
+    if (!move) return;
+    var t = nowMs();
+    var placed = move.piece;
+    if (move.promo && move.piece) placed = FC.colorOf(move.piece) + move.promo;
+
+    if (move.captured) {
+      var capSq = move.ep ? { r: move.from.r, c: move.to.c } : { r: move.to.r, c: move.to.c };
+      anims.push({ kind: "capture", piece: move.captured, to: capSq, start: t, dur: 230 });
+    }
+    anims.push({ kind: "move", piece: placed, from: move.from, to: move.to, start: t, dur: 215 });
+
+    if (move.castle === "K" || move.castle === "Q") {
+      var home = move.from.r;
+      var rookPiece = (move.piece ? FC.colorOf(move.piece) : "w") + "R";
+      if (move.castle === "K") anims.push({ kind: "move", piece: rookPiece, from: { r: home, c: 7 }, to: { r: home, c: 5 }, start: t + 18, dur: 215 });
+      else anims.push({ kind: "move", piece: rookPiece, from: { r: home, c: 0 }, to: { r: home, c: 3 }, start: t + 18, dur: 215 });
+    }
+  }
+
+  function onMoveShown(move) {
+    if (!move) return;
+    lastMoveAt = nowMs();
+    startMoveAnim(move);
+    if (move.captured) {
+      captureAt = nowMs();
+      showCaptureToast(move);
+    }
+    requestRender();
+  }
+
+  function resetBoardExtras() {
+    moveHistory = [];
+    anims = [];
+    dragInfo = null;
+    hoverTarget = null;
+    pendingOfflineMove = null;
+    fog = null;
+    fogReady = false;
+    lastMoveAt = 0;
+    captureAt = 0;
+    hideToast();
+    if (canvas) canvas.classList.remove("dragging");
+  }
+
   /* ---------------- game flow ---------------- */
   function newOfflineGame() {
     mode = "offline";
@@ -1117,6 +1682,7 @@
     capturedBy = { w: [], b: [] };
     pendingPromo = null;
     offlineDeadline = null;
+    resetBoardExtras();
     hideResult();
     promoModal.hidden = true;
 
@@ -1132,6 +1698,7 @@
     updateStrips();
     updateHint();
     showCurtain(state.turn);
+    playSound("start");
   }
 
   function enterOfflineMode() {
@@ -1155,10 +1722,12 @@
     roomId = null;
     mySeat = null;
     appliedKey = "";
+    appliedRound = -1;
     lastRound = -1;
     turnStartedAt = null;
     timeoutWritten = false;
     opponentLeftShown = false;
+    resetBoardExtras();
     detachRoom(true);
 
     gameSec.hidden = false;
@@ -1188,21 +1757,28 @@
     state = FC.initialState();
     selection = null;
     hideResult();
+    resetBoardExtras();
     curtain.hidden = true;
     curtainVisible = false;
     promoModal.hidden = true;
     gameSec.hidden = true;
     setupSec.hidden = false;
+    canvas.style.width = "";
+    canvas.style.height = "";
     layout();
+    render();
   }
 
   function resetScores() { wins = { w: 0, b: 0 }; }
 
   function finishGame(res) {
     if (over && over.type === res.type && over.winner === res.winner) return;
+    var wasOver = !!over;
     over = res;
     revealAll = true;
     selection = null;
+    pendingPromo = null;
+    promoModal.hidden = true;
     offlineDeadline = null;
     if (curtainVisible) { curtain.hidden = true; curtainVisible = false; }
     if (res.winner && res.type !== "left") wins[res.winner] = (wins[res.winner] || 0) + 1;
@@ -1213,17 +1789,39 @@
     resultSub.textContent = resultLine(res);
     resultBar.hidden = false;
 
+    if (!wasOver) {
+      (function () {
+        var snd;
+        if (!res.winner) snd = "draw";
+        else if (mode === "online") snd = res.winner === myColor ? "win" : "lose";
+        else snd = "win";
+        setTimeout(function () { playSound(snd); }, 180);
+      })();
+    }
+
+    layout();
     updateStrips();
     updateHint();
-    render();
+    requestRender();
   }
 
-  function hideResult() { resultBar.hidden = true; }
+  function hideResult() {
+    if (!resultBar.hidden) {
+      resultBar.hidden = true;
+      if (!gameSec.hidden) relayoutSoon();
+    } else {
+      resultBar.hidden = true;
+    }
+  }
 
   /* ---------------- movement ---------------- */
-  function selectCell(cellPos) {
-    selection = cellPos;
-    render();
+  function playMoveSound(move, st) {
+    if (!move) return;
+    playSound(move.captured ? "capture" : "move");
+    if (st && st.over) return;
+    if (FC.inCheck(state, state.turn)) {
+      setTimeout(function () { playSound("check"); }, 150);
+    }
   }
 
   function tryMove(from, to) {
@@ -1250,7 +1848,8 @@
       capturedBy[FC.colorOf(move.piece)].push(move.captured);
     }
     state = res.state;
-    lastMove = { from: move.from, to: move.to };
+    moveHistory.push(move);
+    lastMove = move;
     selection = null;
     pendingPromo = null;
     promoModal.hidden = true;
@@ -1258,11 +1857,15 @@
     var st = FC.status(state);
 
     if (mode === "offline") {
-      render();
-      updateStrips();
+      playMoveSound(move, st);
       if (st.over) {
+        onMoveShown(move);
+        updateStrips();
         finishGame(st.result);
       } else {
+        pendingOfflineMove = move;
+        render();
+        updateStrips();
         showCurtain(state.turn);
         updateHint();
       }
@@ -1282,8 +1885,10 @@
     }
     predictedMoves = index + 1;
 
+    playMoveSound(move, st);
+    onMoveShown(move);
     if (st.over) finishGame(st.result);
-    else { render(); updateStrips(); updateHint(); }
+    else { updateStrips(); updateHint(); }
   }
 
   var predictedMoves = 0;
@@ -1298,15 +1903,23 @@
     curtainSub.textContent = "보드를 " + colorName(color) + " 플레이어에게 넘겨 주세요. 준비되면 아래 버튼을 누르세요.";
     curtain.hidden = false;
     selection = null;
+    dragInfo = null;
+    hoverTarget = null;
+    if (canvas) canvas.classList.remove("dragging");
   }
 
   function dismissCurtain() {
     curtain.hidden = true;
     curtainVisible = false;
     if (timeLimit > 0) offlineDeadline = Date.now() + timeLimit * 1000;
-    render();
+    if (pendingOfflineMove) {
+      var mv = pendingOfflineMove;
+      pendingOfflineMove = null;
+      onMoveShown(mv);
+    }
     updateStrips();
     updateHint();
+    requestRender();
   }
 
   /* ---------------- clock tick ---------------- */
@@ -1336,23 +1949,25 @@
     }
   }
 
-  /* ---------------- pointer ---------------- */
+  /* ---------------- pointer / drag & drop ---------------- */
   function pointFromEvent(e) {
     var rect = canvas.getBoundingClientRect();
     var scale = size / rect.width;
     return { x: (e.clientX - rect.left) * scale, y: (e.clientY - rect.top) * scale };
   }
 
-  function handleTap(e) {
-    if (!mode) return;
-    e.preventDefault();
+  function handleTapAt(pos) {
     if (!canMove()) return;
-    var pt = pointFromEvent(e);
-    var pos = pointToCell(pt.x, pt.y);
-    if (!pos) return;
+    if (!pos) {
+      if (selection) selection = null;
+      return;
+    }
 
     var vis = computeVisibility(state.turn);
-    if (!vis[pos.r][pos.c]) return; // 안개 칸은 조작 불가
+    if (!vis[pos.r][pos.c]) {
+      if (selection) selection = null;
+      return;
+    }
 
     var piece = state.board[pos.r][pos.c];
 
@@ -1362,19 +1977,119 @@
                m.to.r === pos.r && m.to.c === pos.c;
       });
       if (isTarget) { tryMove(selection, pos); return; }
+      if (selection.r === pos.r && selection.c === pos.c) { selection = null; return; }
     }
 
     if (piece && FC.colorOf(piece) === state.turn) {
-      if (selection && selection.r === pos.r && selection.c === pos.c) {
-        selection = null;
-        render();
+      selection = pos;
+      return;
+    }
+
+    if (selection) selection = null;
+  }
+
+  function targetAt(from, pos) {
+    if (!pos || !from) return false;
+    var list = targetsFrom(from);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].to.r === pos.r && list[i].to.c === pos.c) return true;
+    }
+    return false;
+  }
+
+  function onPointerDown(e) {
+    if (!mode) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (dragInfo) return;
+    e.preventDefault();
+
+    var pt = pointFromEvent(e);
+    var pos = pointToCell(pt.x, pt.y);
+    var own = false;
+    if (pos && canMove()) {
+      var piece = state.board[pos.r][pos.c];
+      if (piece && FC.colorOf(piece) === state.turn) {
+        var vis = computeVisibility(state.turn);
+        own = !!vis[pos.r][pos.c];
+      }
+    }
+
+    dragInfo = {
+      pointerId: e.pointerId,
+      start: pos,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      x: pt.x, y: pt.y,
+      active: false,
+      canDrag: own,
+      piece: own ? state.board[pos.r][pos.c] : null,
+      from: own ? pos : null
+    };
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+
+  function onPointerMove(e) {
+    if (!dragInfo || e.pointerId !== dragInfo.pointerId) return;
+    var pt = pointFromEvent(e);
+    dragInfo.x = pt.x;
+    dragInfo.y = pt.y;
+
+    if (!dragInfo.active && dragInfo.canDrag) {
+      var dx = e.clientX - dragInfo.startClientX;
+      var dy = e.clientY - dragInfo.startClientY;
+      if (Math.sqrt(dx * dx + dy * dy) > 8) {
+        dragInfo.active = true;
+        selection = dragInfo.from;
+        canvas.classList.add("dragging");
+        if (navigator.vibrate) { try { navigator.vibrate(8); } catch (err) {} }
+      }
+    }
+
+    if (dragInfo.active) {
+      e.preventDefault();
+      var pos = pointToCell(pt.x, pt.y);
+      hoverTarget = targetAt(dragInfo.from, pos) ? pos : null;
+      requestRender();
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!dragInfo || e.pointerId !== dragInfo.pointerId) return;
+    var info = dragInfo;
+    dragInfo = null;
+    hoverTarget = null;
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    canvas.classList.remove("dragging");
+
+    if (info.active) {
+      var pt = pointFromEvent(e);
+      var pos = pointToCell(pt.x, pt.y);
+      if (targetAt(info.from, pos)) {
+        tryMove(info.from, pos);
       } else {
-        selectCell(pos);
+        // 불법 칸/보드 밖 → 제자리로 부드럽게 돌아온다.
+        anims.push({ kind: "return", piece: info.piece, to: info.from, x: pt.x, y: pt.y, start: nowMs(), dur: 180 });
+        selection = info.from;
+        requestRender();
       }
       return;
     }
 
-    if (selection) { selection = null; render(); }
+    handleTapAt(info.start);
+    requestRender();
+  }
+
+  function onPointerCancel(e) {
+    if (!dragInfo || e.pointerId !== dragInfo.pointerId) return;
+    var info = dragInfo;
+    dragInfo = null;
+    hoverTarget = null;
+    canvas.classList.remove("dragging");
+    if (info.active) {
+      anims.push({ kind: "return", piece: info.piece, to: info.from, x: info.x, y: info.y, start: nowMs(), dur: 180 });
+      selection = info.from;
+      requestRender();
+    }
   }
 
   /* ---------------- promotion modal ---------------- */
@@ -1412,6 +2127,7 @@
     roomId = null;
     mySeat = null;
     appliedKey = "";
+    appliedRound = -1;
     predictedMoves = 0;
     turnStartedAt = null;
     if (!silent) {
@@ -1429,6 +2145,7 @@
       myColor = "w";
       flipped = false;
       appliedKey = "";
+      appliedRound = -1;
       predictedMoves = 0;
       lastRound = -1;
       timeoutWritten = false;
@@ -1493,6 +2210,7 @@
         roomId = code;
         mySeat = "guest";
         appliedKey = "";
+        appliedRound = -1;
         predictedMoves = 0;
         lastRound = -1;
         timeoutWritten = false;
@@ -1531,7 +2249,7 @@
   function replayMoves(moves) {
     var s = FC.initialState();
     var caps = { w: [], b: [] };
-    var last = null;
+    var hist = [];
     for (var i = 0; i < moves.length; i++) {
       var raw = moves[i];
       if (!raw || !raw.f || !raw.t) break;
@@ -1540,13 +2258,15 @@
       if (res.move.captured) {
         caps[FC.colorOf(res.move.piece)].push(res.move.captured);
       }
-      last = { from: res.move.from, to: res.move.to };
+      hist.push(res.move);
       s = res.state;
     }
     state = s;
     capturedBy = caps;
-    lastMove = last;
+    moveHistory = hist;
+    lastMove = hist.length ? hist[hist.length - 1] : null;
     predictedMoves = moves.length;
+    return hist;
   }
 
   function listenToRoom() {
@@ -1564,16 +2284,30 @@
     if (roomId) lobby.hidden = true;
     var round = data.round || 0;
     var hostColor = round % 2 === 0 ? "w" : "b";
+    var prevStatus = roomStatus;
+    var newRound = false;
 
     if (round !== lastRound) {
+      var hadRound = lastRound !== -1;
       lastRound = round;
-      if (over) {
+      appliedRound = -1;
+      if (over || hadRound) {
         over = null;
         revealAll = false;
         selection = null;
         hideResult();
         timeoutWritten = false;
+        lastMove = null;
+        moveHistory = [];
+        anims = [];
+        fog = null;
+        fogReady = false;
+        lastMoveAt = 0;
+        captureAt = 0;
+        hideToast();
+        layout();
       }
+      if (hadRound) newRound = true;
       opponentLeftShown = false;
     }
     myColor = mySeat === "host" ? hostColor : (hostColor === "w" ? "b" : "w");
@@ -1586,8 +2320,21 @@
     var moves = readMoves(data.moves);
     var key = round + ":" + moves.length;
     if (key !== appliedKey) {
+      var sameRound = appliedRound === round;
+      var prevCount = sameRound ? moveHistory.length : 0;
       appliedKey = key;
-      replayMoves(moves);
+      appliedRound = round;
+      var hist = replayMoves(moves);
+      if (hist.length > 0 && (!sameRound || hist.length > prevCount)) {
+        var latest = hist[hist.length - 1];
+        playMoveSound(latest, FC.status(state));
+        onMoveShown(latest);
+      } else if (hist.length === 0) {
+        anims = [];
+        lastMoveAt = 0;
+        captureAt = 0;
+        hideToast();
+      }
       if (selection && !state.board[selection.r][selection.c]) selection = null;
     }
 
@@ -1633,9 +2380,14 @@
     btnResign.hidden = !(roomStatus === "playing" && !over);
     if (roomStatus === "playing") setRoomMsg("대전 중입니다.");
 
+    if (roomStatus === "playing" && (prevStatus !== "playing" || newRound)) {
+      playSound("start");
+    }
+
     updateStrips();
     updateHint();
     render();
+    ensureLoop();
   }
 
   /* ---------------- buttons ---------------- */
@@ -1704,7 +2456,10 @@
 
   curtainBtn.addEventListener("click", dismissCurtain);
 
-  canvas.addEventListener("pointerdown", handleTap, { passive: false });
+  canvas.addEventListener("pointerdown", onPointerDown, { passive: false });
+  canvas.addEventListener("pointermove", onPointerMove, { passive: false });
+  canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerCancel);
   canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
   window.addEventListener("resize", function () { if (mode) layout(); });
@@ -1715,9 +2470,13 @@
     layout();
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () {
+        spriteCache = {};
         render();
         try {
-          document.fonts.load('16px "Noto Sans Symbols 2"').then(function () { render(); }).catch(function () {});
+          document.fonts.load('16px "Noto Sans Symbols 2"').then(function () {
+            spriteCache = {};
+            render();
+          }).catch(function () {});
         } catch (err) {}
       });
     }
@@ -1730,6 +2489,15 @@
     getMode: function () { return mode; },
     getResult: function () { return over; },
     getRoom: function () { return { id: roomId, seat: mySeat, color: myColor, status: roomStatus }; },
+    getHistory: function () { return moveHistory.slice(); },
+    getLastMove: function () {
+      if (!lastMove) return null;
+      return { from: lastMove.from, to: lastMove.to, captured: lastMove.captured || null, piece: lastMove.piece || null };
+    },
+    getSelection: function () { return selection ? { r: selection.r, c: selection.c } : null; },
+    getGeometry: function () { return { size: size, margin: margin, cell: cell, flipped: flipped }; },
+    getSound: function () { return { on: soundOn, ctx: audioCtx ? audioCtx.state : null }; },
+    getDrag: function () { return dragInfo ? { active: dragInfo.active, from: dragInfo.from } : null; },
     engine: FC
   };
 

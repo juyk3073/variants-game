@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Sans+Symbols+2&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 
 <!-- Firebase 8 호환 SDK 로드 (온라인 대전용) -->
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
@@ -19,10 +19,13 @@
   <div class="page">
     <div class="card" id="card">
       <header class="header">
-        <h1>안개 체스 <span class="en">Fog&nbsp;of&nbsp;War</span></h1>
+        <div class="header-top">
+          <span class="logo-mark" aria-hidden="true">♞</span>
+          <h1>안개 체스 <span class="en">Fog of War</span></h1>
+        </div>
         <p class="rules">
-          내 기물 · 내가 둘 수 있는 칸 · <strong>체크를 건 상대 기물</strong>만 보입니다.
-          나머지 칸은 어둠에 잠깁니다.
+          내 기물 · 합법수 칸 · 폰 앞 칸 · 체크/포획 칸만 보여요.<br>
+          나머지 칸은 어둠 속에 잠깁니다.
         </p>
       </header>
 
@@ -30,12 +33,18 @@
       <section class="setup" id="setup">
         <div class="modes">
           <button class="mode-btn primary" id="btn-offline" type="button">
-            <span class="mode-title">오프라인 대전</span>
-            <span class="mode-sub">한 화면에서 번갈아 플레이</span>
+            <span class="mode-icon" aria-hidden="true">♟</span>
+            <span class="mode-copy">
+              <span class="mode-title">오프라인 대전</span>
+              <span class="mode-sub">한 화면에서 번갈아 플레이</span>
+            </span>
           </button>
           <button class="mode-btn" id="btn-online" type="button">
-            <span class="mode-title">온라인 대전</span>
-            <span class="mode-sub">방 코드로 친구와 대전</span>
+            <span class="mode-icon" aria-hidden="true">⚔</span>
+            <span class="mode-copy">
+              <span class="mode-title">온라인 대전</span>
+              <span class="mode-sub">방 코드로 친구와 대전</span>
+            </span>
           </button>
         </div>
         <div class="time-row">
@@ -46,6 +55,7 @@
             <button class="chip" type="button" data-time="30">30초</button>
           </div>
         </div>
+        <p class="setup-tip">기물을 끌어다 놓거나, 눌러서 이동할 수 있어요.</p>
       </section>
 
       <!-- 게임 화면 -->
@@ -57,7 +67,16 @@
             <strong id="room-code-text">—</strong>
             <button class="btn btn-ghost btn-mini" id="btn-copy-code" type="button">복사</button>
           </div>
-          <button class="btn btn-ghost btn-mini" id="btn-resign" type="button" hidden>기권</button>
+          <div class="topbar-actions">
+            <button class="btn btn-ghost btn-mini btn-icon sound-btn" id="btn-sound" type="button" aria-label="소리 끄기" aria-pressed="true" title="소리 끄기">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <path d="M4 9.2v5.6h3.6L12 18.6V5.4L7.6 9.2H4z" fill="currentColor"/>
+                <path class="sound-waves" d="M15.4 8.6a4.8 4.8 0 0 1 0 6.8M18.2 6a8.4 8.4 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+                <path class="sound-slash" d="M15.5 9l5 6M20.5 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <button class="btn btn-ghost btn-mini" id="btn-resign" type="button" hidden>기권</button>
+          </div>
         </div>
 
         <!-- 종료 알림 (보드를 가리지 않아 복기 가능) -->
@@ -94,7 +113,13 @@
         </div>
 
         <div class="board-wrap" id="board-wrap">
-          <canvas id="board" width="480" height="480" role="img" aria-label="안개 체스 보드"></canvas>
+          <div class="board-stage" id="board-stage">
+            <canvas id="board" width="480" height="480" role="img" aria-label="안개 체스 보드"></canvas>
+            <div class="capture-toast" id="capture-toast" hidden aria-live="polite">
+              <span class="capture-toast-icon" id="capture-toast-icon">♟</span>
+              <span class="capture-toast-text" id="capture-toast-text"></span>
+            </div>
+          </div>
         </div>
 
         <div class="strip" id="strip-bottom">
@@ -140,6 +165,6 @@
     </div>
   </div>
 
-<script src="script.js?v=2"></script>
+<script src="script.js?v=3"></script>
 </body>
 </html>
