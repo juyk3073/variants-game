@@ -263,9 +263,21 @@
     result.done = true;
   }
 
+  async function runCaptureView() {
+    var chip0 = document.querySelector('#time-chips .chip[data-time="0"]');
+    if (chip0) chip0.click();
+    await sleep(20);
+    await clickId("btn-offline"); await sleep(220);
+    await clickId("curtain-btn"); await sleep(220);
+    await drag("e2", "e4"); await sleep(120); await dismiss();
+    await drag("d7", "d5"); await sleep(120); await dismiss();
+    await drag("e4", "d5"); await sleep(180); await dismiss();
+    result.done = true;
+  }
+
   window.addEventListener("load", function () {
     setTimeout(function () {
-      var fn = mode === "preview" ? runPreview : (mode === "layout" ? runLayout : runFull);
+      var fn = mode === "preview" ? runPreview : (mode === "layout" ? runLayout : (mode === "captureview" ? runCaptureView : runFull));
       Promise.resolve().then(fn).catch(function (err) {
         result.error = String(err && err.stack ? err.stack : err);
         result.done = true;

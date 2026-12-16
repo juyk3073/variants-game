@@ -895,9 +895,14 @@
     canvas.style.height = "40px";
     var chrome = card.offsetHeight - boardWrap.offsetHeight;
 
-    var availH = (window.innerHeight || 760) - chrome - 6;
-    var target = Math.floor(Math.min(innerW, Math.max(220, availH), 540));
-    if (!isFinite(target) || target < 180) target = Math.min(innerW, 540);
+    // 페이지 바깥 여백까지 빼야 360x640 iframe에서 결과 바·로비가 떠도 세로 스크롤이 생기지 않는다.
+    var pageEl = card.parentElement;
+    var pcs = pageEl ? window.getComputedStyle(pageEl) : null;
+    var pagePad = pcs ? (parseFloat(pcs.paddingTop) || 0) + (parseFloat(pcs.paddingBottom) || 0) : 0;
+    var availH = (window.innerHeight || 760) - pagePad - chrome - 2;
+    var floor = 180;
+    var target = Math.floor(Math.min(innerW, Math.max(floor, availH), 540));
+    if (!isFinite(target) || target < floor) target = Math.min(innerW, 540);
 
     size = target;
     var dpr = window.devicePixelRatio || 1;
