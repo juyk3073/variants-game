@@ -3,19 +3,32 @@
 
   // --- Firebase 설정 (온라인 대전용) ---
   const firebaseConfig = {
-    apiKey: "AIzaSyDw0p2uhVWe-KSdm9vLjp8b6hxtTpZHX_U",
-    authDomain: "online-variant-game.firebaseapp.com",
-    databaseURL: "https://online-variant-game-default-rtdb.firebaseio.com",
-    projectId: "online-variant-game",
-    storageBucket: "online-variant-game.firebasestorage.app",
-    messagingSenderId: "257827695949",
-    appId: "1:257827695949:web:cf1aeeaf481be832c61b04",
-    measurementId: "G-2D7FWZDRQJ"
+    apiKey: "AIzaSyAHNKhcpbH8flSOFgMgS6nyXh2SDz6eDYI",
+    authDomain: "online-variants-game.firebaseapp.com",
+    databaseURL: "https://online-variants-game-default-rtdb.firebaseio.com",
+    projectId: "online-variants-game",
+    storageBucket: "online-variants-game.firebasestorage.app",
+    messagingSenderId: "695410580350",
+    appId: "1:695410580350:web:9fddab1529b2ec3605312f"
   };
   if (!firebase.apps.length) {
     firebase.initializeApp(firebaseConfig);
   }
+  const auth = firebase.auth();
   const db = firebase.database();
+
+  let authPromise = null;
+  function ensureAuth() {
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
+    if (!authPromise) {
+      authPromise = auth.signInAnonymously().catch((err) => {
+        authPromise = null;
+        throw err;
+      });
+    }
+    return authPromise;
+  }
+  ensureAuth().catch(() => {});
 
   // --- 게임 설정 ---
   const BOARD_SIZE = 19;
@@ -564,7 +577,13 @@
     roomRef.update(update);
   }
 
-  function createRoom() {
+  async function createRoom() {
+    try {
+      await ensureAuth();
+    } catch (e) {
+      alert("서버 인증에 실패했습니다. 잠시 후 다시 시도하세요.");
+      return;
+    }
     detachRoom();
     const roomId = Math.random().toString(36).substring(2, 7).toUpperCase();
     currentRoomId = roomId;
@@ -595,10 +614,17 @@
     enterRound(0);
   }
 
-  function joinRoom() {
+  async function joinRoom() {
     const code = roomCodeInput.value.trim().toUpperCase();
     if (!code) {
       alert("방 코드를 입력하세요.");
+      return;
+    }
+
+    try {
+      await ensureAuth();
+    } catch (e) {
+      alert("서버 인증에 실패했습니다. 잠시 후 다시 시도하세요.");
       return;
     }
 
