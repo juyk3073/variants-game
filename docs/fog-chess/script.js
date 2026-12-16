@@ -1626,7 +1626,7 @@
     toastTimer = setTimeout(function () {
       toastEl.classList.remove("show");
       toastHideTimer = setTimeout(function () { toastEl.hidden = true; }, 340);
-    }, 2600);
+    }, 3000);
   }
 
   /* ---------------- animations ---------------- */
