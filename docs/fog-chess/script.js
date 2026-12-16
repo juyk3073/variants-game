@@ -1448,6 +1448,8 @@
         roomRef.child("hostConnected").onDisconnect().set(false);
         roomCodeBox.hidden = false;
         roomCodeText.textContent = code;
+        lobby.hidden = true;
+        layout();
         setRoomMsg("방이 만들어졌습니다. 코드를 공유하세요.");
         listenToRoom();
         gameSec.hidden = false;
@@ -1498,6 +1500,8 @@
           roomCodeBox.hidden = false;
           roomCodeText.textContent = code;
           roomCodeInput.value = "";
+          lobby.hidden = true;
+          layout();
           setRoomMsg("방에 입장했습니다!");
           listenToRoom();
         });
@@ -1552,6 +1556,7 @@
   }
 
   function applyRoomData(data) {
+    if (roomId) lobby.hidden = true;
     var round = data.round || 0;
     var hostColor = round % 2 === 0 ? "w" : "b";
 
