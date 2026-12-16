@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>안개 체스 (Fog of War Chess) - 온라인/오프라인 2인용 보드게임</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Sans+Symbols+2&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+
+<!-- Firebase 8 호환 SDK 로드 (온라인 대전용) -->
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+</head>
+<body>
+  <div class="page">
+    <div class="card" id="card">
+      <header class="header">
+        <h1>안개 체스 <span class="en">Fog&nbsp;of&nbsp;War</span></h1>
+        <p class="rules">
+          내 기물 · 내가 둘 수 있는 칸 · <strong>체크를 건 상대 기물</strong>만 보입니다.
+          나머지 칸은 어둠에 잠깁니다.
+        </p>
+      </header>
+
+      <!-- 모드 선택 -->
+      <section class="setup" id="setup">
+        <div class="modes">
+          <button class="mode-btn primary" id="btn-offline" type="button">
+            <span class="mode-title">오프라인 대전</span>
+            <span class="mode-sub">한 화면에서 번갈아 플레이</span>
+          </button>
+          <button class="mode-btn" id="btn-online" type="button">
+            <span class="mode-title">온라인 대전</span>
+            <span class="mode-sub">방 코드로 친구와 대전</span>
+          </button>
+        </div>
+        <div class="time-row">
+          <span class="time-label">턴 제한</span>
+          <div class="chips" id="time-chips">
+            <button class="chip" type="button" data-time="0">무제한</button>
+            <button class="chip active" type="button" data-time="60">60초</button>
+            <button class="chip" type="button" data-time="30">30초</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 게임 화면 -->
+      <section class="game" id="game" hidden>
+        <div class="topbar">
+          <button class="btn btn-ghost btn-mini" id="btn-exit" type="button">← 나가기</button>
+          <div class="room-code" id="room-code-box" hidden>
+            <span class="room-code-label">방 코드</span>
+            <strong id="room-code-text">—</strong>
+            <button class="btn btn-ghost btn-mini" id="btn-copy-code" type="button">복사</button>
+          </div>
+          <button class="btn btn-ghost btn-mini" id="btn-resign" type="button" hidden>기권</button>
+        </div>
+
+        <!-- 종료 알림 (보드를 가리지 않아 복기 가능) -->
+        <div class="result-bar" id="result-bar" hidden>
+          <span class="result-mark" id="result-mark">♚</span>
+          <div class="result-text">
+            <strong id="result-title">체크메이트</strong>
+            <span id="result-sub">백 승리</span>
+          </div>
+          <div class="result-actions">
+            <button class="btn btn-primary btn-mini" id="btn-again" type="button">다시하기</button>
+            <button class="btn btn-mini" id="btn-leave" type="button">나가기</button>
+          </div>
+        </div>
+
+        <!-- 온라인 로비 -->
+        <div class="lobby" id="lobby" hidden>
+          <button class="btn btn-primary btn-wide" id="btn-create-room" type="button">방 만들기</button>
+          <div class="lobby-join">
+            <input type="text" id="room-code-input" maxlength="5" placeholder="방 코드" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button class="btn" id="btn-join-room" type="button">참여</button>
+          </div>
+          <p class="room-msg" id="room-msg">방을 만들거나 상대의 코드를 입력하세요.</p>
+        </div>
+
+        <div class="strip" id="strip-top">
+          <span class="disc" id="disc-top"></span>
+          <span class="strip-name" id="name-top">상대</span>
+          <span class="wins" id="wins-top"></span>
+          <span class="badge" id="badge-top" hidden>체크</span>
+          <span class="captured" id="captured-top"></span>
+          <span class="advantage" id="adv-top"></span>
+          <span class="clock" id="clock-top">—</span>
+        </div>
+
+        <div class="board-wrap" id="board-wrap">
+          <canvas id="board" width="480" height="480"></canvas>
+        </div>
+
+        <div class="strip" id="strip-bottom">
+          <span class="disc" id="disc-bottom"></span>
+          <span class="strip-name" id="name-bottom">나</span>
+          <span class="wins" id="wins-bottom"></span>
+          <span class="badge" id="badge-bottom" hidden>체크</span>
+          <span class="captured" id="captured-bottom"></span>
+          <span class="advantage" id="adv-bottom"></span>
+          <span class="clock" id="clock-bottom">—</span>
+        </div>
+
+        <p class="hint" id="hint">기물을 선택하세요.</p>
+
+        <div class="offline-bar" id="offline-bar" hidden>
+          <button class="btn btn-mini" id="btn-new-offline" type="button">새 게임</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 턴 전환 가림막 (오프라인) -->
+  <div class="curtain" id="curtain" hidden>
+    <div class="curtain-inner">
+      <span class="curtain-disc" id="curtain-disc"></span>
+      <h2 id="curtain-title">백 차례</h2>
+      <p id="curtain-sub">보드를 상대에게 넘겨 주세요.</p>
+      <button class="btn btn-primary" id="curtain-btn" type="button">준비됐어요 — 보드 보기</button>
+    </div>
+  </div>
+
+  <!-- 프로모션 선택 -->
+  <div class="modal" id="promo-modal" hidden>
+    <div class="modal-box promo-box">
+      <h3>기물 선택</h3>
+      <p>폰이 마지막 줄에 도달했습니다.</p>
+      <div class="promo-options">
+        <button class="promo-btn" type="button" data-promo="Q" title="퀸">♛<span>퀸</span></button>
+        <button class="promo-btn" type="button" data-promo="R" title="룩">♜<span>룩</span></button>
+        <button class="promo-btn" type="button" data-promo="B" title="비숍">♝<span>비숍</span></button>
+        <button class="promo-btn" type="button" data-promo="N" title="나이트">♞<span>나이트</span></button>
+      </div>
+    </div>
+  </div>
+
+<script src="script.js"></script>
+</body>
+</html>
