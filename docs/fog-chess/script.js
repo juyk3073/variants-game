@@ -1012,9 +1012,14 @@
 
   function paintStrip(el, color, diff) {
     el.disc.className = "disc " + color;
-    var label = sideName(color);
-    el.name.textContent = mode === "online" ? label + " (" + colorName(color) + ")" : label + " 플레이어";
-    if (mode === "online" && !roomStatus) el.name.textContent = colorName(color) + " 플레이어";
+
+    var label;
+    if (mode === "online") {
+      label = roomStatus === "playing" ? sideName(color) + " (" + colorName(color) + ")" : colorName(color);
+    } else {
+      label = colorName(color) + " 플레이어";
+    }
+    el.name.textContent = label;
 
     el.wins.textContent = wins[color] ? wins[color] + "승" : "";
 
