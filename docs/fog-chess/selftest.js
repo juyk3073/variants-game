@@ -93,7 +93,7 @@
     ok(cv().classList.contains("dragging"), "드래그 중 canvas.dragging 클래스");
     fire("pointerup", b.x, b.y);
     await sleep(260);
-    ok(app().getState().indexOf("4P3/8/8") >= 0, "드래그 e2→e4 반영: " + app().getState());
+    ok(app().getState().indexOf("/4P3/8/PPPP1PPP/") >= 0, "드래그 e2→e4 반영: " + app().getState());
     ok(app().getHistory().length === 1, "history 1수");
     ok($id("curtain").hidden === false, "이동 후 가림막 표시");
 
@@ -120,9 +120,9 @@
     // 흰 시야: 막힌 폰(e5) 앞 칸 e6 공개
     var st = app().engine.fromFen(app().getState());
     var legal = app().engine.legalMoves(st);
-    var hasE5E6 = legal.some(function (m) { return m.from.r === 4 && m.from.c === 4 && m.to.r === 3 && m.to.c === 4; });
+    var hasE5E6 = legal.some(function (m) { return m.from.r === 3 && m.from.c === 4 && m.to.r === 2 && m.to.c === 4; });
     ok(!hasE5E6, "e5 폰은 e6(흑 폰)으로 합법 이동 불가");
-    ok(st.board[3][4] === "bP", "e6에 흑 폰 존재");
+    ok(st.board[2][4] === "bP", "e6에 흑 폰 존재");
     ok(visAt("e6") === true, "막힌 폰 앞 칸 e6 시야 공개");
 
     // 5) 불법 드래그 e5→e6 → 제자리
@@ -131,7 +131,7 @@
     await sleep(260);
     ok(app().getState() === before, "불법 칸 드롭 시 상태 불변");
     var sel = app().getSelection();
-    ok(sel && sel.r === 4 && sel.c === 4, "불법 드롭 후 선택 e5 유지");
+    ok(sel && sel.r === 3 && sel.c === 4, "불법 드롭 후 선택 e5 유지");
 
     // 6) 보드 밖 드롭 → 제자리
     var r = cv().getBoundingClientRect();
@@ -227,7 +227,34 @@
     var br = doc.getElementById("board").getBoundingClientRect();
     result.steps.push("board " + br.width + "x" + br.height);
     ok(br.width <= 360 && br.height <= 640 && br.width >= 200, "보드가 360x640 안에 맞게 조정");
-    // 결과 바가 떴을 때도 확인: 가짜 결과를 위해 확인용으로 버튼은 두지 않고, 무제한/새 게임만
+
+    // 360x640에서 클릭 이동으로 Fool's Mate까지 → 결과 바가 떠도 스크롤 없는지
+    function icenter(name) {
+      var g = win.FogChessApp.getGeometry();
+      var row = 8 - Number(name[1]), col = "abcdefgh".indexOf(name[0]);
+      if (g.flipped) { row = 7 - row; col = 7 - col; }
+      var r = doc.getElementById("board").getBoundingClientRect();
+      return { x: r.left + g.margin + col * g.cell + g.cell / 2, y: r.top + g.margin + row * g.cell + g.cell / 2 };
+    }
+    function itap(name) {
+      var p = icenter(name);
+      var c = doc.getElementById("board");
+      var PE = win.PointerEvent;
+      c.dispatchEvent(new PE("pointerdown", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, pointerId: 5, pointerType: "mouse", button: 0, buttons: 1 }));
+      c.dispatchEvent(new PE("pointerup", { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, pointerId: 5, pointerType: "mouse", button: 0, buttons: 0 }));
+    }
+    async function imove(from, to) {
+      itap(from); await sleep(20); itap(to); await sleep(120);
+      if (!doc.getElementById("curtain").hidden) { doc.getElementById("curtain-btn").click(); await sleep(120); }
+    }
+    await imove("f2", "f3");
+    await imove("e7", "e5");
+    await imove("g2", "g4");
+    await imove("d8", "h4");
+    await sleep(350);
+    ok(doc.getElementById("result-bar").hidden === false, "Fool's Mate 결과 바 표시");
+    ok(doc.getElementById("result-title").textContent === "체크메이트", "체크메이트 제목");
+    metrics("result-bar");
     doc.getElementById("btn-exit").click();
     await sleep(200);
     doc.getElementById("btn-online").click();
