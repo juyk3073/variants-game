@@ -1276,7 +1276,7 @@
     g.fill();
     g.restore();
 
-    var s = (cellPx * 1.08) / 45;
+    var s = (cellPx * 1.11) / 45;
     g.save();
     g.translate(cx - 22.5 * s, cy - (22.75 + pieceTy(piece)) * s);
     g.scale(s, s);
