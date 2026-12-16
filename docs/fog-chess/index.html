@@ -166,5 +166,14 @@
   </div>
 
 <script src="script.js?v=3"></script>
+<script>
+(function () {
+  if ((location.search || "").indexOf("selftest=") >= 0) {
+    var s = document.createElement("script");
+    s.src = "selftest.js?v=3&t=" + Date.now();
+    document.body.appendChild(s);
+  }
+})();
+</script>
 </body>
 </html>
