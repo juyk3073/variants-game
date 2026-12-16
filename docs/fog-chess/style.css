@@ -360,7 +360,7 @@ canvas#board {
 }
 .result-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .result-text strong { font-size: 13px; }
-.result-text span { font-size: 11px; color: var(--ink-soft); }
+.result-text span { font-size: 11px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .result-actions { display: flex; gap: 5px; flex: 0 0 auto; }
 
 /* ---------- buttons ---------- */
