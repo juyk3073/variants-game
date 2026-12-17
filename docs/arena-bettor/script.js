@@ -48,7 +48,7 @@
     },
     {
       id: 'hell', label: '지옥', name: '청산인의 밤',
-      chips: 1100, debt: 4100, rate: 0.23, interest: 'compound', intel: 65,
+      chips: 1100, debt: 3800, rate: 0.23, interest: 'compound', intel: 65,
       blurb: '라운드마다 23% 복리. 두 번만 놓치면 빚이 1.5배. 연체는 곧 끝.'
     }
   ];
@@ -132,7 +132,25 @@
     T('sand-up1', 'env', ['sand'], 0.62, '모래 여과', '모래를 걸러내는 여과 장치가 있다.'),
     T('sand-up2', 'env', ['sand'], 0.52, '거친 바퀴', '거친 바퀴로 모래 마찰을 이긴다.'),
     T('sand-dn1', 'env', ['sand'], -0.55, '정밀 부품', '정밀 부품이 많다. 모래에 뻑뻑해진다.'),
-    T('sand-dn2', 'env', ['sand'], -0.46, '약한 눈', '모래바람에 눈을 못 뜬다.')
+    T('sand-dn2', 'env', ['sand'], -0.46, '약한 눈', '모래바람에 눈을 못 뜬다.'),
+    T('mud-up3', 'env', ['mud'], 0.50, '진흙 보행 훈련', '진흙 보행 훈련을 6개월 했다.'),
+    T('mud-dn3', 'env', ['mud'], -0.44, '발목 이력', '발목이 진흙에서 자주 접힌다.'),
+    T('rain-up3', 'env', ['rain'], 0.50, '방수 호흡관', '호흡관을 물 밖으로 빼 둔다.'),
+    T('rain-dn3', 'env', ['rain'], -0.46, '감전 이력', '젖은 판에서 두 번 감전됐다.'),
+    T('blackout-up3', 'env', ['blackout'], 0.50, '적외선 렌즈', '적외선 렌즈가 눈에 박혀 있다.'),
+    T('blackout-dn3', 'env', ['blackout'], -0.44, '암전 공포', '어두워지면 손이 떨린다.'),
+    T('magnet-up3', 'env', ['magnet'], 0.50, '접지 장갑', '접지 장갑으로 전하를 흘린다.'),
+    T('magnet-dn3', 'env', ['magnet'], -0.44, '자기 이식체', '몸에 박은 자석이 폭풍에 끌린다.'),
+    T('noise-up3', 'env', ['noise'], 0.50, '귀마개 개조', '귀를 막는 개조. 함성은 안 들린다.'),
+    T('noise-dn3', 'env', ['noise'], -0.44, '귀울림', '경기 뒤 귀울림이 남아 있다.'),
+    T('heat-up3', 'env', ['heat'], 0.52, '열 차단 슈트', '열 차단 슈트를 입고 나온다.'),
+    T('heat-dn3', 'env', ['heat'], -0.44, '탈수 기질', '땀을 흘리면 급격히 약해진다.'),
+    T('cage-up3', 'env', ['cage'], 0.52, '바닥 고정구', '바닥을 붙잡는 고정구가 있다.'),
+    T('cage-dn3', 'env', ['cage'], -0.46, '폐소 공포', '철창이 닫히면 숨이 가빠진다.'),
+    T('fog-up3', 'env', ['fog'], 0.50, '독성 내성', '독성에 내성이 있다.'),
+    T('fog-dn3', 'env', ['fog'], -0.44, '시야 의존 추적', '연무가 끼면 추적을 놓친다.'),
+    T('sand-up3', 'env', ['sand'], 0.50, '바람막이 마스크', '바람막이 마스크가 얼굴을 덮는다.'),
+    T('sand-dn3', 'env', ['sand'], -0.44, '건조한 눈', '안구가 건조해 모래에 약하다.')
   ];
 
   var COND_TRAITS = [
@@ -314,10 +332,18 @@
       return t.cat === 'env' && t.tags.length === 1 && t.tags[0] === tag &&
         (dir > 0 ? t.w > 0 : t.w < 0) && !used[t.id];
     });
+    var scale = 1;
+    if (!cands.length) {
+      // 같은 방향 특징이 동났으면 반대 방향이라도 이 환경의 특징을 붙여 준다(약하게).
+      cands = TRAIT_POOL.filter(function (t) {
+        return t.cat === 'env' && t.tags.length === 1 && t.tags[0] === tag && !used[t.id];
+      });
+      scale = 0.45;
+    }
     if (!cands.length) return null;
     var t = pick(rng, cands);
     used[t.id] = 1;
-    return cloneTrait(t, t.w);
+    return cloneTrait(t, t.w * scale);
   }
 
   // 컨디션·장비·심리 (공개 정보). 장비는 이번 환경에 맞는 것만.

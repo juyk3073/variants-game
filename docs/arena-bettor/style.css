@@ -300,6 +300,7 @@ img { display: block; }
 .diff-top u {
   font-family: var(--mono);
   text-decoration: none;
+  flex: 0 0 auto;
   margin-left: auto;
   font-size: 9.5px;
   letter-spacing: .04em;
