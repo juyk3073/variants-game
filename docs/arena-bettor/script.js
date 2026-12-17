@@ -1,14 +1,15 @@
-/* 언더그라운드 투기장 베터 (Underground Arena Bettor) — v2
+/* 언더그라운드 투기장 베터 (Underground Arena Bettor) — v3
  * 오프라인 솔로 자산분배 게임.
  * 엔진(순수 로직) + UI. Node에서 require할 수 있도록 DOM 코드는 boot() 뒤에 둔다.
  *
- * v2 변경
- *  - 사채 이자(복리)로 빚이 라운드마다 10~22%씩 불어난다.
- *  - 선수 특징/단서 풀 66종(환경 상성 36 · 컨디션 10 · 장비 8 · 심리 6 · 함정 6)을
- *    라운드마다 겹치지 않게 뽑는다.
- *  - 히든 첩보는 캐릭터마다 다른 종류(반전/시너지/함정/부상/비장의 수/버릇)로 생성되고,
- *    같은 라운드 안에서 종류·문장·대상 환경이 겹치지 않는다.
- *  - 경기장 환경 이미지 9종 + 캐릭터 초상화 10종을 assets/에서 불러온다.
+ * v3 변경 — 4강 토너먼트 · 1승/2승 배당
+ *  - 매 라운드 항상 4명. 준결승 1(1 vs 2) · 준결승 2(3 vs 4) · 결승전, 총 3경기.
+ *  - 대중 추정으로 '준결승 통과 확률(q1)'과 '우승 확률(q2)'을 따로 계산해
+ *    1승 배당과 2승 배당을 함께 제시한다(실제 승률은 여전히 비노출).
+ *  - 칩을 1승·2승 시장에 나눠 걸 수 있다. 1승은 준결승만 이겨도 적중,
+ *    2승은 최종 우승해야 적중.
+ *  - 사채 이자(복리) · 0칩 관망 · 84종 특징 풀 · 캐릭터별 고유 히든 첩보 ·
+ *    데일리/자유 모드 · 로컬 리더보드는 그대로 유지.
  */
 (function (root, factory) {
   var api = factory();
@@ -25,13 +26,17 @@
   'use strict';
 
   var ROUNDS = 10;
-  var HOUSE_RETURN = 0.94;   // 배당 총합이 1을 넘도록 두는 하우스 몫
-  var TEMP_TRUE = 0.40;      // 실제 승부 확률의 온도
-  var TEMP_CROWD = 0.46;     // 대중 추정의 온도
-  var MIX = 0.18;            // 균등분포 섞기(업셋 여지)
-  var CROWD_ENV = 0.34;      // 대중이 읽어내는 환경 상성의 비율(나머지가 플레이어의 몫)
-  var MIN_CLAMP = 1.05;
-  var MAX_CLAMP = 14;
+  var FIELD = 4;                 // 매 라운드 출전 인원(4강 고정)
+
+  var ADV_RETURN = 0.92;         // 1승(결승 진출) 시장 하우스 몫
+  var CHAMP_RETURN = 0.87;       // 2승(우승) 시장 하우스 몫
+  var TEMP_TRUE = 0.40;          // 실제 승부의 온도(실력 차가 확률로 바뀌는 정도)
+  var TEMP_CROWD = 0.48;         // 대중 추정의 온도
+  var MIX = 0.12;                // 50:50 쪽으로 섞는 업셋 여지
+  var CROWD_ENV = 0.70;          // 대중이 읽어내는 환경 상성의 비율(나머지가 플레이어의 몫)
+
+  var ADV_MIN = 1.06, ADV_MAX = 8;
+  var CHAMP_MIN = 1.15, CHAMP_MAX = 26;
 
   /* ------------------------------------------------------------- 난이도 */
 
@@ -81,7 +86,7 @@
   var ENV_BY_ID = {};
   ENV_POOL.forEach(function (e) { ENV_BY_ID[e.id] = e; });
 
-  /* ------------------------------------------------- 선수 특징/단서 풀 66종 */
+  /* ------------------------------------------------- 선수 특징/단서 풀 84종 */
 
   function T(id, cat, tags, w, badge, short, claim) {
     return { id: id, cat: cat, tags: tags || [], w: w, badge: badge, short: short, claim: claim || 0 };
@@ -296,25 +301,36 @@
 
   /* ------------------------------------------------------------ 확률/배당 */
 
-  function softMix(scores, temp, mix) {
-    var mx = -Infinity, i;
-    for (i = 0; i < scores.length; i++) if (scores[i] > mx) mx = scores[i];
-    var ex = [], sum = 0;
-    for (i = 0; i < scores.length; i++) {
-      var v = Math.exp((scores[i] - mx) / temp);
-      ex.push(v); sum += v;
-    }
-    var n = scores.length, out = [];
-    for (i = 0; i < n; i++) out.push((1 - mix) * (ex[i] / sum) + mix / n);
-    return out;
+  // 한 경기의 승률: 실력 차이(ds)를 로지스틱으로. MIX만큼 50:50에 붙여 업셋 여지를 둔다.
+  function pairProb(ds, temp) {
+    var raw = 1 / (1 + Math.exp(-ds / (temp || TEMP_TRUE)));
+    return (1 - MIX) * raw + MIX * 0.5;
   }
 
-  function oddsFromCrowd(q) {
-    var raw = HOUSE_RETURN / q;
-    if (raw < MIN_CLAMP) raw = MIN_CLAMP;
-    if (raw > MAX_CLAMP) raw = MAX_CLAMP;
+  // 4강 대진: 0-1 준결승 A · 2-3 준결승 B · 각 승자 결승.
+  function bracketProbs(scores, temp) {
+    var t = temp || TEMP_TRUE;
+    var pA = pairProb(scores[0] - scores[1], t);
+    var pB = pairProb(scores[2] - scores[3], t);
+    var f = function (i, j) { return pairProb(scores[i] - scores[j], t); };
+    var adv = [pA, 1 - pA, pB, 1 - pB];
+    var champ = [
+      pA * (pB * f(0, 2) + (1 - pB) * f(0, 3)),
+      (1 - pA) * (pB * f(1, 2) + (1 - pB) * f(1, 3)),
+      pB * (pA * f(2, 0) + (1 - pA) * f(2, 1)),
+      (1 - pB) * (pA * f(3, 0) + (1 - pA) * f(3, 1))
+    ];
+    return { adv: adv, champ: champ };
+  }
+
+  function oddsFrom(q, ret, min, max) {
+    var raw = ret / q;
+    if (raw < min) raw = min;
+    if (raw > max) raw = max;
     return Math.round(raw * 100) / 100;
   }
+  function oddsAdvance(q) { return oddsFrom(q, ADV_RETURN, ADV_MIN, ADV_MAX); }
+  function oddsChampion(q) { return oddsFrom(q, CHAMP_RETURN, CHAMP_MIN, CHAMP_MAX); }
 
   /* -------------------------------------------------------------- 특징 선택 */
 
@@ -370,7 +386,7 @@
 
   /* -------------------------------------------------------- 히든 첩보 생성 */
 
-  function hiddenTagPool(c, envIds, dir) {
+  function visibleTagPool(c, envIds, dir) {
     var list = [];
     c.clues.forEach(function (t) {
       if (t.tags.length === 1 && envIds.indexOf(t.tags[0]) >= 0) {
@@ -402,18 +418,6 @@
     var ch = w.charCodeAt(w.length - 1);
     if (ch < 0xAC00 || ch > 0xD7A3) return parts[1];
     return (ch - 0xAC00) % 28 ? parts[0] : parts[1];
-  }
-
-  // 이 캐릭터가 눈에 띄게 강한 환경 / 약한 환경
-  function visibleTagPool(c, envIds, dir) {
-    var list = [];
-    c.clues.forEach(function (t) {
-      if (t.tags.length === 1 && envIds.indexOf(t.tags[0]) >= 0) {
-        if (dir > 0 && t.w > 0) list.push(t.tags[0]);
-        if (dir < 0 && t.w < 0) list.push(t.tags[0]);
-      }
-    });
-    return list;
   }
 
   function buildHidden(kind, c, envIds, rng, used) {
@@ -497,7 +501,6 @@
       };
     }
 
-    // tell: 심리·버릇. 환경과 무관하게 실제 점수를 깎는다.
     if (kind === 'bribe') {
       return {
         kind: 'bribe', tags: [], w: -0.45, claimed: 0,
@@ -582,12 +585,47 @@
     return s;
   }
 
+  // 이번 경기의 승자를 가른 한 줄. 공개 단서만 쓴다(첩보 내용은 새지 않는다).
+  function matchReason(winner, loser, envIds, rng) {
+    var envName = envIds.map(function (id) { return ENV_BY_ID[id].name; }).join('·');
+    function bestClue(c, dir) {
+      var best = null;
+      c.clues.forEach(function (t) {
+        if (!t.tags.length || !allTagsIn(t.tags, envIds)) return;
+        if (dir > 0 && t.w <= 0) return;
+        if (dir < 0 && t.w >= 0) return;
+        if (!best || Math.abs(t.w) > Math.abs(best.w)) best = t;
+      });
+      return best;
+    }
+    var up = bestClue(winner, 1);
+    var down = bestClue(loser, -1);
+    var cands = [];
+    if (up) {
+      cands.push({ w: up.w, text: '‘' + up.badge + '’' + josa(up.badge, '이/가') + ' ' + envName + '에서 통했다' });
+      cands.push({ w: up.w, text: envName + ' 상성에서 ‘' + up.badge + '’' + josa(up.badge, '을/를') + ' 앞세웠다' });
+    }
+    if (down) {
+      cands.push({ w: -down.w, text: loser.name + '의 ‘' + down.badge + '’' + josa(down.badge, '이/가') + ' ' + envName + '에서 무너졌다' });
+      cands.push({ w: -down.w, text: envName + josa(envName, '이/가') + ' ' + loser.name + '의 ‘' + down.badge + '’' + josa(down.badge, '을/를') + ' 건드렸다' });
+    }
+    if (!cands.length) {
+      var gap = winner.base - loser.base;
+      if (gap > 0.14) cands.push({ w: 1, text: '기본기에서 한 수 위였다' });
+      else if (gap < -0.14) cands.push({ w: 1, text: '기복 큰 상대의 빈틈을 찔렀다' });
+      else cands.push({ w: 1, text: '막판 한 수에서 갈렸다' });
+    }
+    cands.sort(function (a, b) { return b.w - a.w; });
+    var top = cands.filter(function (x) { return x.w >= cands[0].w - 0.06; });
+    return pick(rng, top).text;
+  }
+
   function generateRound(seed, index) {
     var rng = makeRng(seed + '|round|' + index);
-    var envCount = rng() < 0.38 ? 2 : 1;
+    var envCount = rng() < 0.42 ? 2 : 1;
     var env = pickMany(rng, ENV_POOL, envCount);
     var envIds = env.map(function (e) { return e.id; });
-    var count = rng() < 0.45 ? 4 : 3;
+    var count = FIELD;
     var archetypes = pickMany(rng, ARCHETYPES, count);
     var names = pickMany(rng, NAMES, count);
 
@@ -635,6 +673,7 @@
 
       var c = {
         id: 'c' + (i + 1),
+        slot: i,
         name: names[i],
         role: a.role,
         portrait: a.portrait,
@@ -646,9 +685,12 @@
         clues: clues,
         hidden: null,
         traits: null,
-        odds: 1,
-        crowdQ: 0,
-        p: 0
+        oddsAdvance: 1,
+        oddsChampion: 1,
+        pAdvance: 0,
+        pChampion: 0,
+        qAdvance: 0,
+        qChampion: 0
       };
 
       contenders.push(c);
@@ -710,22 +752,47 @@
 
     var trueScores = contenders.map(function (c) { return scoreOf(c, envIds); });
     var crowdScores = contenders.map(function (c) { return crowdScoreOf(c, envIds); });
-    var p = softMix(trueScores, TEMP_TRUE, MIX);
-    var q = softMix(crowdScores, TEMP_CROWD, MIX);
+    var tProb = bracketProbs(trueScores, TEMP_TRUE);
+    var qProb = bracketProbs(crowdScores, TEMP_CROWD);
 
     for (var j = 0; j < contenders.length; j++) {
-      contenders[j].p = p[j];
-      contenders[j].crowdQ = q[j];
-      contenders[j].odds = oddsFromCrowd(q[j]);
+      contenders[j].pAdvance = tProb.adv[j];
+      contenders[j].pChampion = tProb.champ[j];
+      contenders[j].qAdvance = qProb.adv[j];
+      contenders[j].qChampion = qProb.champ[j];
+      contenders[j].oddsAdvance = oddsAdvance(Math.max(0.02, qProb.adv[j]));
+      contenders[j].oddsChampion = oddsChampion(Math.max(0.015, qProb.champ[j]));
     }
 
-    // 승자는 베팅과 무관하게 라운드 생성 시점에 시드로 고정된다.
+    /* 3경기 결과는 베팅과 무관하게 라운드 생성 시점에 시드로 고정된다. */
     var rng2 = makeRng(seed + '|result|' + index);
-    var u = rng2(), acc = 0, winner = contenders[0].id;
-    for (var m = 0; m < contenders.length; m++) {
-      acc += p[m];
-      if (u <= acc) { winner = contenders[m].id; break; }
-    }
+    var wA = rng2() < tProb.adv[0] ? 0 : 1;
+    var wB = rng2() < tProb.adv[2] ? 2 : 3;
+    var pFinal = pairProb(trueScores[wA] - trueScores[wB], TEMP_TRUE);
+    var wF = rng2() < pFinal ? wA : wB;
+
+    var pairA = [contenders[0].id, contenders[1].id];
+    var pairB = [contenders[2].id, contenders[3].id];
+    var matches = [
+      {
+        id: 'sf1', label: '준결승 1', stage: 'sf',
+        aId: pairA[0], bId: pairA[1], winnerId: contenders[wA].id,
+        loserId: contenders[wA === 0 ? 1 : 0].id,
+        reason: matchReason(contenders[wA], contenders[wA === 0 ? 1 : 0], envIds, rng2)
+      },
+      {
+        id: 'sf2', label: '준결승 2', stage: 'sf',
+        aId: pairB[0], bId: pairB[1], winnerId: contenders[wB].id,
+        loserId: contenders[wB === 2 ? 3 : 2].id,
+        reason: matchReason(contenders[wB], contenders[wB === 2 ? 3 : 2], envIds, rng2)
+      },
+      {
+        id: 'final', label: '결승전', stage: 'final',
+        aId: contenders[wA].id, bId: contenders[wB].id, winnerId: contenders[wF].id,
+        loserId: contenders[wF === wA ? wB : wA].id,
+        reason: matchReason(contenders[wF], contenders[wF === wA ? wB : wA], envIds, rng2)
+      }
+    ];
 
     return {
       index: index,
@@ -733,12 +800,14 @@
         return { id: e.id, name: e.name, img: e.img, badges: e.badges.slice(), desc: e.desc };
       }),
       contenders: contenders,
+      pairs: [pairA, pairB],
+      matches: matches,
+      championId: contenders[wF].id,
       totalStake: 0,
       payout: 0,
       interest: 0,
       resolved: false,
-      results: null,
-      winnerId: winner
+      results: null
     };
   }
 
@@ -791,6 +860,13 @@
     return game;
   }
 
+  function findContender(round, id) {
+    for (var i = 0; i < round.contenders.length; i++) {
+      if (round.contenders[i].id === id) return round.contenders[i];
+    }
+    return null;
+  }
+
   function buyIntel(game, contenderId) {
     var r = game.roundState;
     if (!r || r.resolved) return { ok: false, reason: '라운드가 진행 중이 아닙니다.' };
@@ -804,16 +880,21 @@
     return { ok: true, cost: cost, clue: c.hidden.text, kind: c.hidden.kind };
   }
 
-  function findContender(round, id) {
-    for (var i = 0; i < round.contenders.length; i++) {
-      if (round.contenders[i].id === id) return round.contenders[i];
-    }
-    return null;
+  // 베팅은 { 선수id: { advance: n, champion: n } } — 숫자 하나면 1승 베팅으로 본다.
+  function betOf(bets, id) {
+    var b = bets ? bets[id] : null;
+    if (b == null) return { advance: 0, champion: 0 };
+    if (typeof b === 'number') return { advance: b, champion: 0 };
+    return { advance: +b.advance || 0, champion: +b.champion || 0 };
   }
 
   function totalBets(bets) {
     var t = 0;
-    for (var k in bets) if (Object.prototype.hasOwnProperty.call(bets, k)) t += (+bets[k] || 0);
+    for (var k in bets) {
+      if (!Object.prototype.hasOwnProperty.call(bets, k)) continue;
+      var b = betOf(bets, k);
+      t += b.advance + b.champion;
+    }
     return t;
   }
 
@@ -826,6 +907,19 @@
     return add;
   }
 
+  function matchView(round, m) {
+    var a = findContender(round, m.aId), b = findContender(round, m.bId);
+    var w = m.winnerId === m.aId ? a : b;
+    var l = m.winnerId === m.aId ? b : a;
+    return {
+      id: m.id, label: m.label, stage: m.stage,
+      aId: a.id, bId: b.id, aName: a.name, bName: b.name,
+      aPortrait: a.portrait, bPortrait: b.portrait,
+      winnerId: w.id, winnerName: w.name, loserId: l.id, loserName: l.name,
+      reason: m.reason
+    };
+  }
+
   function resolveRound(game, bets) {
     var r = game.roundState;
     if (!r) throw new Error('라운드가 없습니다.');
@@ -835,16 +929,32 @@
     if (stake < 0) throw new Error('베팅 금액이 음수입니다.');
     if (stake > game.chips) throw new Error('배분한 칩이 보유 칩을 넘습니다.');
 
-    var results = r.contenders.map(function (c) {
-      var s = Math.max(0, Math.round(+bets[c.id] || 0));
-      var won = c.id === r.winnerId;
-      var payout = won ? Math.round(s * c.odds) : 0;
+    var advanced = {};
+    r.matches.forEach(function (m) {
+      if (m.stage === 'sf') advanced[m.winnerId] = 1;
+    });
+
+    var rows = r.contenders.map(function (c) {
+      var b = betOf(bets, c.id);
+      var s1 = Math.max(0, Math.round(b.advance));
+      var s2 = Math.max(0, Math.round(b.champion));
+      var hit1 = !!advanced[c.id];
+      var hit2 = c.id === r.championId;
+      var pay1 = hit1 ? Math.round(s1 * c.oddsAdvance) : 0;
+      var pay2 = hit2 ? Math.round(s2 * c.oddsChampion) : 0;
       return {
-        id: c.id, name: c.name, role: c.role, portrait: c.portrait, odds: c.odds,
-        stake: s, won: won, payout: payout, delta: payout - s
+        id: c.id, name: c.name, role: c.role, portrait: c.portrait,
+        oddsAdvance: c.oddsAdvance, oddsChampion: c.oddsChampion,
+        stake1: s1, stake2: s2,
+        hit1: hit1, hit2: hit2,
+        payout1: pay1, payout2: pay2,
+        stake: s1 + s2, payout: pay1 + pay2,
+        advanced: hit1, champion: hit2,
+        delta: pay1 + pay2 - s1 - s2
       };
     });
-    var payoutSum = results.reduce(function (a, x) { return a + x.payout; }, 0);
+
+    var payoutSum = rows.reduce(function (a, x) { return a + x.payout; }, 0);
 
     game.chips += payoutSum - stake;
     game.totalStaked += stake;
@@ -852,6 +962,18 @@
 
     var interest = 0;
     if (game.round < ROUNDS) interest = accrueInterest(game);
+
+    var results = {
+      matches: r.matches.map(function (m) { return matchView(r, m); }),
+      rows: rows,
+      championId: r.championId,
+      championName: (findContender(r, r.championId) || {}).name || '',
+      championPortrait: (findContender(r, r.championId) || {}).portrait || '',
+      stake: stake,
+      payout: payoutSum,
+      delta: payoutSum - stake,
+      interest: interest
+    };
 
     r.resolved = true;
     r.results = results;
@@ -861,8 +983,9 @@
 
     game.history.push({
       round: game.round,
-      winnerId: r.winnerId,
-      winnerName: (findContender(r, r.winnerId) || {}).name || '',
+      championId: r.championId,
+      championName: results.championName,
+      matches: results.matches.map(function (m) { return [m.aName, m.bName, m.winnerName]; }),
       stake: stake,
       payout: payoutSum,
       interest: interest,
@@ -870,11 +993,12 @@
       debt: game.debt
     });
 
+    var bankrupt = false;
     if (game.chips <= 0) {
       endGame(game, 'bankrupt');
-      return { results: results, interest: interest, bankrupt: true };
+      bankrupt = true;
     }
-    return { results: results, interest: interest, bankrupt: false };
+    return { results: results, matches: results.matches, interest: interest, bankrupt: bankrupt };
   }
 
   function repayDebt(game, amount) {
@@ -922,7 +1046,7 @@
 
   /* -------------------------------------------------------------- 리더보드 */
 
-  var LB_KEY = 'arena-bettor:leaderboard:v1';
+  var LB_KEY = 'arena-bettor:leaderboard:v2';
   var memoryStore = null;
 
   function defaultStorage() {
@@ -988,7 +1112,7 @@
 
   /* ------------------------------------------------------ 공개용 라운드 뷰 */
 
-  // 실제 승률(p), 대중 추정(q), 승자, 히든 단서의 정체는 절대 내보내지 않는다.
+  // 실제 승률·대진 결과·히든 단서의 정체는 절대 내보내지 않는다.
   function publicRound(round) {
     if (!round) return null;
     return {
@@ -996,6 +1120,7 @@
       env: round.env.map(function (e) {
         return { id: e.id, name: e.name, img: e.img, badges: e.badges.slice(), desc: e.desc };
       }),
+      pairs: round.pairs.map(function (p) { return p.slice(); }),
       contenders: round.contenders.map(function (c) {
         var badges = c.clues.map(function (t) {
           return { label: t.badge, dir: t.w > 0 ? 1 : (t.w < 0 ? -1 : 0) };
@@ -1005,10 +1130,12 @@
         var top = c.clues.slice().sort(function (a, b) { return Math.abs(b.w) - Math.abs(a.w); })[0];
         return {
           id: c.id,
+          slot: c.slot,
           name: c.name,
           role: c.role,
           portrait: c.portrait,
-          odds: c.odds,
+          oddsAdvance: c.oddsAdvance,
+          oddsChampion: c.oddsChampion,
           record: c.record,
           recordLine: c.recordLine,
           fameLabel: c.fameLabel,
@@ -1028,6 +1155,7 @@
 
   var Engine = {
     ROUNDS: ROUNDS,
+    FIELD: FIELD,
     DIFFICULTIES: DIFFICULTIES,
     ENV_POOL: ENV_POOL,
     ENV_BY_ID: ENV_BY_ID,
@@ -1049,13 +1177,16 @@
     endGame: endGame,
     accrueInterest: accrueInterest,
     totalBets: totalBets,
+    betOf: betOf,
     findContender: findContender,
     loadScores: loadScores,
     saveScore: saveScore,
     clearScores: clearScores,
     makeRng: makeRng,
-    softMix: softMix,
-    oddsFromCrowd: oddsFromCrowd,
+    pairProb: pairProb,
+    bracketProbs: bracketProbs,
+    oddsAdvance: oddsAdvance,
+    oddsChampion: oddsChampion,
     scoreOf: scoreOf,
     envScoreOf: envScoreOf,
     crowdScoreOf: crowdScoreOf
@@ -1075,6 +1206,7 @@
       difficulty: 'normal',
       game: null,
       bets: {},
+      market: {},
       savedRank: 0
     };
 
@@ -1124,7 +1256,7 @@
     }
     function face(src, sz) {
       return '<img class="face' + (sz ? ' ' + sz : '') + '" src="' + esc(src) + '" alt="" ' +
-        'width="56" height="56" loading="lazy" decoding="async">';
+        'loading="lazy" decoding="async">';
     }
     function tagHtml(label, dir) {
       var c = dir > 0 ? 'up' : (dir < 0 ? 'down' : 'flat');
@@ -1151,7 +1283,6 @@
           '</li>';
       }).join('');
     }
-    function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
     function renderStart() {
       var dateKey = Engine.todayKey();
@@ -1176,14 +1307,15 @@
         '<section class="hero">' +
           '<div class="hero-bg" style="background-image:url(\'assets/hero.webp\')"></div>' +
           '<div class="hero-inner">' +
-            '<p class="kicker">10 ROUNDS · SOLO · LOAN SHARK ARENA</p>' +
-            '<h2>빚을 지고 들어온다.<br><em>10라운드</em> 안에 갚으면 나간다.</h2>' +
-            '<p class="lede">참가비는 없다. 판을 읽고 칩을 걸어 빚을 갚으면 나간다. ' +
+            '<p class="kicker">10 ROUNDS · 4-FIGHTER BRACKET · SOLO</p>' +
+            '<h2>4명이 붙는다.<br><em>3경기</em>면 우승자가 나온다.</h2>' +
+            '<p class="lede">참가비는 없다. 판을 읽고 1승·2승 배당에 칩을 걸어 빚을 갚으면 나간다. ' +
               '이자는 복리로 불고, 라운드마다 11~23%가 얹힌다. 버티면 빚이 먼저 너를 잡는다.</p>' +
             '<ul class="hero-stats">' +
+              '<li><i>출전</i><b>4명</b></li>' +
+              '<li><i>경기</i><b>3경기</b></li>' +
+              '<li><i>배당</i><b>1승·2승</b></li>' +
               '<li><i>이자</i><b>복리</b></li>' +
-              '<li><i>상환</i><b>라운드마다</b></li>' +
-              '<li><i>연체</i><b>칩 0</b></li>' +
             '</ul>' +
           '</div>' +
         '</section>' +
@@ -1204,10 +1336,11 @@
         '</div>' +
 
         '<div class="panel">' +
-          '<div class="panel-head"><h3>규칙</h3><p>한 판 3~4분</p></div>' +
+          '<div class="panel-head"><h3>규칙</h3><p>한 판 4~5분</p></div>' +
           '<ol class="rules">' +
-            '<li>경기장 환경 1~2개와 선수마다 특징 태그 2~3개가 공개된다.</li>' +
-            '<li>칩을 내면 그 선수의 히든 첩보가 열린다. 반전·함정·부상·비장의 수가 있다.</li>' +
+            '<li>매 라운드 4명이 4강 토너먼트로 붙는다. 준결승 2경기 → 결승 1경기, 총 3경기.</li>' +
+            '<li>선수마다 <b>1승 배당</b>과 <b>2승 배당</b>이 붙는다. 1승은 준결승만 통과해도 적중, 2승은 우승해야 적중.</li>' +
+            '<li>경기장 환경 1~2개와 선수별 특징 태그 2~3개가 공개된다. 칩을 내면 히든 첩보가 열린다.</li>' +
             '<li>배당은 대중의 인기로 정해진다. 실제 승률은 어디에도 표시되지 않는다.</li>' +
             '<li>라운드가 끝나면 빚에 이자가 붙는다. 일부라도 갚으면 다음 이자가 줄어든다.</li>' +
             '<li>10라운드 뒤 칩에서 빚을 갚는다. 남는 게 있으면 청산 성공, 칩이 0이면 연체다.</li>' +
@@ -1228,74 +1361,123 @@
 
     /* ------------------------------------------------------------ 경기 화면 */
 
-    function betOf(id) { return app.bets[id] || 0; }
-    function betSum() {
-      var t = 0;
-      for (var k in app.bets) if (Object.prototype.hasOwnProperty.call(app.bets, k)) t += app.bets[k];
-      return t;
+    function stakeOf(id, market) { return betOf(app.bets, id)[market] || 0; }
+    function cardStake(id) { var b = betOf(app.bets, id); return b.advance + b.champion; }
+    function betSum() { return totalBets(app.bets); }
+
+    function envFigure(e) {
+      return '<figure class="ac-fig">' +
+        '<img src="' + esc(e.img) + '" alt="" loading="lazy" decoding="async">' +
+        '<figcaption>' +
+          '<b>' + esc(e.name) + '</b>' +
+          '<span class="env-badges">' + e.badges.map(function (b) { return '<i>' + esc(b) + '</i>'; }).join('') + '</span>' +
+        '</figcaption>' +
+      '</figure>';
+    }
+
+    function arenaCenter(r) {
+      var env = r.env;
+      var notes = env.map(function (e) {
+        return '<span><b>' + esc(e.name) + '</b>' + esc(e.desc) + '</span>';
+      }).join('');
+      return '<section class="arena-center">' +
+        '<div class="ac-head">' +
+          '<span class="ac-kicker">경기장</span>' +
+          '<span class="ac-count">환경 ' + env.length + '</span>' +
+        '</div>' +
+        '<div class="ac-photo' + (env.length > 1 ? ' two' : '') + '">' +
+          env.map(envFigure).join('') +
+        '</div>' +
+        '<div class="ac-notes">' + notes + '</div>' +
+        '<div class="ac-flow-wrap">' +
+          '<div class="ac-flow">' +
+            '<div class="flow-in">' +
+              '<span>준결승 1 승자</span>' +
+              '<span>준결승 2 승자</span>' +
+            '</div>' +
+            '<div class="flow-join" aria-hidden="true"></div>' +
+            '<div class="flow-out">' +
+              '<span class="fo-fin">결승전</span>' +
+              '<span class="fo-champ">우승 · 2승</span>' +
+            '</div>' +
+          '</div>' +
+          '<p class="ac-tip"><b>대중은 명성과 전적만 본다.</b> 환경 상성은 절반만 읽는다.</p>' +
+        '</div>' +
+      '</section>';
     }
 
     function contenderCard(c, g) {
-      var bet = betOf(c.id);
+      var sel = app.market[c.id] || 'advance';
+      var v = stakeOf(c.id, sel);
+      var total = cardStake(c.id);
+      var odds = sel === 'advance' ? c.oddsAdvance : c.oddsChampion;
       var intel;
       if (c.hidden.revealed) {
-        intel = '<div class="intel-open"><i>히든 첩보 · ' + esc(c.hidden.kindLabel) + '</i>' +
-          esc(c.hidden.text) + '</div>';
+        intel = '<div class="cf-intel-open"><i>' + esc(c.hidden.kindLabel) + '</i>' + esc(c.hidden.text) + '</div>';
       } else {
-        intel = '<button type="button" class="intel" data-intel="' + c.id + '"' +
-          (g.chips < g.difficulty.intel ? ' disabled' : '') + '>히든 첩보 열기' +
-          '<span>' + g.difficulty.intel + '칩</span></button>';
+        intel = '<button type="button" class="cf-intel" data-intel="' + c.id + '"' +
+          (g.chips < g.difficulty.intel ? ' disabled' : '') + '>' +
+          '<span>히든 첩보</span><b>' + g.difficulty.intel + '칩</b></button>';
       }
       var tags = c.badges.map(function (b) { return tagHtml(b.label, b.dir); }).join('');
-      var fill = g.chips > 0 ? Math.min(100, (bet / g.chips) * 100) : 0;
-      return '<li class="cf' + (bet > 0 ? ' has-bet' : '') + '" data-id="' + c.id + '">' +
-        '<div class="cf-top">' +
-          face(c.portrait, 'cf-face') +
-          '<div class="cf-id">' +
-            '<b>' + esc(c.name) + '</b>' +
-            '<span>' + esc(c.role) + '</span>' +
-          '</div>' +
-          '<div class="cf-odds"><i>배당</i><b>×' + c.odds.toFixed(2) + '</b></div>' +
+      var fill = g.chips > 0 ? Math.min(100, (v / g.chips) * 100) : 0;
+      var back = Math.round(v * odds);
+
+      return '<li class="cf' + (total > 0 ? ' has-bet' : '') + '" data-id="' + c.id + '">' +
+        '<div class="cf-photo">' +
+          '<img src="' + esc(c.portrait) + '" alt="' + esc(c.name) + '" loading="lazy" decoding="async">' +
+          '<span class="cf-stake"' + (total > 0 ? '' : ' hidden') + ' data-stake="' + c.id + '">' + fmt(total) + '</span>' +
         '</div>' +
-        '<div class="cf-badges">' + tags + '</div>' +
-        '<p class="cf-sum">' + esc(c.summary) + '</p>' +
-        intel +
-        '<div class="bet">' +
-          '<div class="bet-line">' +
-            '<input class="bet-range" type="range" min="0" max="' + g.chips + '" step="1" value="' + bet +
-              '" style="--fill:' + fill + '%" data-range="' + c.id + '" aria-label="' + esc(c.name) + ' 베팅 칩">' +
-            '<div class="bet-num">' +
-              '<input class="bet-input" type="number" min="0" max="' + g.chips + '" value="' + bet +
-                '" inputmode="numeric" data-input="' + c.id + '" aria-label="' + esc(c.name) + ' 베팅 직접 입력">' +
-              '<span>칩</span>' +
+        '<div class="cf-body">' +
+          '<div class="cf-id"><b>' + esc(c.name) + '</b><span>' + esc(c.role) + '</span></div>' +
+          '<div class="cf-tags">' + tags + '</div>' +
+          '<div class="cf-odds">' +
+            '<button type="button" class="ob' + (sel === 'advance' ? ' is-on' : '') + '"' +
+              ' data-market="advance" data-id="' + c.id + '"><i>1승</i><b>×' + c.oddsAdvance.toFixed(2) + '</b></button>' +
+            '<button type="button" class="ob' + (sel === 'champion' ? ' is-on' : '') + '"' +
+              ' data-market="champion" data-id="' + c.id + '"><i>2승</i><b>×' + c.oddsChampion.toFixed(2) + '</b></button>' +
+          '</div>' +
+          '<div class="cf-bet">' +
+            '<input class="bet-range" type="range" min="0" max="' + g.chips + '" step="1" value="' + v + '"' +
+              ' style="--fill:' + fill + '%" data-range="' + c.id + '" aria-label="' + esc(c.name) + ' 베팅 칩">' +
+            '<div class="bet-row">' +
+              '<input class="bet-input" type="number" min="0" max="' + g.chips + '" value="' + v + '"' +
+                ' inputmode="numeric" data-input="' + c.id + '" aria-label="' + esc(c.name) + ' 베팅 직접 입력">' +
+              '<span class="bet-unit">칩</span>' +
             '</div>' +
+            '<div class="bet-btns">' +
+              '<button type="button" data-quick="0" data-id="' + c.id + '">0</button>' +
+              '<button type="button" data-quick="10" data-id="' + c.id + '">+10%</button>' +
+              '<button type="button" data-quick="50" data-id="' + c.id + '">+50%</button>' +
+              '<button type="button" data-quick="max" data-id="' + c.id + '">MAX</button>' +
+            '</div>' +
+            '<p class="bet-hint" data-hint="' + c.id + '">' +
+              (v > 0 ? '적중 시 <b>' + fmt(back) + '</b>' : '<b>' + (sel === 'advance' ? '1승' : '2승') + '</b> 적중 시 ×' + odds.toFixed(2)) +
+            '</p>' +
           '</div>' +
-          '<div class="bet-btns">' +
-            '<button type="button" data-set="0" data-id="' + c.id + '">0</button>' +
-            '<button type="button" data-pct="10" data-id="' + c.id + '">+10%</button>' +
-            '<button type="button" data-pct="50" data-id="' + c.id + '">+50%</button>' +
-            '<button type="button" data-max="1" data-id="' + c.id + '">MAX</button>' +
-          '</div>' +
+          intel +
         '</div>' +
       '</li>';
     }
 
+    function pairBlock(r, pairIndex, label, hint) {
+      var ids = r.pairs[pairIndex];
+      var cards = ids.map(function (id) {
+        var c = null;
+        r.contenders.forEach(function (x) { if (x.id === id) c = x; });
+        return c ? contenderCard(c, app.game) : '';
+      }).join('');
+      return '<section class="pair">' +
+        '<div class="pair-head"><i>' + label + '</i><span>' + hint + '</span></div>' +
+        '<ul class="duo">' + cards + '</ul>' +
+      '</section>';
+    }
+
     function renderPlay() {
       var g = app.game;
-      var r = publicRound(g.roundState);   // 확률·승자·내부 수치는 여기서 빠진다
+      var r = publicRound(g.roundState);   // 확률·대진 결과는 여기서 빠진다
       var net = g.chips - g.debt;
       var nextInt = Math.round(g.debt * g.difficulty.rate);
-      var env = r.env.map(function (e) {
-        return '<li class="env">' +
-          '<img class="env-img" src="' + esc(e.img) + '" alt="" width="96" height="54" loading="lazy" decoding="async">' +
-          '<div class="env-body">' +
-            '<div class="env-top"><b>' + esc(e.name) + '</b>' +
-              '<span class="env-badges">' + e.badges.map(function (b) { return '<i>' + esc(b) + '</i>'; }).join('') + '</span>' +
-            '</div>' +
-            '<p>' + esc(e.desc) + '</p>' +
-          '</div>' +
-        '</li>';
-      }).join('');
 
       viewEl.innerHTML =
         '<section class="view-play">' +
@@ -1309,34 +1491,65 @@
             '<span class="ds-left"><i>일수</i>' + esc(g.difficulty.name) + ' · ' + rateText(g.difficulty) + '</span>' +
             '<span class="ds-right">다음 이자 <b>+' + fmt(nextInt) + '</b></span>' +
           '</div>' +
-          '<div class="panel env-panel">' +
-            '<div class="panel-head"><h3>경기장 환경</h3><p>' + r.env.length + '개</p></div>' +
-            '<ul class="env-list">' + env + '</ul>' +
-            '<p class="env-tip"><b>대중은 명성과 전적만 본다.</b> 환경 상성은 절반만 읽는다. ' +
-              '나머지는 태그와 첩보로 직접 찾아야 한다.</p>' +
-          '</div>' +
-          '<ul class="board">' + r.contenders.map(function (c) { return contenderCard(c, g); }).join('') + '</ul>' +
+          '<p class="legend"><b>1승</b> 준결승만 통과하면 적중 · <b>2승</b> 우승해야 적중 · 배당 버튼을 눌러 시장을 골라라</p>' +
+          pairBlock(r, 0, '준결승 1', '승자는 결승 진출') +
+          arenaCenter(r) +
+          pairBlock(r, 1, '준결승 2', '승자는 결승 진출') +
           '<div class="betbar">' +
             '<div class="betbar-sum">배분 <b id="sum-stake">' + fmt(betSum()) + '</b>' +
               ' / <b>' + fmt(g.chips) + '</b><span id="sum-left"></span></div>' +
-            '<button type="button" class="cta" id="btn-run">경기 시작</button>' +
+            '<button type="button" class="cta" id="btn-run">3경기 시작</button>' +
           '</div>' +
         '</section>';
       quitBtn.hidden = false;
       syncTotals();
     }
 
-    function syncOne(id) {
+    function syncCard(id) {
+      var g = app.game;
+      if (!g) return;
       var card = viewEl.querySelector('.cf[data-id="' + id + '"]');
       if (!card) return;
-      var g = app.game;
-      var v = betOf(id);
+      var sel = app.market[id] || 'advance';
+      var v = stakeOf(id, sel);
+      var total = cardStake(id);
+      var odds = sel === 'advance' ? getOdds(id, 'advance') : getOdds(id, 'champion');
+      var fill = g.chips > 0 ? Math.min(100, (v / g.chips) * 100) : 0;
       var range = card.querySelector('.bet-range');
       var input = card.querySelector('.bet-input');
-      var fill = g.chips > 0 ? Math.min(100, (v / g.chips) * 100) : 0;
-      if (range) { range.value = v; range.style.setProperty('--fill', fill + '%'); }
-      if (input && document.activeElement !== input) input.value = v;
-      card.classList.toggle('has-bet', v > 0);
+      if (range) {
+        range.max = g.chips;
+        range.value = v;
+        range.style.setProperty('--fill', fill + '%');
+      }
+      if (input) {
+        input.max = g.chips;
+        if (document.activeElement !== input) input.value = v;
+      }
+      var stakeBadge = card.querySelector('[data-stake]');
+      if (stakeBadge) {
+        stakeBadge.hidden = total <= 0;
+        stakeBadge.textContent = fmt(total);
+      }
+      card.classList.toggle('has-bet', total > 0);
+      var hint = card.querySelector('[data-hint]');
+      if (hint) {
+        hint.innerHTML = v > 0
+          ? '적중 시 <b>' + fmt(Math.round(v * odds)) + '</b>'
+          : '<b>' + (sel === 'advance' ? '1승' : '2승') + '</b> 적중 시 ×' + odds.toFixed(2);
+      }
+      var tabs = card.querySelectorAll('.ob');
+      for (var i = 0; i < tabs.length; i++) {
+        var on = tabs[i].getAttribute('data-market') === sel;
+        tabs[i].classList.toggle('is-on', on);
+      }
+    }
+
+    function getOdds(id, market) {
+      var r = app.game.roundState;
+      var c = findContender(r, id);
+      if (!c) return 1;
+      return market === 'advance' ? c.oddsAdvance : c.oddsChampion;
     }
 
     function syncTotals() {
@@ -1346,47 +1559,85 @@
       var s = viewEl.querySelector('#sum-stake');
       var l = viewEl.querySelector('#sum-left');
       if (s) s.textContent = fmt(sum);
-      if (l) l.textContent = sum === 0 ? '· 관망' : '· 남은 ' + fmt(Math.max(0, g.chips - sum));
+      if (l) l.textContent = sum === 0 ? '· 관망 가능' : '· 남은 ' + fmt(Math.max(0, g.chips - sum));
       var btn = viewEl.querySelector('#btn-run');
       if (btn) btn.disabled = sum > g.chips;
     }
 
-    function setBet(id, val) {
+    function setBet(id, market, val) {
       var g = app.game;
       if (!g) return;
-      var v = Math.max(0, Math.floor(val || 0));
-      var others = 0;
-      for (var k in app.bets) if (k !== id && Object.prototype.hasOwnProperty.call(app.bets, k)) others += app.bets[k];
+      var v = Math.max(0, Math.floor(+val || 0));
+      var others = betSum() - stakeOf(id, market);
       var room = Math.max(0, g.chips - others);
       if (v > room) v = room;
-      app.bets[id] = v;
+      var cur = betOf(app.bets, id);
+      var next = { advance: cur.advance, champion: cur.champion };
+      next[market] = v;
+      if (!app.bets[id]) app.bets[id] = {};
+      app.bets[id].advance = next.advance;
+      app.bets[id].champion = next.champion;
     }
 
     /* -------------------------------------------------------------- 결과창 */
+
+    function matrixRows(res) {
+      var out = '';
+      res.matches.forEach(function (m) {
+        var aWon = m.winnerId === m.aId;
+        out += '<li class="mt' + (m.stage === 'final' ? ' mt-final' : '') + '">' +
+          '<span class="mt-tag">' + esc(m.label) + '</span>' +
+          '<span class="mt-fight">' +
+            '<b class="' + (aWon ? 'w' : 'l') + '">' + esc(m.aName) + '</b>' +
+            '<i>vs</i>' +
+            '<b class="' + (aWon ? 'l' : 'w') + '">' + esc(m.bName) + '</b>' +
+          '</span>' +
+          '<span class="mt-why">' + esc(m.reason) + '</span>' +
+        '</li>';
+      });
+      return out;
+    }
+
+    function betRows(res) {
+      var rows = res.rows.filter(function (x) { return x.stake1 > 0 || x.stake2 > 0; });
+      if (!rows.length) {
+        return '<p class="note">이번 라운드는 관망했다. 건 칩이 없어 회수도 없다.</p>';
+      }
+      var html = '<ul class="betrows">';
+      rows.forEach(function (x) {
+        if (x.stake1 > 0) {
+          html += '<li class="' + (x.hit1 ? 'is-hit' : 'is-miss') + '">' +
+            face(x.portrait, 'bf') +
+            '<span class="bt-main"><b>' + esc(x.name) + '</b>' +
+              '<span><i>1승</i> ×' + x.oddsAdvance.toFixed(2) + ' · ' + fmt(x.stake1) + ' → ' + fmt(x.payout1) + '</span></span>' +
+            '<span class="bt-res">' + (x.hit1 ? '적중 ' + sign(x.payout1 - x.stake1) : '탈락') + '</span>' +
+          '</li>';
+        }
+        if (x.stake2 > 0) {
+          html += '<li class="' + (x.hit2 ? 'is-hit is-champ' : 'is-miss') + '">' +
+            face(x.portrait, 'bf') +
+            '<span class="bt-main"><b>' + esc(x.name) + '</b>' +
+              '<span><i>2승</i> ×' + x.oddsChampion.toFixed(2) + ' · ' + fmt(x.stake2) + ' → ' + fmt(x.payout2) + '</span></span>' +
+            '<span class="bt-res">' + (x.hit2 ? '적중 ' + sign(x.payout2 - x.stake2) : '우승 실패') + '</span>' +
+          '</li>';
+        }
+      });
+      return html + '</ul>';
+    }
 
     function renderResult() {
       var g = app.game;
       var r = g.roundState;
       var res = r.results;
-      var winner = res.filter(function (x) { return x.won; })[0];
-      var staked = res.reduce(function (a, x) { return a + x.stake; }, 0);
-      var paid = res.reduce(function (a, x) { return a + x.payout; }, 0);
+      var staked = res.stake;
+      var paid = res.payout;
       var delta = paid - staked;
-      var rows = res.map(function (x) {
-        var mid = x.stake > 0
-          ? '×' + x.odds.toFixed(2) + ' · ' + fmt(x.stake) + ' → ' + fmt(x.payout)
-          : '×' + x.odds.toFixed(2) + ' · 관망';
-        return '<li class="' + (x.won ? 'is-win' : '') + '">' +
-          face(x.portrait, 'row-face') +
-          '<span class="r-name"><b>' + esc(x.name) + '</b>' + esc(x.role) + '</span>' +
-          '<span class="r-mid">' + mid + '</span>' +
-          '<span class="r-delta ' + cls(x.delta) + '">' + (x.stake > 0 ? sign(x.delta) : '—') + '</span>' +
-          '</li>';
-      }).join('');
+      var hits1 = res.rows.filter(function (x) { return x.stake1 > 0 && x.hit1; }).length;
+      var hits2 = res.rows.filter(function (x) { return x.stake2 > 0 && x.hit2; }).length;
 
       var sub;
       if (staked === 0) sub = '관망한 라운드다. 칩은 그대로, 빚만 불었다.';
-      else if (delta > 0) sub = '배당을 받아 ' + fmt(delta) + '칩을 벌었다.';
+      else if (delta > 0) sub = '1승 ' + hits1 + '건 · 2승 ' + hits2 + '건 적중. ' + fmt(delta) + '칩을 벌었다.';
       else if (delta < 0) sub = fmt(Math.abs(delta)) + '칩을 잃었다.';
       else sub = '본전이다.';
 
@@ -1394,7 +1645,7 @@
         '<div class="ledger">' +
           '<div><span>베팅</span><b>' + (staked ? sign(-staked) : '0') + '</b></div>' +
           '<div><span>회수</span><b class="' + (paid ? 'pos' : 'zero') + '">' + (paid ? sign(paid) : '0') + '</b></div>' +
-          (r.interest ? '<div><span>이자 (일수 ' + Math.round(g.difficulty.rate * 100) + '% 복리)</span><b class="neg">' + sign(-r.interest) + '</b></div>' : '') +
+          (res.interest ? '<div><span>이자 (일수 ' + Math.round(g.difficulty.rate * 100) + '% 복리)</span><b class="neg">' + sign(-res.interest) + '</b></div>' : '') +
           '<div class="total"><span>보유 칩</span><b>' + fmt(g.chips) + '</b></div>' +
           '<div class="total"><span>빚</span><b class="' + (g.debt > g.chips ? 'neg' : '') + '">' + fmt(g.debt) + '</b></div>' +
         '</div>';
@@ -1414,11 +1665,19 @@
             '보유 <b>' + fmt(g.chips) + '</b>칩 · 빚 <b>' + fmt(g.debt) + '</b>.</p>';
       }
 
+      var champ = res.rows.filter(function (x) { return x.champion; })[0] ||
+        { name: res.championName, portrait: res.championPortrait, oddsChampion: 1 };
+
       modalEl.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' +
-        '<p class="kicker">ROUND ' + g.round + ' / ' + ROUNDS + ' · 결과</p>' +
-        '<h2>' + face(winner.portrait, 'win-face') + '<span>' + esc(winner.name) + ' 승 <small>×' + winner.odds.toFixed(2) + '</small></span></h2>' +
+        '<p class="kicker">ROUND ' + g.round + ' / ' + ROUNDS + ' · 3경기 결과</p>' +
+        '<div class="champ">' +
+          face(champ.portrait, 'win-face') +
+          '<div class="champ-id"><b>' + esc(champ.name) + '</b>' +
+            '<span>우승 · 2승 배당 ×' + (champ.oddsChampion || 1).toFixed(2) + '</span></div>' +
+        '</div>' +
         '<p class="sub">' + esc(sub) + (bankrupt ? ' 칩이 바닥나 연체로 끝났다.' : '') + '</p>' +
-        '<ul class="rows">' + rows + '</ul>' +
+        '<ol class="matches">' + matrixRows(res) + '</ol>' +
+        betRows(res) +
         ledger + repay +
         '<button type="button" class="cta" id="btn-next">' + nextLabel + '</button>' +
       '</div>';
@@ -1469,7 +1728,7 @@
               '<b class="' + cls(s.profit) + '">' + sign(s.profit) + '</b></div>' +
           '</div>' +
           '<div class="panel">' +
-            '<div class="panel-head"><h3>정산</h3><p>' + s.rounds + '라운드</p></div>' +
+            '<div class="panel-head"><h3>정산</h3><p>' + s.rounds + '라운드 · ' + (s.rounds * 3) + '경기</p></div>' +
             '<div class="ledger">' +
               '<div><span>시작 칩</span><b>' + fmt(g.startChips) + '</b></div>' +
               '<div><span>최종 칩</span><b>' + fmt(g.chips) + '</b></div>' +
@@ -1497,6 +1756,7 @@
     function enterArena() {
       app.game = createGame({ mode: app.mode, difficulty: app.difficulty });
       app.bets = {};
+      app.market = {};
       app.screen = 'play';
       renderPlay();
       scrollTop();
@@ -1522,6 +1782,7 @@
         return;
       }
       app.bets = {};
+      app.market = {};
       renderResult();
     }
 
@@ -1532,6 +1793,7 @@
       if (g.status !== 'playing' || g.round >= ROUNDS) { finishGame(); return; }
       nextRound(g);
       app.bets = {};
+      app.market = {};
       renderPlay();
       scrollTop();
     }
@@ -1558,19 +1820,25 @@
       if ((b = closestIn(viewEl, e, '#btn-enter'))) { enterArena(); return; }
       if ((b = closestIn(viewEl, e, '[data-intel]'))) { openIntel(b.getAttribute('data-intel')); return; }
       if ((b = closestIn(viewEl, e, '#btn-run'))) { runRound(); return; }
-      if ((b = closestIn(viewEl, e, '[data-id][data-set]'))) {
-        setBet(b.getAttribute('data-id'), parseInt(b.getAttribute('data-set'), 10) || 0);
-        syncOne(b.getAttribute('data-id')); syncTotals(); return;
+      if ((b = closestIn(viewEl, e, '[data-market]'))) {
+        var mid = b.getAttribute('data-id');
+        app.market[mid] = b.getAttribute('data-market');
+        renderPlay();
+        return;
       }
-      if ((b = closestIn(viewEl, e, '[data-id][data-pct]'))) {
-        var id = b.getAttribute('data-id');
-        var pct = parseInt(b.getAttribute('data-pct'), 10) / 100;
-        setBet(id, betOf(id) + Math.floor(app.game.chips * pct));
-        syncOne(id); syncTotals(); return;
-      }
-      if ((b = closestIn(viewEl, e, '[data-id][data-max]'))) {
-        setBet(b.getAttribute('data-id'), app.game.chips);
-        syncOne(b.getAttribute('data-id')); syncTotals(); return;
+      if ((b = closestIn(viewEl, e, '[data-id][data-quick]'))) {
+        var qid = b.getAttribute('data-id');
+        var q = b.getAttribute('data-quick');
+        var sel = app.market[qid] || 'advance';
+        var cur = stakeOf(qid, sel);
+        var val;
+        if (q === 'max') val = app.game.chips;
+        else if (q === '0') val = 0;
+        else val = cur + Math.floor(app.game.chips * (parseInt(q, 10) / 100));
+        setBet(qid, sel, val);
+        syncCard(qid);
+        syncTotals();
+        return;
       }
       if ((b = closestIn(viewEl, e, '[data-again]'))) { enterArena(); return; }
       if ((b = closestIn(viewEl, e, '[data-home]'))) { app.game = null; app.bets = {}; renderStart(); scrollTop(); return; }
@@ -1581,17 +1849,25 @@
       if (!t || !t.classList) return;
       var id = t.getAttribute('data-range') || t.getAttribute('data-input');
       if (!id) return;
-      setBet(id, parseInt(t.value, 10) || 0);
+      var sel = app.market[id] || 'advance';
+      setBet(id, sel, parseInt(t.value, 10) || 0);
       var card = viewEl.querySelector('.cf[data-id="' + id + '"]');
       if (card) {
+        var v = stakeOf(id, sel);
         var range = card.querySelector('.bet-range');
         var input = card.querySelector('.bet-input');
-        var v = betOf(id);
-        var fill = app.game.chips > 0 ? Math.min(100, (v / app.game.chips) * 100) : 0;
         if (range && range !== t) range.value = v;
-        if (range) range.style.setProperty('--fill', fill + '%');
+        if (range) range.style.setProperty('--fill', (app.game.chips > 0 ? Math.min(100, (v / app.game.chips) * 100) : 0) + '%');
         if (input && input !== t) input.value = v;
-        card.classList.toggle('has-bet', v > 0);
+        var total = cardStake(id);
+        var badge = card.querySelector('[data-stake]');
+        if (badge) { badge.hidden = total <= 0; badge.textContent = fmt(total); }
+        card.classList.toggle('has-bet', total > 0);
+        var odds = getOdds(id, sel);
+        var hint = card.querySelector('[data-hint]');
+        if (hint) hint.innerHTML = v > 0
+          ? '적중 시 <b>' + fmt(Math.round(v * odds)) + '</b>'
+          : '<b>' + (sel === 'advance' ? '1승' : '2승') + '</b> 적중 시 ×' + odds.toFixed(2);
       }
       syncTotals();
     });
@@ -1600,7 +1876,10 @@
       var t = e.target;
       if (t && t.classList && t.classList.contains('bet-input')) {
         var id = t.getAttribute('data-input');
-        t.value = betOf(id);
+        var sel = app.market[id] || 'advance';
+        setBet(id, sel, parseInt(t.value, 10) || 0);
+        t.value = stakeOf(id, sel);
+        syncTotals();
       }
     });
 

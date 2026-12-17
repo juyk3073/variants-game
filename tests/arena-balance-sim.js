@@ -1,10 +1,10 @@
-/* 언더그라운드 투기장 베터 — 밸런스 시뮬레이터 v2
+/* 언더그라운드 투기장 베터 — 밸런스 시뮬레이터 v3 (4강 토너먼트 · 1승/2승 배당)
  * 실행: node tests/arena-balance-sim.js [게임수]
  *
  * 전략
  *   passive  : 한 칩도 걸지 않는다 (관망)
- *   favorite : 최저 배당(인기마)에 칩의 25%
- *   reader   : 공개 단서 + 산 첩보로 상위 2명을 읽고 켈리 분산 베팅
+ *   favorite : 1승 배당이 가장 낮은(대중 인기 1위) 선수에 칩의 25%
+ *   reader   : 공개 단서 + 산 첩보로 4명의 1승·2승 확률을 추정해 켈리 분산 베팅
  *   oracle   : 실제 승률을 아는 반칙 플레이(상한선 확인용)
  *
  * 상환 정책(mode)
@@ -27,76 +27,89 @@ function baseGuess(record) {
   if (/4승|5승 9패/.test(record)) return -0.2;
   return -0.36;
 }
+function fameGuess(label) {
+  if (/전설/.test(label)) return 0.32;
+  if (/인기/.test(label)) return 0.16;
+  if (/무명/.test(label)) return -0.02;
+  return -0.26;
+}
 
-function kellyBets(estimates, oddsList, chips, cap, frac) {
-  var bets = {}, total = 0, i;
-  frac = frac == null ? 1 : frac;
-  for (i = 0; i < estimates.length; i++) {
-    var p = estimates[i], o = oddsList[i];
-    var f = frac * (p * o - 1) / (o - 1);
-    if (f > 0.01) { bets[i] = f; total += f; }
+/* 켈리: 8개 시장(4명 × 1승/2승)의 기대 엣지를 칩 비율로 바꾼다. */
+function kellyBets(pAdv, pChamp, oddsAdv, oddsChamp, chips, cap, frac) {
+  var raw = [], total = 0, i;
+  for (i = 0; i < 4; i++) {
+    var a = frac * (pAdv[i] * oddsAdv[i] - 1) / (oddsAdv[i] - 1);
+    var c = frac * (pChamp[i] * oddsChamp[i] - 1) / (oddsChamp[i] - 1);
+    raw.push({ i: i, m: 'advance', f: a > 0.008 ? a : 0 });
+    raw.push({ i: i, m: 'champion', f: c > 0.008 ? c : 0 });
+    if (a > 0.008) total += a;
+    if (c > 0.008) total += c;
   }
   if (total <= 0) return {};
   var scale = Math.min(1, cap / total);
   var out = {}, sum = 0;
-  for (var k in bets) {
-    var amt = Math.floor(chips * bets[k] * scale);
-    if (amt >= 1) { out[k] = amt; sum += amt; }
-  }
-  if (!sum) return {};
-  return out;
+  raw.forEach(function (b) {
+    if (!b.f) return;
+    var amt = Math.floor(chips * b.f * scale);
+    if (amt < 1) return;
+    var id = 'c' + (b.i + 1);
+    if (!out[id]) out[id] = { advance: 0, champion: 0 };
+    out[id][b.m] = amt;
+    sum += amt;
+  });
+  return sum ? out : {};
 }
 
-var READER = { T: 0.45, frac: 0.6, cap: 0.5 };
-function setReader(o) { if (o.T) READER.T = o.T; if (o.frac) READER.frac = o.frac; if (o.cap) READER.cap = o.cap; }
+var READER = { T: 0.42, frac: 0.70, cap: 0.40, buy: 2, wq: 0.9 };
+function setReader(o) {
+  if (!o) return;
+  ['T', 'frac', 'cap', 'buy', 'wq'].forEach(function (k) { if (o[k] != null) READER[k] = o[k]; });
+}
 
 var strategies = {
   passive: function () { return {}; },
 
   favorite: function (g) {
-    var cs = g.roundState.contenders.slice().sort(function (a, b) { return a.odds - b.odds; });
+    var cs = g.roundState.contenders.slice().sort(function (a, b) { return a.oddsAdvance - b.oddsAdvance; });
     var amt = Math.floor(g.chips * 0.25);
     if (amt < 1) return {};
-    var o = {}; o[cs[0].id] = amt; return o;
+    var o = {};
+    o[cs[0].id] = { advance: amt, champion: 0 };
+    return o;
   },
 
   reader: function (g) {
     var r = g.roundState;
-    function prelim(c) {
-      var s = baseGuess(c.record) * 0.9;
-      c.clues.forEach(function (cl) { s += cl.w * 0.9; });
+    function est(c) {
+      var s = baseGuess(c.record) * 0.9 + fameGuess(c.fameLabel) * 0.7;
+      c.clues.forEach(function (cl) { s += cl.w * READER.wq; });
+      if (c.hidden.revealed) s += c.hidden.w * READER.wq;
       return s;
     }
-    // 정보가 승부를 가를 상위 2명만 첩보를 산다(비용 관리).
-    var order = r.contenders.slice().sort(function (a, b) { return prelim(b) - prelim(a); });
-    order.slice(0, 2).forEach(function (c) {
-      if (!c.hidden.revealed && g.chips > g.difficulty.intel * 1.2) E.buyIntel(g, c.id);
+    // 정보가 승부를 가를 접전부터 첩보를 산다(비용 관리).
+    var order = r.contenders.slice().sort(function (a, b) {
+      return Math.abs(a.qAdvance - 0.5) - Math.abs(b.qAdvance - 0.5);
     });
-    var est = r.contenders.map(function (c) {
-      var s = baseGuess(c.record) * 0.9;
-      c.traits.forEach(function (tr) {
-        var revealed = c.clues.indexOf(tr) >= 0 || c.hidden.revealed;
-        if (!revealed) return;
-        s += tr.w * 0.9;
-      });
-      return s;
+    order.slice(0, READER.buy).forEach(function (c) {
+      if (!c.hidden.revealed && g.chips > g.difficulty.intel * 1.6) E.buyIntel(g, c.id);
     });
-    var p = E.softMix(est, READER.T, 0.2);
-    var odds = r.contenders.map(function (c) { return c.odds; });
-    var raw = kellyBets(p, odds, g.chips, READER.cap, READER.frac);
-    var bets = {};
-    Object.keys(raw).forEach(function (i) { bets[r.contenders[i].id] = raw[i]; });
-    return bets;
+
+    var scores = r.contenders.map(est);
+    var br = E.bracketProbs(scores, READER.T);
+    var oddsAdv = r.contenders.map(function (c) { return c.oddsAdvance; });
+    var oddsChamp = r.contenders.map(function (c) { return c.oddsChampion; });
+    return kellyBets(br.adv, br.champ, oddsAdv, oddsChamp, g.chips, READER.cap, READER.frac);
   },
 
   oracle: function (g) {
     var r = g.roundState;
-    var p = r.contenders.map(function (c) { return c.p; });
-    var odds = r.contenders.map(function (c) { return c.odds; });
-    var raw = kellyBets(p, odds, g.chips, 0.8);
-    var bets = {};
-    Object.keys(raw).forEach(function (i) { bets[r.contenders[i].id] = raw[i]; });
-    return bets;
+    return kellyBets(
+      r.contenders.map(function (c) { return c.pAdvance; }),
+      r.contenders.map(function (c) { return c.pChampion; }),
+      r.contenders.map(function (c) { return c.oddsAdvance; }),
+      r.contenders.map(function (c) { return c.oddsChampion; }),
+      g.chips, 0.9, 1
+    );
   }
 };
 
@@ -132,6 +145,7 @@ function playOne(diffId, stratName, seedNo, mode) {
 }
 
 function run(engine, diffId, stratName, n, mode) {
+  use(engine);
   var cleared = 0, bankrupt = 0, profits = [], i;
   for (i = 0; i < n; i++) {
     var res = playOne(diffId, stratName, i, mode);
@@ -149,14 +163,16 @@ function run(engine, diffId, stratName, n, mode) {
   };
 }
 
-module.exports = { run: run, strategies: strategies, playOne: playOne, setReader: setReader };
+function use(engine) { if (engine) E = engine; return E; }
+
+module.exports = { run: run, strategies: strategies, playOne: playOne, setReader: setReader, use: use };
 
 if (require.main === module) {
   var N = parseInt(process.argv[2], 10) || 2000;
   function fmt(x) { return (x * 100).toFixed(1).padStart(5) + '%'; }
   function num(v) { return Math.round(v).toLocaleString('en-US'); }
 
-  console.log('게임 수: ' + N + ' / 난이도별 10라운드 · 상환 전략 lockin');
+  console.log('게임 수: ' + N + ' / 난이도별 10라운드 × 3경기 · 상환 전략 lockin');
   ['easy', 'normal', 'hell'].forEach(function (d) {
     var diff = E.getDifficulty(d);
     console.log('\n[' + diff.label + '] ' + diff.name + ' · 칩 ' + num(diff.chips) + ' / 빚 ' + num(diff.debt) +
@@ -170,5 +186,5 @@ if (require.main === module) {
       );
     });
   });
-  console.log('\n※ reader + lockin(단서 읽기·분산 베팅·중간 상환)이 밸런스 기준선.');
+  console.log('\n※ reader + lockin(단서 읽기·1승/2승 분산 베팅·중간 상환)이 밸런스 기준선.');
 }

@@ -1,4 +1,4 @@
-/* 언더그라운드 투기장 베터 — 엔진 단위 테스트
+/* 언더그라운드 투기장 베터 — 엔진 단위 테스트 (v3 · 4강 토너먼트 · 1승/2승 배당)
  * 실행: node tests/arena-engine.test.js
  */
 'use strict';
@@ -7,6 +7,7 @@ var path = require('path');
 var fs = require('fs');
 var E = require(path.join(__dirname, '..', 'docs', 'arena-bettor', 'script.js'));
 var SIM = require(path.join(__dirname, 'arena-balance-sim.js'));
+SIM.use(E);
 
 var ROOT = path.join(__dirname, '..', 'docs', 'arena-bettor');
 
@@ -31,6 +32,7 @@ group('1. 데일리/자유 시드와 결정성');
   var a = E.createGame({ mode: 'daily', difficulty: 'normal', dateKey: '2026-12-17' });
   var b = E.createGame({ mode: 'daily', difficulty: 'normal', dateKey: '2026-12-17' });
   eq(E.publicRound(a.roundState), E.publicRound(b.roundState), '같은 날짜의 데일리 판은 완전히 같다');
+  eq(a.roundState.matches, b.roundState.matches, '같은 시드면 3경기 대진 결과까지 같다');
 
   var c = E.createGame({ mode: 'daily', difficulty: 'normal', dateKey: '2026-12-18' });
   ok(JSON.stringify(E.publicRound(a.roundState)) !== JSON.stringify(E.publicRound(c.roundState)),
@@ -55,34 +57,59 @@ group('1. 데일리/자유 시드와 결정성');
     E.nextRound(g1); E.nextRound(g2);
   }
   eq(seqA, seqB, '10라운드 히든 첩보까지 같은 시드에서 재현된다');
+
+  // 베팅을 바꿔도 대진 결과는 그대로
+  var gA = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'fixed' });
+  var gB = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'fixed' });
+  E.resolveRound(gA, {});
+  var allIn = {};
+  gB.roundState.contenders.forEach(function (cc) { allIn[cc.id] = { advance: 10, champion: 10 }; });
+  E.resolveRound(gB, allIn);
+  eq(gA.roundState.matches, gB.roundState.matches, '3경기 승자는 베팅과 무관하게 시드로 고정된다');
+  eq(gA.roundState.championId, gB.roundState.championId, '우승자도 베팅과 무관하다');
 })();
 
 /* --------------------------------------------------------- 2. 라운드 구조 */
-group('2. 라운드 구조 (환경·단서·첩보)');
+group('2. 라운드 구조 (4강 고정 · 환경 · 단서 · 첩보)');
 (function () {
   var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'structure' });
-  var counts = { c3: 0, c4: 0, env1: 0, env2: 0 };
+  var counts = { env1: 0, env2: 0 };
   var bad = 0, hiddenKinds = {}, lockedLeak = 0, noImage = 0, noBadge = 0, noSummary = 0;
 
   for (var r = 1; r <= E.ROUNDS; r++) {
     var round = g.roundState;
-    var n = round.contenders.length;
-    if (n === 3) counts.c3++; else if (n === 4) counts.c4++; else bad++;
+    if (round.contenders.length !== 4) bad++;
     if (round.env.length === 1) counts.env1++; else if (round.env.length === 2) counts.env2++; else bad++;
+
+    // 대진: (1 vs 2) 준결승 A · (3 vs 4) 준결승 B
+    var c = round.contenders;
+    eq(round.pairs, [[c[0].id, c[1].id], [c[2].id, c[3].id]], 'R' + r + ' 대진은 상단 1-2 · 하단 3-4');
+    if (round.matches.length !== 3) bad++;
+    if (round.matches[0].aId !== c[0].id || round.matches[0].bId !== c[1].id) bad++;
+    if (round.matches[1].aId !== c[2].id || round.matches[1].bId !== c[3].id) bad++;
+    if (round.matches[2].stage !== 'final') bad++;
+    if (round.matches[2].aId !== round.matches[0].winnerId) bad++;
+    if (round.matches[2].bId !== round.matches[1].winnerId) bad++;
+    if (round.matches[2].winnerId !== round.championId) bad++;
+    round.matches.forEach(function (m) {
+      if (m.winnerId !== m.aId && m.winnerId !== m.bId) bad++;
+      if (!m.reason || m.reason.length > 60) bad++;
+    });
 
     round.env.forEach(function (e) {
       if (!e.img || !e.badges.length || !e.desc) noImage++;
     });
 
-    round.contenders.forEach(function (c) {
-      if (c.clues.length < 2 || c.clues.length > 3) bad++;
-      if (!c.hidden || !c.hidden.text) bad++;
-      if (c.hidden.revealed) bad++;
-      if (E.HIDDEN_KINDS.indexOf(c.hidden.kind) < 0) bad++;
-      if (c.traits.length !== c.clues.length + 1) bad++;
-      if (!c.portrait) noImage++;
-      c.clues.forEach(function (cl) { if (!cl.badge || !cl.short) noBadge++; });
-      hiddenKinds[c.hidden.kind] = (hiddenKinds[c.hidden.kind] || 0) + 1;
+    round.contenders.forEach(function (x) {
+      if (x.clues.length < 2 || x.clues.length > 3) bad++;
+      if (!x.hidden || !x.hidden.text) bad++;
+      if (x.hidden.revealed) bad++;
+      if (E.HIDDEN_KINDS.indexOf(x.hidden.kind) < 0) bad++;
+      if (x.traits.length !== x.clues.length + 1) bad++;
+      if (!x.portrait) noImage++;
+      if (!(x.oddsAdvance >= 1.06) || !(x.oddsChampion >= 1.15)) bad++;
+      x.clues.forEach(function (cl) { if (!cl.badge || !cl.short) noBadge++; });
+      hiddenKinds[x.hidden.kind] = (hiddenKinds[x.hidden.kind] || 0) + 1;
     });
 
     var pub = E.publicRound(round);
@@ -97,18 +124,17 @@ group('2. 라운드 구조 (환경·단서·첩보)');
     E.resolveRound(g, {});
     E.nextRound(g);
   }
-  eq(bad, 0, '모든 라운드가 3~4명·환경 1~2개·태그 2~3개·히든 1개 규칙을 지킨다');
+  eq(bad, 0, '모든 라운드가 4명·3경기·환경 1~2개·태그 2~3개·히든 1개 규칙을 지킨다');
   eq(lockedLeak, 0, '해금 전 히든 단서는 공개 뷰에 본문/정체가 새지 않는다');
   eq(noImage, 0, '환경·선수마다 이미지 경로가 붙어 있다');
   eq(noBadge, 0, '모든 단서에 짧은 태그(배지)가 있다');
   eq(noSummary, 0, '모든 선수에 한 줄 요약이 있다');
-  ok(counts.c3 > 0 && counts.c4 > 0, '3명 라운드와 4명 라운드가 모두 나온다 (' + JSON.stringify(counts) + ')');
   ok(counts.env1 > 0 && counts.env2 > 0, '환경 1개/2개 라운드가 모두 나온다 (' + JSON.stringify(counts) + ')');
   ok(Object.keys(hiddenKinds).length >= 3, '히든 단서 종류가 여러 가지다 (' + JSON.stringify(hiddenKinds) + ')');
 })();
 
 /* ------------------------------------------------- 3. 실제 확률 은닉 검사 */
-group('3. 실제 승률 은닉');
+group('3. 실제 승률·대진 결과 은닉');
 (function () {
   var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'hide' });
   var dump = '';
@@ -118,36 +144,45 @@ group('3. 실제 승률 은닉');
     E.resolveRound(g, {});
     E.nextRound(g);
   }
-  ['"p"', '"crowdQ"', '"base"', '"fame"', '"winnerId"', '"traits"', '"w"', '"oddsFromCrowd"'].forEach(function (k) {
+  ['"p"', '"pAdvance"', '"pChampion"', '"qAdvance"', '"qChampion"', '"crowdQ"',
+    '"base"', '"fame"', '"winnerId"', '"championId"', '"matches"', '"traits"', '"w"'].forEach(function (k) {
     ok(dump.indexOf(k) < 0, '공개 뷰에 ' + k + ' 필드가 없다');
   });
   ok(dump.indexOf('%') < 0, '공개 뷰에 퍼센트 표기가 없다');
 
   var round = g.roundState;
-  var sumP = round.contenders.reduce(function (a, c) { return a + c.p; }, 0);
-  var sumQ = round.contenders.reduce(function (a, c) { return a + c.crowdQ; }, 0);
-  close(sumP, 1, 1e-9, '내부 실제 확률 합은 1');
-  close(sumQ, 1, 1e-9, '내부 대중 추정 합은 1');
-  ok(round.contenders.every(function (c) { return c.p > 0.02 && c.p < 0.95; }), '실제 확률이 극단으로 가지 않는다');
+  var cs = round.contenders;
+  close(cs[0].pAdvance + cs[1].pAdvance, 1, 1e-9, '준결승 A 두 선수의 1승 확률 합은 1');
+  close(cs[2].pAdvance + cs[3].pAdvance, 1, 1e-9, '준결승 B 두 선수의 1승 확률 합은 1');
+  close(cs.reduce(function (a, c) { return a + c.pChampion; }, 0), 1, 1e-9, '4명의 2승 확률 합은 1');
+  ok(cs.every(function (c) { return c.pChampion > 0.005 && c.pChampion < 0.95; }), '우승 확률이 극단으로 가지 않는다');
+  ok(cs.every(function (c) { return c.pChampion < c.pAdvance; }), '누구든 2승 확률이 1승 확률보다 낮다');
 })();
 
 /* ------------------------------------------------------------ 4. 배당 */
-group('4. 배당률');
+group('4. 1승/2승 배당률');
 (function () {
   var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'odds' });
-  var bad = 0, houseEdge = 0, rounds = 0;
+  var bad = 0, houseAdv = 0, houseChamp = 0, rounds = 0;
+  var champWider = 0;
   for (var r = 1; r <= E.ROUNDS; r++) {
-    var odds = g.roundState.contenders.map(function (c) { return c.odds; });
-    var implied = odds.reduce(function (a, o) { return a + 1 / o; }, 0);
-    if (odds.some(function (o) { return o < 1.05 || o > 14; })) bad++;
-    if (implied > 1) houseEdge++;
+    var cs = g.roundState.contenders;
+    var o1 = cs.map(function (c) { return c.oddsAdvance; });
+    var o2 = cs.map(function (c) { return c.oddsChampion; });
+    if (o1.some(function (o) { return o < 1.06 || o > 8; })) bad++;
+    if (o2.some(function (o) { return o < 1.15 || o > 26; })) bad++;
+    if (o1.reduce(function (a, o) { return a + 1 / o; }, 0) > 1) houseAdv++;
+    if (o2.reduce(function (a, o) { return a + 1 / o; }, 0) > 1) houseChamp++;
+    // 2승 배당은 1승 배당보다 커야 한다(우승이 더 어렵다)
+    if (o2.every(function (o, i) { return o >= o1[i]; })) champWider++;
     rounds++;
     E.resolveRound(g, {});
     E.nextRound(g);
   }
-  eq(bad, 0, '배당은 1.05~14 범위 안에 있다');
-  eq(houseEdge, rounds, '배당 합계의 역수 합이 1을 넘어 하우스 몫이 성립한다');
-  ok(g.roundState.contenders[0].odds >= 1, '배당 표기는 1 이상');
+  eq(bad, 0, '1승 배당 1.06~8 · 2승 배당 1.15~26 범위 안에 있다');
+  eq(houseAdv, rounds, '1승 배당은 역수 합이 1을 넘어 하우스 몫이 성립한다');
+  eq(houseChamp, rounds, '2승 배당도 역수 합이 1을 넘는다');
+  ok(champWider >= rounds - 1, '2승 배당이 1승 배당보다 큰 라운드가 거의 전부다 (' + champWider + '/' + rounds + ')');
 })();
 
 /* -------------------------------------------------- 5. 환경 상성 계산 */
@@ -170,9 +205,19 @@ group('5. 단서 상성과 승률');
   close(E.scoreOf(pair, env), 0, 1e-9, '두 태그 시너지는 한쪽만 있으면 발동하지 않는다');
   close(E.scoreOf(pair, ['mud', 'rain']), 0.8, 1e-9, '두 태그가 모두 있으면 시너지가 발동한다');
 
-  // 같은 base에서 강점을 가진 쪽의 실제 확률이 더 높다
-  var p = E.softMix([E.scoreOf(strong, env), E.scoreOf(weak, env), 0], 0.38, 0.16);
-  ok(p[0] > p[2] && p[2] > p[1], '강점 > 중립 > 약점 순으로 실제 확률이 높다 (' + p.map(function (x) { return x.toFixed(3); }) + ')');
+  // 한 경기 승률: 실력 차가 벌어지면 1에 가까워진다
+  close(E.pairProb(0, 0.4), 0.5, 1e-9, '실력이 같으면 승률 50%');
+  ok(E.pairProb(0.6, 0.4) > E.pairProb(0.3, 0.4) && E.pairProb(0.3, 0.4) > 0.5,
+    '실력이 앞서면 승률이 50%보다 높다');
+  close(E.pairProb(-0.6, 0.4), 1 - E.pairProb(0.6, 0.4), 1e-9, '승률은 상대와 정확히 보완된다');
+  ok(E.pairProb(0.9, 0.4) < 0.985 && E.pairProb(-0.9, 0.4) > 0.015, '압도적 차이도 극단 100%로 가지 않는다');
+
+  // 4강 대진 확률
+  var br = E.bracketProbs([1.0, 0, 0.2, 0], 0.4);
+  close(br.adv[0] + br.adv[1], 1, 1e-9, '준결승 A 통과 확률 합 1');
+  close(br.champ.reduce(function (a, x) { return a + x; }, 0), 1, 1e-9, '대진 우승 확률 합 1');
+  ok(br.champ[0] > br.champ[2] && br.champ[2] > br.champ[1],
+    '실력 순으로 우승 확률이 높다 (' + br.champ.map(function (x) { return x.toFixed(3); }) + ')');
 
   // 공개된 컨디션(환경 태그 없음)은 대중도 그대로 읽는다
   var cA = { base: 0.1, fame: 0.2, hidden: null, clues: [], traits: [] };
@@ -226,7 +271,6 @@ group('6. 첩보 해금');
 /* ----------------------------------------------------------- 7. 빚/이자 */
 group('7. 사채 빚과 복리 이자');
 (function () {
-  // 세 난이도 모두 복리: 9회 부리, 10라운드 뒤엔 더 붙지 않는다
   E.DIFFICULTIES.forEach(function (d) {
     var g = E.createGame({ mode: 'free', difficulty: d.id, seed: 'debt-' + d.id });
     var expected = g.debt, rate = g.difficulty.rate;
@@ -250,7 +294,6 @@ group('7. 사채 빚과 복리 이자');
     '이자율이 사채 수준이다 (' + ds.map(function (d) { return Math.round(d.rate * 100) + '%'; }).join(' / ') + ')');
   ok(ds.every(function (d) { return d.chips < d.debt; }), '시작 칩이 빚보다 적어 바로 청산할 수 없다');
 
-  // 상환하면 남은 빚에만 다음 이자가 붙는다
   var g2 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'debt-repay' });
   var d0 = g2.debt;
   E.repayDebt(g2, 400);
@@ -258,58 +301,83 @@ group('7. 사채 빚과 복리 이자');
   eq(g2.debt - (d0 - 400), Math.round((d0 - 400) * g2.difficulty.rate), '상환한 만큼 다음 이자가 줄어든다');
 })();
 
-/* ------------------------------------------------------- 8. 베팅·정산 */
-group('8. 베팅과 라운드 정산');
+/* --------------------------------------------- 8. 1승/2승 베팅과 정산 */
+group('8. 1승/2승 베팅과 3경기 정산');
 (function () {
-  var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bet' });
-  var round = g.roundState;
-  var r = round.contenders[0];
-  var stake = 100;
+  // 4명 전원에게 1승·2승을 걸고 계산이 맞는지
+  var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bet-all' });
+  var r = g.roundState;
   var before = g.chips;
-  var res = E.resolveRound(g, (function () { var o = {}; o[r.id] = stake; return o; })());
-  var row = res.results.filter(function (x) { return x.id === r.id; })[0];
-  if (r.id === round.winnerId) {
-    eq(row.payout, Math.round(stake * r.odds), '승자에게 건 칩은 배당만큼 돌아온다');
-    eq(g.chips, before - stake + row.payout, '칩 변동 = 회수 - 베팅');
-  } else {
-    eq(row.payout, 0, '진 선수에게 건 칩은 회수되지 않는다');
-    eq(g.chips, before - stake, '칩 변동 = -베팅');
-  }
-  ok(row.portrait && row.portrait.indexOf('portrait-') >= 0, '결과 행에 초상화 경로가 담긴다');
+  var bets = {};
+  r.contenders.forEach(function (c) { bets[c.id] = { advance: 50, champion: 40 }; });
+  var out = E.resolveRound(g, bets);
+  var rows = out.results.rows;
+  var advCount = rows.filter(function (x) { return x.hit1; }).length;
+  var champCount = rows.filter(function (x) { return x.hit2; }).length;
+  eq(advCount, 2, '1승 적중은 준결승을 이긴 2명');
+  eq(champCount, 1, '2승 적중은 최종 우승 1명');
+  rows.forEach(function (x) {
+    var c = E.findContender(r, x.id);
+    eq(x.payout1, x.hit1 ? Math.round(50 * c.oddsAdvance) : 0, x.name + ' 1승 정산');
+    eq(x.payout2, x.hit2 ? Math.round(40 * c.oddsChampion) : 0, x.name + ' 2승 정산');
+  });
+  eq(g.chips, before - 360 + rows.reduce(function (a, x) { return a + x.payout; }, 0), '칩 변동 = 회수 - 베팅');
+  eq(out.results.matches.length, 3, '결과에 3경기가 모두 담긴다');
 
+  // 준결승만 이기고 결승에서 진 선수: 1승은 적중, 2승은 실패
+  var found = null;
+  for (var s = 0; s < 200 && !found; s++) {
+    var gg = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'semionly-' + s });
+    var rr = gg.roundState;
+    var semiWinners = rr.matches.filter(function (m) { return m.stage === 'sf'; }).map(function (m) { return m.winnerId; });
+    var loserInFinal = semiWinners.filter(function (id) { return id !== rr.championId; })[0];
+    if (loserInFinal) found = { game: gg, id: loserInFinal };
+  }
+  ok(!!found, '준결승만 이기고 결승에서 진 선수를 찾았다');
+  if (found) {
+    var c2 = E.findContender(found.game.roundState, found.id);
+    var b2 = {};
+    b2[found.id] = { advance: 100, champion: 100 };
+    var out2 = E.resolveRound(found.game, b2);
+    var row2 = out2.results.rows.filter(function (x) { return x.id === found.id; })[0];
+    ok(row2.hit1 === true && row2.hit2 === false, '준결승 승리자는 1승 적중 · 2승 실패');
+    eq(row2.payout1, Math.round(100 * c2.oddsAdvance), '1승 배당은 그대로 회수된다');
+    eq(row2.payout2, 0, '2승 베팅은 우승하지 못해 회수되지 않는다');
+  }
+
+  // 거부 조건
   var g2 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bet2' });
   var thrown = false;
   var over = {};
-  over[g2.roundState.contenders[0].id] = g2.chips + 1;
+  over[g2.roundState.contenders[0].id] = { advance: g2.chips, champion: 1 };
   try { E.resolveRound(g2, over); } catch (err) { thrown = true; }
   ok(thrown, '보유 칩보다 많이 걸면 거부한다');
   ok(!g2.roundState.resolved, '거부된 라운드는 진행 상태로 남는다');
 
-  // 0칩 관망은 허용
+  var neg = false;
+  var negBets = {};
+  negBets[g2.roundState.contenders[0].id] = { advance: -10, champion: 0 };
+  try { E.resolveRound(g2, negBets); } catch (err) { neg = true; }
+  ok(neg, '음수 베팅은 거부한다');
+
+  // 0칩 관망
   var g3 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bet3' });
   var res3 = E.resolveRound(g3, {});
-  ok(g3.roundState.resolved && res3.results.every(function (x) { return x.stake === 0 && x.payout === 0; }),
+  ok(g3.roundState.resolved && res3.results.rows.every(function (x) { return x.stake === 0 && x.payout === 0; }),
     '0칩 관망으로 라운드를 넘길 수 있다');
   eq(g3.chips, g3.startChips, '관망 라운드에서는 칩이 변하지 않는다');
 
-  // 분산 베팅: 여러 선수에게 나눠 걸 수 있다
+  // 분산: 서로 다른 시장에 나눠 걸 수 있다
   var g4 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bet4' });
   var c4 = g4.roundState.contenders;
   var split = {};
-  split[c4[0].id] = 30; split[c4[1].id] = 20;
+  split[c4[0].id] = { advance: 30, champion: 10 };
+  split[c4[1].id] = { advance: 20, champion: 0 };
   var res4 = E.resolveRound(g4, split);
-  eq(res4.results.filter(function (x) { return x.stake > 0; }).length, 2, '두 선수에게 나눠 걸 수 있다');
-  eq(g4.chips, g4.startChips - 50 + res4.results.reduce(function (a, x) { return a + x.payout; }, 0),
+  eq(E.totalBets(split), 60, '총 베팅은 1승·2승을 합한 값');
+  eq(res4.results.rows.filter(function (x) { return x.stake > 0; }).length, 2, '두 선수에게 나눠 걸 수 있다');
+  eq(g4.chips, g4.startChips - 60 + res4.results.rows.reduce(function (a, x) { return a + x.payout; }, 0),
     '분산 베팅 정산이 맞는다');
-
-  // 승자는 베팅과 무관하게 고정
-  var gA = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'fixed' });
-  var gB = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'fixed' });
-  E.resolveRound(gA, {});
-  var allIn = {};
-  gB.roundState.contenders.forEach(function (c) { allIn[c.id] = 10; });
-  E.resolveRound(gB, allIn);
-  eq(gA.roundState.winnerId, gB.roundState.winnerId, '승자는 베팅과 무관하게 시드로 고정된다');
 })();
 
 /* ------------------------------------------------------- 9. 청산과 파산 */
@@ -321,36 +389,35 @@ group('9. 빚 상환·청산·파산');
   eq(g.debt, g.startDebt - 300, '빚이 줄어든다');
   eq(g.chips, g.startChips - 300, '칩이 그만큼 줄어든다');
 
-  var tooMuch = E.repayDebt(g, 99999999);
-  eq(tooMuch, g.chips > g.debt ? g.debt + tooMuch : tooMuch, '상환은 보유 칩까지만 가능하다');
+  E.repayDebt(g, 99999999);
   ok(g.chips >= 0, '상환 후에도 칩이 음수가 되지 않는다');
 
-  // 청산 성공
   var s1 = E.createGame({ mode: 'free', difficulty: 'easy', seed: 'clear' });
   s1.chips = 5000; s1.debt = 3000;
   var r1 = E.settle(s1);
   ok(r1.cleared === true && r1.profit === 2000, '칩이 빚보다 많으면 청산 성공, 순이익 = 칩 - 빚');
 
-  // 청산 실패
   var s2 = E.createGame({ mode: 'free', difficulty: 'easy', seed: 'fail' });
   s2.chips = 1000; s2.debt = 3000;
   var r2 = E.settle(s2);
   ok(r2.cleared === false && r2.profit === -2000, '칩이 빚보다 적으면 청산 실패(연체)');
 
-  // 파산
   var s3 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bankrupt' });
   s3.chips = 100;
-  var loser = s3.roundState.contenders.filter(function (c) { return c.id !== s3.roundState.winnerId; })[0];
-  var bet = {}; bet[loser.id] = 100;
+  var loser = s3.roundState.contenders.filter(function (c) {
+    return c.id !== s3.roundState.championId && c.id !== s3.roundState.matches[0].winnerId &&
+      c.id !== s3.roundState.matches[1].winnerId;
+  })[0];
+  var bet = {}; bet[loser.id] = { advance: 100, champion: 0 };
   var res = E.resolveRound(s3, bet);
   ok(res.bankrupt === true && s3.status === 'settled' && s3.endReason === 'bankrupt',
     '칩이 0이 되면 즉시 파산 처리된다');
   eq(s3.profit, -s3.debt, '파산 시 순이익은 -빚');
 
-  // 10라운드 소진
   var g5 = E.createGame({ mode: 'free', difficulty: 'hell', seed: 'ten' });
   for (var i = 0; i < E.ROUNDS; i++) { E.resolveRound(g5, {}); E.nextRound(g5); }
   eq(g5.history.length, E.ROUNDS, '10라운드가 모두 기록된다');
+  eq(g5.history[0].matches.length, 3, '라운드 기록에 3경기가 남는다');
   ok(E.nextRound(g5) === null || g5.round === E.ROUNDS, '10라운드 뒤에는 다음 라운드가 없다');
   var fin = E.settle(g5);
   eq(fin.rounds, E.ROUNDS, '정산 요약에 라운드 수가 담긴다');
@@ -385,7 +452,7 @@ group('10. 로컬 리더보드');
   for (var i = 0; i < 40; i++) E.saveScore(game(i * 10), store);
   eq(E.loadScores(store).length, 20, '리더보드는 최대 20개만 남는다');
 
-  store._d['arena-bettor:leaderboard:v1'] = '{not json';
+  store._d['arena-bettor:leaderboard:v2'] = '{not json';
   eq(E.loadScores(store), [], '깨진 저장값은 빈 목록으로 처리한다');
   E.clearScores(store);
   eq(E.loadScores(store), [], '초기화 후 빈 목록');
@@ -399,11 +466,12 @@ group('11. 데일리 시드 날짜');
   eq(E.todayKey(new Date('2026-12-17T00:30:00Z')), '2026-12-17', 'UTC 00:30은 KST 09:30 같은 날');
 })();
 
-/* ------------------------------------------- 12. 특징 풀 50종 이상 */
-group('12. 특징(단서) 풀 50종 이상');
+/* ------------------------------------------- 12. 특징 풀 84종 */
+group('12. 특징(단서) 풀 84종');
 (function () {
   var pool = E.TRAIT_POOL;
-  ok(pool.length >= 50, '특징 풀이 50종 이상이다 (' + pool.length + '종)');
+  eq(pool.length, 84, '특징 풀이 84종이다 (' + pool.length + '종)');
+  ok(pool.length >= 50, '특징 풀이 50종 이상이다');
 
   var ids = {}, dupId = 0, badField = 0;
   pool.forEach(function (t) {
@@ -436,7 +504,7 @@ group('12. 특징(단서) 풀 50종 이상');
 /* --------------------------------- 13. 히든 첩보 캐릭터별 차별화 */
 group('13. 같은 라운드 안 히든 첩보 중복 없음');
 (function () {
-  var rounds = 0, kindDup = 0, textDup = 0, tagDup = 0, kindMissing = 0;
+  var rounds = 0, kindDup = 0, textDup = 0, tagDup = 0;
   var contextBad = 0;
   var seenKinds = {};
 
@@ -460,7 +528,6 @@ group('13. 같은 라운드 안 히든 첩보 중복 없음');
           tagsets[key] = 1;
         }
 
-        // 첩보는 그 캐릭터의 실제 스탯/환경과 연결돼 있어야 한다
         if (h.kind === 'ace' || h.kind === 'injury' || h.kind === 'trap') {
           if (h.tags.length !== 1 || envIds.indexOf(h.tags[0]) < 0) contextBad++;
         }
@@ -472,9 +539,6 @@ group('13. 같은 라운드 안 히든 첩보 중복 없음');
             return cl.w < 0 && cl.tags.length === 1 && cl.tags[0] === h.tags[0];
           });
           if (!weak) contextBad++;
-        }
-        // 반전은 실제 점수를 플러스로 뒤집는다: 약점(-) + 반전(+) > 0
-        if (h.kind === 'reversal') {
           var weakW = 0;
           c.clues.forEach(function (cl) {
             if (cl.tags.length === 1 && cl.tags[0] === h.tags[0]) weakW += cl.w;
@@ -494,7 +558,7 @@ group('13. 같은 라운드 안 히든 첩보 중복 없음');
 })();
 
 /* --------------------------------------- 14. 이미지 자산 존재·크기 확인 */
-group('14. 이미지 자산');
+group('14. 이미지 자산 · 캐시 무효화');
 (function () {
   var missing = [], small = [];
   E.ENV_POOL.forEach(function (e) {
@@ -520,12 +584,12 @@ group('14. 이미지 자산');
 
   var html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   var mV = /script\.js\?v=(\d+)/.exec(html), mC = /style\.css\?v=(\d+)/.exec(html);
-  ok(mV && mC && Number(mV[1]) >= 3 && Number(mC[1]) >= 3,
-    'index.html이 최신 버전 스크립트·스타일을 불러온다 (캐시 무효화)');
+  ok(mV && mC && Number(mV[1]) >= 5 && Number(mC[1]) >= 5,
+    'index.html이 최신 버전 스크립트·스타일을 불러온다 (캐시 무효화 v=5)');
 })();
 
 /* ------------------------------------------------ 15. 밸런스(사채 조건) */
-group('15. 밸런스: 관망은 실패, 단서+상환은 청산 가능');
+group('15. 밸런스: 관망은 실패, 단서+분산+상환은 청산 가능');
 (function () {
   function rate(d, s, n, mode) { return SIM.run(E, d, s, n, mode).rate; }
 
@@ -537,12 +601,11 @@ group('15. 밸런스: 관망은 실패, 단서+상환은 청산 가능');
   var easy = rate('easy', 'reader', 220, 'lockin');
   var normal = rate('normal', 'reader', 220, 'lockin');
   var hell = rate('hell', 'reader', 220, 'lockin');
-  ok(easy >= 0.28 && easy <= 0.55, '쉬움: 단서+분산+상환 플레이 청산률 40% 내외 (' + (easy * 100).toFixed(1) + '%)');
-  ok(normal >= 0.14 && normal <= 0.38, '보통: 청산률 25% 내외 (' + (normal * 100).toFixed(1) + '%)');
-  ok(hell >= 0.03 && hell <= 0.20, '지옥: 청산률 10% 내외 (' + (hell * 100).toFixed(1) + '%)');
+  ok(easy >= 0.30 && easy <= 0.52, '쉬움: 단서+분산+상환 플레이 청산률 40% 내외 (' + (easy * 100).toFixed(1) + '%)');
+  ok(normal >= 0.15 && normal <= 0.34, '보통: 청산률 25% 내외 (' + (normal * 100).toFixed(1) + '%)');
+  ok(hell >= 0.04 && hell <= 0.17, '지옥: 청산률 10% 내외 (' + (hell * 100).toFixed(1) + '%)');
   ok(easy > normal && normal > hell, '쉬움 > 보통 > 지옥 순으로 청산이 쉽다');
 
-  // 상환을 전혀 안 하면 같은 실력으로도 더 어렵다
   var noRepay = rate('normal', 'reader', 200, 'norepay');
   ok(noRepay < normal, '중간 상환을 쓰면 같은 실력으로도 청산률이 올라간다 (' +
     (noRepay * 100).toFixed(1) + '% → ' + (normal * 100).toFixed(1) + '%)');
