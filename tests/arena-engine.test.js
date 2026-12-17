@@ -4,7 +4,11 @@
 'use strict';
 
 var path = require('path');
+var fs = require('fs');
 var E = require(path.join(__dirname, '..', 'docs', 'arena-bettor', 'script.js'));
+var SIM = require(path.join(__dirname, 'arena-balance-sim.js'));
+
+var ROOT = path.join(__dirname, '..', 'docs', 'arena-bettor');
 
 var pass = 0, fail = 0, failures = [];
 
@@ -39,18 +43,18 @@ group('1. 데일리/자유 시드와 결정성');
   ok(JSON.stringify(E.publicRound(f1.roundState)) !== JSON.stringify(E.publicRound(f3.roundState)),
     '자유 시드가 다르면 다른 판');
 
-  // 10라운드 전체 결정성
+  // 10라운드 전체 결정성 (히든 첩보까지 포함)
   var seqA = [], seqB = [];
   var g1 = E.createGame({ mode: 'daily', difficulty: 'hell', dateKey: '2026-12-17' });
   var g2 = E.createGame({ mode: 'daily', difficulty: 'hell', dateKey: '2026-12-17' });
   for (var i = 0; i < E.ROUNDS; i++) {
-    seqA.push(JSON.stringify(E.publicRound(g1.roundState)));
-    seqB.push(JSON.stringify(E.publicRound(g2.roundState)));
+    seqA.push(JSON.stringify(g1.roundState.contenders.map(function (x) { return [x.id, x.hidden.kind, x.hidden.text]; })));
+    seqB.push(JSON.stringify(g2.roundState.contenders.map(function (x) { return [x.id, x.hidden.kind, x.hidden.text]; })));
     E.resolveRound(g1, {});
     E.resolveRound(g2, {});
     E.nextRound(g1); E.nextRound(g2);
   }
-  eq(seqA, seqB, '10라운드 전체가 같은 시드에서 재현된다');
+  eq(seqA, seqB, '10라운드 히든 첩보까지 같은 시드에서 재현된다');
 })();
 
 /* --------------------------------------------------------- 2. 라운드 구조 */
@@ -58,7 +62,7 @@ group('2. 라운드 구조 (환경·단서·첩보)');
 (function () {
   var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'structure' });
   var counts = { c3: 0, c4: 0, env1: 0, env2: 0 };
-  var bad = 0, hiddenKinds = {}, lockedLeak = 0;
+  var bad = 0, hiddenKinds = {}, lockedLeak = 0, noImage = 0, noBadge = 0, noSummary = 0;
 
   for (var r = 1; r <= E.ROUNDS; r++) {
     var round = g.roundState;
@@ -66,29 +70,41 @@ group('2. 라운드 구조 (환경·단서·첩보)');
     if (n === 3) counts.c3++; else if (n === 4) counts.c4++; else bad++;
     if (round.env.length === 1) counts.env1++; else if (round.env.length === 2) counts.env2++; else bad++;
 
+    round.env.forEach(function (e) {
+      if (!e.img || !e.badges.length || !e.desc) noImage++;
+    });
+
     round.contenders.forEach(function (c) {
-      if (c.clues.length !== 2) bad++;
+      if (c.clues.length < 2 || c.clues.length > 3) bad++;
       if (!c.hidden || !c.hidden.text) bad++;
       if (c.hidden.revealed) bad++;
-      if (c.clues.some(function (cl) { return !cl.text; })) bad++;
-      if (c.traits.length !== 3) bad++;
+      if (E.HIDDEN_KINDS.indexOf(c.hidden.kind) < 0) bad++;
+      if (c.traits.length !== c.clues.length + 1) bad++;
+      if (!c.portrait) noImage++;
+      c.clues.forEach(function (cl) { if (!cl.badge || !cl.short) noBadge++; });
       hiddenKinds[c.hidden.kind] = (hiddenKinds[c.hidden.kind] || 0) + 1;
     });
 
     var pub = E.publicRound(round);
     pub.contenders.forEach(function (pc) {
       if (pc.hidden.revealed || pc.hidden.text !== null || pc.hidden.kind !== null) lockedLeak++;
-      if (pc.clues.length !== 2) bad++;
+      if (pc.clues.length < 2) bad++;
+      if (!pc.badges.length) noBadge++;
+      if (!pc.summary) noSummary++;
+      if (!pc.portrait) noImage++;
     });
 
     E.resolveRound(g, {});
     E.nextRound(g);
   }
-  eq(bad, 0, '모든 라운드가 3~4명·환경 1~2개·기본 단서 2개·히든 단서 1개 규칙을 지킨다');
+  eq(bad, 0, '모든 라운드가 3~4명·환경 1~2개·태그 2~3개·히든 1개 규칙을 지킨다');
   eq(lockedLeak, 0, '해금 전 히든 단서는 공개 뷰에 본문/정체가 새지 않는다');
+  eq(noImage, 0, '환경·선수마다 이미지 경로가 붙어 있다');
+  eq(noBadge, 0, '모든 단서에 짧은 태그(배지)가 있다');
+  eq(noSummary, 0, '모든 선수에 한 줄 요약이 있다');
   ok(counts.c3 > 0 && counts.c4 > 0, '3명 라운드와 4명 라운드가 모두 나온다 (' + JSON.stringify(counts) + ')');
   ok(counts.env1 > 0 && counts.env2 > 0, '환경 1개/2개 라운드가 모두 나온다 (' + JSON.stringify(counts) + ')');
-  ok(Object.keys(hiddenKinds).length >= 2, '히든 단서 종류가 여러 가지다 (' + JSON.stringify(hiddenKinds) + ')');
+  ok(Object.keys(hiddenKinds).length >= 3, '히든 단서 종류가 여러 가지다 (' + JSON.stringify(hiddenKinds) + ')');
 })();
 
 /* ------------------------------------------------- 3. 실제 확률 은닉 검사 */
@@ -138,7 +154,7 @@ group('4. 배당률');
 group('5. 단서 상성과 승률');
 (function () {
   function mk(traits, base) {
-    return { base: base || 0, traits: traits, hidden: null };
+    return { base: base || 0, traits: traits, clues: [], fame: 0, hidden: null };
   }
   var env = ['mud'];
   var plain = mk([], 0);
@@ -158,19 +174,21 @@ group('5. 단서 상성과 승률');
   var p = E.softMix([E.scoreOf(strong, env), E.scoreOf(weak, env), 0], 0.38, 0.16);
   ok(p[0] > p[2] && p[2] > p[1], '강점 > 중립 > 약점 순으로 실제 확률이 높다 (' + p.map(function (x) { return x.toFixed(3); }) + ')');
 
-  // 대중은 상성의 절반만 읽는다: 같은 base/fame이면 단서가 달라도 대중 점수는 같다
-  var cA = { base: 0.1, fame: 0.2, hidden: null, traits: [] };
-  var cB = { base: 0.1, fame: 0.2, hidden: null, traits: [] };
-  close(E.crowdScoreOf(cA, env), E.crowdScoreOf(cB, env), 1e-9, '같은 기본기·명성이면 대중 점수가 같다');
+  // 공개된 컨디션(환경 태그 없음)은 대중도 그대로 읽는다
+  var cA = { base: 0.1, fame: 0.2, hidden: null, clues: [], traits: [] };
+  var cB = { base: 0.1, fame: 0.2, hidden: null, clues: [{ tags: [], w: 0.15 }], traits: [{ tags: [], w: 0.15 }] };
+  close(E.crowdScoreOf(cA, env), 0.1 * 0.9 + 0.2 * 0.7, 1e-9, '대중 점수는 기본기·명성으로 시작한다');
+  close(E.crowdScoreOf(cB, env) - E.crowdScoreOf(cA, env), 0.15, 1e-9, '공개된 컨디션은 대중도 전부 읽는다');
 
-  var cC = { base: 0.1, fame: 0.2, hidden: null, traits: [{ tags: ['mud'], w: 0.6 }] };
+  // 환경 상성은 대중이 일부만 읽는다
+  var cC = { base: 0.1, fame: 0.2, hidden: null, clues: [{ tags: ['mud'], w: 0.6 }], traits: [{ tags: ['mud'], w: 0.6 }] };
   var trueGap = Math.abs(E.scoreOf(cC, env) - E.scoreOf(cA, env));
   var crowdGap = Math.abs(E.crowdScoreOf(cC, env) - E.crowdScoreOf(cA, env));
   close(E.scoreOf(cC, env), 0.7, 1e-9, '진짜 점수에는 강점이 그대로 반영된다');
   ok(crowdGap > 0 && crowdGap < trueGap,
-    '대중은 상성을 일부만 읽는다 (실제 ' + trueGap.toFixed(2) + ' / 대중 ' + crowdGap.toFixed(2) + ')');
+    '대중은 환경 상성을 일부만 읽는다 (실제 ' + trueGap.toFixed(2) + ' / 대중 ' + crowdGap.toFixed(2) + ')');
 
-  var rumor = { base: 0.1, fame: 0.2, hidden: { kind: 'trap', claimed: 0.5 }, traits: [] };
+  var rumor = { base: 0.1, fame: 0.2, clues: [], traits: [], hidden: { kind: 'trap', claimed: 0.5 } };
   ok(E.crowdScoreOf(rumor, env) > E.crowdScoreOf(cA, env), '함정 소문이 돌면 대중이 그 선수를 과대평가한다');
   var rumorTrue = E.scoreOf({ traits: [{ tags: ['mud'], w: -0.4 }], base: 0.1 }, env);
   ok(rumorTrue < E.scoreOf(rumor, env), '소문과 달리 실제로는 그 선수가 약하다');
@@ -189,6 +207,8 @@ group('6. 첩보 해금');
   var pub = E.publicRound(g.roundState);
   ok(pub.contenders[1].hidden.revealed && typeof pub.contenders[1].hidden.text === 'string',
     '해금한 히든 단서는 공개 뷰에 나온다');
+  ok(typeof pub.contenders[1].hidden.kindLabel === 'string' && pub.contenders[1].hidden.kindLabel.length > 0,
+    '해금한 첩보에는 종류 라벨이 붙는다');
   ok(pub.contenders[0].hidden.revealed === false, '다른 선수의 단서는 여전히 잠겨 있다');
 
   var again = E.buyIntel(g, target);
@@ -204,37 +224,38 @@ group('6. 첩보 해금');
 })();
 
 /* ----------------------------------------------------------- 7. 빚/이자 */
-group('7. 빚과 이자');
+group('7. 사채 빚과 복리 이자');
 (function () {
-  // 복리: 9회 부리, 10라운드 뒤엔 더 붙지 않는다
-  var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'debt' });
-  var expected = g.debt, rate = g.difficulty.rate;
-  for (var i = 0; i < 9; i++) expected += Math.round(expected * rate);
-  for (var r = 0; r < E.ROUNDS; r++) {
-    E.resolveRound(g, {});
-    if (r < E.ROUNDS - 1) E.nextRound(g);
-  }
-  eq(g.debt, expected, '보통 난이도 빚은 9회 복리로 부리된다 (' + g.debt + ')');
-  eq(g.history[E.ROUNDS - 1].interest, 0, '마지막 라운드 뒤에는 이자가 붙지 않는다');
-  eq(g.chips, g.startChips, '베팅하지 않으면 칩은 그대로다');
-  ok(g.debt > g.startDebt, '관망만 해도 빚이 늘어난다');
+  // 세 난이도 모두 복리: 9회 부리, 10라운드 뒤엔 더 붙지 않는다
+  E.DIFFICULTIES.forEach(function (d) {
+    var g = E.createGame({ mode: 'free', difficulty: d.id, seed: 'debt-' + d.id });
+    var expected = g.debt, rate = g.difficulty.rate;
+    for (var i = 0; i < 9; i++) expected += Math.round(expected * rate);
+    for (var r = 0; r < E.ROUNDS; r++) {
+      E.resolveRound(g, {});
+      if (r < E.ROUNDS - 1) E.nextRound(g);
+    }
+    eq(g.debt, expected, d.label + ' 빚은 9회 복리로 부리된다 (' + g.debt + ')');
+    eq(g.history[E.ROUNDS - 1].interest, 0, d.label + ' 마지막 라운드 뒤에는 이자가 붙지 않는다');
+    eq(g.chips, g.startChips, d.label + ' 베팅하지 않으면 칩은 그대로다');
+    ok(g.debt > g.startDebt * 2, d.label + ' 관망만 해도 빚이 2배 이상으로 분다 (' + g.startDebt + ' → ' + g.debt + ')');
+  });
 
-  // 단리: 매 회 원금 기준 고정
-  var e = E.createGame({ mode: 'free', difficulty: 'easy', seed: 'debt2' });
-  e.chips = 1; // 파산 방지용 아님, 그냥 관망
-  for (var k = 0; k < 9; k++) {
-    E.resolveRound(e, {});
-    E.nextRound(e);
-  }
-  eq(e.debt, e.startDebt + 9 * Math.round(e.startDebt * e.difficulty.rate), '쉬움 난이도는 단리(원금 기준)로 부리된다');
-  ok(e.history.every(function (h) { return h.interest === Math.round(e.startDebt * e.difficulty.rate); }),
-    '단리 이자는 라운드마다 같은 금액이다');
-
-  // 난이도 3단계가 실제로 다른 빚/이자를 가진다
   var ds = E.DIFFICULTIES;
   eq(ds.length, 3, '난이도는 3단계다');
   ok(ds[0].debt < ds[1].debt && ds[1].debt < ds[2].debt, '빚 규모가 단계별로 커진다');
   ok(ds[0].rate < ds[1].rate && ds[1].rate < ds[2].rate, '이자율이 단계별로 커진다');
+  ok(ds.every(function (d) { return d.interest === 'compound'; }), '모든 난이도가 복리(사채 일수)다');
+  ok(ds[0].rate >= 0.10 && ds[1].rate >= 0.15 && ds[2].rate >= 0.22,
+    '이자율이 사채 수준이다 (' + ds.map(function (d) { return Math.round(d.rate * 100) + '%'; }).join(' / ') + ')');
+  ok(ds.every(function (d) { return d.chips < d.debt; }), '시작 칩이 빚보다 적어 바로 청산할 수 없다');
+
+  // 상환하면 남은 빚에만 다음 이자가 붙는다
+  var g2 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'debt-repay' });
+  var d0 = g2.debt;
+  E.repayDebt(g2, 400);
+  E.resolveRound(g2, {});
+  eq(g2.debt - (d0 - 400), Math.round((d0 - 400) * g2.difficulty.rate), '상환한 만큼 다음 이자가 줄어든다');
 })();
 
 /* ------------------------------------------------------- 8. 베팅·정산 */
@@ -254,6 +275,7 @@ group('8. 베팅과 라운드 정산');
     eq(row.payout, 0, '진 선수에게 건 칩은 회수되지 않는다');
     eq(g.chips, before - stake, '칩 변동 = -베팅');
   }
+  ok(row.portrait && row.portrait.indexOf('portrait-') >= 0, '결과 행에 초상화 경로가 담긴다');
 
   var g2 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bet2' });
   var thrown = false;
@@ -313,7 +335,7 @@ group('9. 빚 상환·청산·파산');
   var s2 = E.createGame({ mode: 'free', difficulty: 'easy', seed: 'fail' });
   s2.chips = 1000; s2.debt = 3000;
   var r2 = E.settle(s2);
-  ok(r2.cleared === false && r2.profit === -2000, '칩이 빚보다 적으면 청산 실패');
+  ok(r2.cleared === false && r2.profit === -2000, '칩이 빚보다 적으면 청산 실패(연체)');
 
   // 파산
   var s3 = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'bankrupt' });
@@ -375,6 +397,154 @@ group('11. 데일리 시드 날짜');
   eq(E.todayKey(new Date('2026-12-17T14:59:00Z')), '2026-12-17', 'UTC 14:59는 KST 12-17 23:59');
   eq(E.todayKey(new Date('2026-12-17T15:00:00Z')), '2026-12-18', 'UTC 15:00은 KST 12-18 00:00');
   eq(E.todayKey(new Date('2026-12-17T00:30:00Z')), '2026-12-17', 'UTC 00:30은 KST 09:30 같은 날');
+})();
+
+/* ------------------------------------------- 12. 특징 풀 50종 이상 */
+group('12. 특징(단서) 풀 50종 이상');
+(function () {
+  var pool = E.TRAIT_POOL;
+  ok(pool.length >= 50, '특징 풀이 50종 이상이다 (' + pool.length + '종)');
+
+  var ids = {}, dupId = 0, badField = 0;
+  pool.forEach(function (t) {
+    if (ids[t.id]) dupId++;
+    ids[t.id] = 1;
+    if (!t.badge || !t.short || typeof t.w !== 'number' || !t.cat) badField++;
+    if (t.short.length > 46) badField++;
+  });
+  eq(dupId, 0, '특징 id가 서로 겹치지 않는다');
+  eq(badField, 0, '모든 특징에 짧은 배지·한 줄 설명·가중치가 있다');
+
+  function cat(name) { return pool.filter(function (t) { return t.cat === name; }); }
+  ok(cat('env').length >= 30, '환경 상성 특징이 30종 이상 (' + cat('env').length + ')');
+  ok(cat('cond').length >= 8, '전적·컨디션 특징이 8종 이상 (' + cat('cond').length + ')');
+  ok(cat('gear').length >= 6, '장비·개조 특징이 6종 이상 (' + cat('gear').length + ')');
+  ok(cat('psy').length >= 4, '심리·버릇 특징이 4종 이상 (' + cat('psy').length + ')');
+  ok(cat('trap').length >= 4, '함정·소문 특징이 4종 이상 (' + cat('trap').length + ')');
+
+  var missingDir = [];
+  E.ENV_POOL.forEach(function (e) {
+    var up = cat('env').filter(function (t) { return t.tags[0] === e.id && t.w > 0; }).length;
+    var dn = cat('env').filter(function (t) { return t.tags[0] === e.id && t.w < 0; }).length;
+    if (!up || !dn) missingDir.push(e.id);
+  });
+  eq(missingDir, [], '모든 환경에 강점/약점 특징이 각각 있다');
+
+  ok(E.HIDDEN_KINDS.length >= 6, '히든 첩보 종류가 6가지 이상 (' + E.HIDDEN_KINDS.join(',') + ')');
+})();
+
+/* --------------------------------- 13. 히든 첩보 캐릭터별 차별화 */
+group('13. 같은 라운드 안 히든 첩보 중복 없음');
+(function () {
+  var rounds = 0, kindDup = 0, textDup = 0, tagDup = 0, kindMissing = 0;
+  var contextBad = 0;
+  var seenKinds = {};
+
+  for (var s = 0; s < 80; s++) {
+    var g = E.createGame({ mode: 'free', difficulty: 'normal', seed: 'hid-' + s });
+    for (var r = 0; r < E.ROUNDS; r++) {
+      var round = g.roundState;
+      rounds++;
+      var kinds = {}, texts = {}, tagsets = {};
+      var envIds = round.env.map(function (e) { return e.id; });
+      round.contenders.forEach(function (c) {
+        var h = c.hidden;
+        seenKinds[h.kind] = (seenKinds[h.kind] || 0) + 1;
+        if (kinds[h.kind]) kindDup++;
+        kinds[h.kind] = 1;
+        if (texts[h.text]) textDup++;
+        texts[h.text] = 1;
+        if (h.tags.length) {
+          var key = h.tags.slice().sort().join('+') + '|' + (h.w > 0 ? '+' : '-');
+          if (tagsets[key]) tagDup++;
+          tagsets[key] = 1;
+        }
+
+        // 첩보는 그 캐릭터의 실제 스탯/환경과 연결돼 있어야 한다
+        if (h.kind === 'ace' || h.kind === 'injury' || h.kind === 'trap') {
+          if (h.tags.length !== 1 || envIds.indexOf(h.tags[0]) < 0) contextBad++;
+        }
+        if (h.kind === 'synergy') {
+          if (h.tags.length !== 2 || !h.tags.every(function (t) { return envIds.indexOf(t) >= 0; })) contextBad++;
+        }
+        if (h.kind === 'reversal') {
+          var weak = c.clues.some(function (cl) {
+            return cl.w < 0 && cl.tags.length === 1 && cl.tags[0] === h.tags[0];
+          });
+          if (!weak) contextBad++;
+        }
+        // 반전은 실제 점수를 플러스로 뒤집는다: 약점(-) + 반전(+) > 0
+        if (h.kind === 'reversal') {
+          var weakW = 0;
+          c.clues.forEach(function (cl) {
+            if (cl.tags.length === 1 && cl.tags[0] === h.tags[0]) weakW += cl.w;
+          });
+          if (weakW + h.w <= 0) contextBad++;
+        }
+      });
+    }
+  }
+
+  ok(rounds >= 800, '검사한 라운드 수 ' + rounds);
+  eq(kindDup, 0, '같은 라운드에서 히든 첩보 종류가 절대 겹치지 않는다');
+  eq(textDup, 0, '같은 라운드에서 히든 첩보 문장이 절대 겹치지 않는다');
+  eq(tagDup, 0, '같은 라운드에서 같은 환경·같은 방향의 첩보가 겹치지 않는다');
+  eq(contextBad, 0, '모든 첩보가 그 캐릭터의 실제 환경/약점과 맞물린다');
+  ok(Object.keys(seenKinds).length >= 6, '여러 종류의 첩보가 실제로 등장한다 (' + Object.keys(seenKinds).join(',') + ')');
+})();
+
+/* --------------------------------------- 14. 이미지 자산 존재·크기 확인 */
+group('14. 이미지 자산');
+(function () {
+  var missing = [], small = [];
+  E.ENV_POOL.forEach(function (e) {
+    var p = path.join(ROOT, e.img);
+    if (!fs.existsSync(p)) missing.push(e.img);
+    else if (fs.statSync(p).size < 5000) small.push(e.img);
+  });
+  E.ARCHETYPES.forEach(function (a) {
+    var p = path.join(ROOT, a.portrait);
+    if (!fs.existsSync(p)) missing.push(a.portrait);
+    else if (fs.statSync(p).size < 4000) small.push(a.portrait);
+  });
+  var hero = path.join(ROOT, 'assets', 'hero.webp');
+  if (!fs.existsSync(hero)) missing.push('assets/hero.webp');
+  eq(missing, [], '경기장·캐릭터·히어로 이미지 파일이 모두 있다');
+  eq(small, [], '이미지 파일이 비어 있지 않다(최소 크기 이상)');
+
+  var total = 0;
+  fs.readdirSync(path.join(ROOT, 'assets')).forEach(function (f) {
+    total += fs.statSync(path.join(ROOT, 'assets', f)).size;
+  });
+  ok(total < 3 * 1024 * 1024, 'assets 폴더 전체가 3MB 미만이다 (' + Math.round(total / 1024) + 'KB)');
+
+  var html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  ok(html.indexOf('script.js?v=2') >= 0 && html.indexOf('style.css?v=2') >= 0,
+    'index.html이 v2 스크립트·스타일을 불러온다');
+})();
+
+/* ------------------------------------------------ 15. 밸런스(사채 조건) */
+group('15. 밸런스: 관망은 실패, 단서+상환은 청산 가능');
+(function () {
+  function rate(d, s, n, mode) { return SIM.run(E, d, s, n, mode).rate; }
+
+  ['easy', 'normal', 'hell'].forEach(function (d) {
+    eq(rate(d, 'passive', 40, 'lockin'), 0, d + ': 관망만 하면 100% 청산 실패');
+    ok(rate(d, 'favorite', 60, 'lockin') < 0.03, d + ': 인기마만 찍는 소극적 플레이는 거의 실패');
+  });
+
+  var easy = rate('easy', 'reader', 220, 'lockin');
+  var normal = rate('normal', 'reader', 220, 'lockin');
+  var hell = rate('hell', 'reader', 220, 'lockin');
+  ok(easy >= 0.28 && easy <= 0.55, '쉬움: 단서+분산+상환 플레이 청산률 40% 내외 (' + (easy * 100).toFixed(1) + '%)');
+  ok(normal >= 0.14 && normal <= 0.38, '보통: 청산률 25% 내외 (' + (normal * 100).toFixed(1) + '%)');
+  ok(hell >= 0.03 && hell <= 0.20, '지옥: 청산률 10% 내외 (' + (hell * 100).toFixed(1) + '%)');
+  ok(easy > normal && normal > hell, '쉬움 > 보통 > 지옥 순으로 청산이 쉽다');
+
+  // 상환을 전혀 안 하면 같은 실력으로도 더 어렵다
+  var noRepay = rate('normal', 'reader', 200, 'norepay');
+  ok(noRepay < normal, '중간 상환을 쓰면 같은 실력으로도 청산률이 올라간다 (' +
+    (noRepay * 100).toFixed(1) + '% → ' + (normal * 100).toFixed(1) + '%)');
 })();
 
 /* --------------------------------------------------------------- 결과 */

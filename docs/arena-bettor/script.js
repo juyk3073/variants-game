@@ -1,6 +1,14 @@
-/* 언더그라운드 투기장 베터 (Underground Arena Bettor) — 프로토타입
+/* 언더그라운드 투기장 베터 (Underground Arena Bettor) — v2
  * 오프라인 솔로 자산분배 게임.
  * 엔진(순수 로직) + UI. Node에서 require할 수 있도록 DOM 코드는 boot() 뒤에 둔다.
+ *
+ * v2 변경
+ *  - 사채 이자(복리)로 빚이 라운드마다 10~22%씩 불어난다.
+ *  - 선수 특징/단서 풀 66종(환경 상성 36 · 컨디션 10 · 장비 8 · 심리 6 · 함정 6)을
+ *    라운드마다 겹치지 않게 뽑는다.
+ *  - 히든 첩보는 캐릭터마다 다른 종류(반전/시너지/함정/부상/비장의 수/버릇)로 생성되고,
+ *    같은 라운드 안에서 종류·문장·대상 환경이 겹치지 않는다.
+ *  - 경기장 환경 이미지 9종 + 캐릭터 초상화 10종을 assets/에서 불러온다.
  */
 (function (root, factory) {
   var api = factory();
@@ -17,199 +25,211 @@
   'use strict';
 
   var ROUNDS = 10;
-  var HOUSE_RETURN = 0.93;   // 배당 총합이 1을 넘도록 두는 하우스 몫
+  var HOUSE_RETURN = 0.94;   // 배당 총합이 1을 넘도록 두는 하우스 몫
   var TEMP_TRUE = 0.40;      // 실제 승부 확률의 온도
   var TEMP_CROWD = 0.46;     // 대중 추정의 온도
   var MIX = 0.18;            // 균등분포 섞기(업셋 여지)
-  var CROWD_ENV = 0.30;       // 대중이 읽어내는 환경 상성의 비율(나머지가 플레이어의 몫)
+  var CROWD_ENV = 0.34;      // 대중이 읽어내는 환경 상성의 비율(나머지가 플레이어의 몫)
   var MIN_CLAMP = 1.05;
   var MAX_CLAMP = 14;
 
+  /* ------------------------------------------------------------- 난이도 */
+
   var DIFFICULTIES = [
     {
-      id: 'easy', label: '쉬움', name: '신사 협정',
-      chips: 1200, debt: 1050, rate: 0.04, interest: 'simple', intel: 30,
-      blurb: '빚은 가볍고 이자는 단리(원금 기준)다. 판을 읽는 연습용.'
+      id: 'easy', label: '쉬움', name: '동네 사채',
+      chips: 1200, debt: 5000, rate: 0.11, interest: 'compound', intel: 40,
+      blurb: '라운드마다 11% 복리. 갚지 않고 버티면 빚이 2.6배로 분다.'
     },
     {
-      id: 'normal', label: '보통', name: '지하 기본값',
-      chips: 1100, debt: 1150, rate: 0.055, interest: 'compound', intel: 45,
-      blurb: '라운드마다 빚이 복리로 불어난다. 정석적인 승부.'
+      id: 'normal', label: '보통', name: '일수 사채',
+      chips: 1200, debt: 6800, rate: 0.16, interest: 'compound', intel: 50,
+      blurb: '라운드마다 16% 복리. 미룬 이자가 다음 빚 위에 또 붙는다.'
     },
     {
       id: 'hell', label: '지옥', name: '청산인의 밤',
-      chips: 800, debt: 1400, rate: 0.075, interest: 'compound', intel: 60,
-      blurb: '시작부터 빚이 크고 이자도 살벌하다. 역배를 노려야 한다.'
+      chips: 1100, debt: 7000, rate: 0.23, interest: 'compound', intel: 65,
+      blurb: '라운드마다 23% 복리. 두 번만 놓치면 빚이 1.5배. 연체는 곧 끝.'
     }
   ];
 
-  /* ---------------------------------------------------------------- 환경 */
+  // 이자는 난이도와 무관하게 전부 복리다(사채 일수). 단리 난이도는 없다.
+
+  /* --------------------------------------------------------------- 환경 */
 
   var ENV_POOL = [
-    { id: 'mud', name: '진흙 트랙', desc: '바닥이 질퍽한 진흙으로 덮였다. 무거운 것은 가라앉는다.' },
-    { id: 'rain', name: '폭우', desc: '천장이 새어 빗물이 쏟아진다. 물은 회로로 스며든다.' },
-    { id: 'blackout', name: '정전', desc: '조명이 꺼졌다. 남은 빛은 관중석 담배불뿐이다.' },
-    { id: 'magnet', name: '자기장 폭풍', desc: '전자기 폭풍이 기체 회로를 흔든다.' },
-    { id: 'noise', name: '광란의 함성', desc: '관중이 미친 듯이 고함을 지른다. 지시가 묻힌다.' },
-    { id: 'heat', name: '지열', desc: '바닥 틈으로 뜨거운 김이 올라온다.' },
-    { id: 'cage', name: '철창 경기장', desc: '경기장이 4미터 철창으로 좁아졌다.' },
-    { id: 'fog', name: '독무', desc: '푸른 연무가 깔린다. 보이지 않는 쪽이 먼저 죽는다.' },
-    { id: 'sand', name: '모래 폭풍', desc: '모래가 사방으로 튄다. 관절과 눈에 들어간다.' }
+    { id: 'mud', name: '진흙 트랙', img: 'assets/env-mud.webp', badges: ['발목', '중량'],
+      desc: '발이 빠진다. 무거운 쪽부터 주저앉는다.' },
+    { id: 'rain', name: '폭우', img: 'assets/env-rain.webp', badges: ['누수', '감전'],
+      desc: '천장이 새어 판 위로 물이 쏟아진다.' },
+    { id: 'blackout', name: '정전', img: 'assets/env-blackout.webp', badges: ['암전', '비상등'],
+      desc: '조명이 죽었다. 남은 빛은 라이터뿐.' },
+    { id: 'magnet', name: '자기장 폭풍', img: 'assets/env-magnet.webp', badges: ['전자기', '회로'],
+      desc: '전자기 폭풍이 회로를 흔든다.' },
+    { id: 'noise', name: '광란의 함성', img: 'assets/env-noise.webp', badges: ['소음', '지시불통'],
+      desc: '함성이 지시를 삼킨다.' },
+    { id: 'heat', name: '지열', img: 'assets/env-heat.webp', badges: ['고온', '증기'],
+      desc: '바닥 틈에서 뜨거운 김이 오른다.' },
+    { id: 'cage', name: '철창', img: 'assets/env-cage.webp', badges: ['협소', '밀착'],
+      desc: '4미터 철창. 도망칠 공간이 없다.' },
+    { id: 'fog', name: '독무', img: 'assets/env-fog.webp', badges: ['시야', '독성'],
+      desc: '푸른 연무. 보이지 않는 쪽이 먼저 죽는다.' },
+    { id: 'sand', name: '모래 폭풍', img: 'assets/env-sand.webp', badges: ['모래', '관절'],
+      desc: '모래가 눈과 관절로 파고든다.' }
   ];
 
   var ENV_BY_ID = {};
   ENV_POOL.forEach(function (e) { ENV_BY_ID[e.id] = e; });
 
-  var TRAIT_TEXT = {
-    mud: {
-      strong: [
-        '발바닥에 진흙용 스파이크가 박혀 있다. 질퍽한 바닥을 오히려 딛고 선다.',
-        '진흙판에서 세 번 이긴 전적이 있다.',
-        '몸을 낮게 깔고 미끄러지는 진흙 전법을 쓴다.'
-      ],
-      weak: [
-        '무거운 금속 다리다. 진흙에 발이 빠지면 스스로 못 뺀다.',
-        '진흙이 관절부에 끼면 속도가 죽는다는 기록이 있다.',
-        '장비가 무거워 지반이 무르면 중심을 잃는다.'
-      ]
-    },
-    rain: {
-      strong: [
-        '빗물을 냉각수로 바꾸는 장치가 달려 있다. 폭우에 오히려 안정적이다.',
-        '폭우 속 야외 경기 전적이 좋다.',
-        '방수 외피에 미끄럼 방지 홈이 새겨져 있다.'
-      ],
-      weak: [
-        '전자 회로가 노출돼 있다. 물이 닿으면 출력이 떨어진다.',
-        '비 오는 날 두 번 연속 무너졌다.',
-        '발화 장치가 습기에 약하다.'
-      ]
-    },
-    blackout: {
-      strong: [
-        '열 감지로만 움직인다. 불이 꺼져도 보는 데 문제가 없다.',
-        '암흑 경기 전문이다. 정전을 반긴다.',
-        '야간 시야 장치가 기본 장착이다.'
-      ],
-      weak: [
-        '시야 보정이 조명에 의존한다. 어두워지면 헛손질이 는다.',
-        '정전된 경기에서 실수를 연발한 기록이 있다.',
-        '발광 표식 없이는 자기 위치를 못 잡는다.'
-      ]
-    },
-    magnet: {
-      strong: [
-        '자기장을 흡수해 동력으로 쓰는 기체다.',
-        '전자기 폭풍 속에서 오히려 출력이 올라간 전적이 있다.',
-        '차폐 코일이 몸 전체를 감싸고 있다.'
-      ],
-      weak: [
-        '회로가 섬세하다. 자기장이 흔들리면 균형을 잃는다.',
-        '전자기 간섭에 두 번 패배했다.',
-        '제어 장치가 외부 신호에 민감하다.'
-      ]
-    },
-    noise: {
-      strong: [
-        '함성 소리에 맞춰 리듬을 타는 투기꾼이다. 관중이 몰릴수록 세진다.',
-        '소음 속에서도 지시를 읽는 수신기를 갖고 있다.',
-        '관중의 환호를 연료로 쓰는 타입이다.'
-      ],
-      weak: [
-        '청각에 의존한다. 함성이 크면 지시를 놓친다.',
-        '소음이 심한 경기에서 집중력을 잃은 적이 있다.',
-        '귀에 붙은 센서가 고음에 반응해 흔들린다.'
-      ]
-    },
-    heat: {
-      strong: [
-        '열을 견디는 세라믹 장갑이다. 지열은 문제가 안 된다.',
-        '고온 경기에서 강했다.',
-        '몸에서 열을 빼내는 배기구가 여러 개다.'
-      ],
-      weak: [
-        '냉각 장치가 약하다. 열이 오르면 출력이 떨어진다.',
-        '고온 경기에서 두 번 기권한 전적이 있다.',
-        '연료가 열에 민감하다.'
-      ]
-    },
-    cage: {
-      strong: [
-        '좁은 공간에서 몸싸움을 거는 데 특화됐다.',
-        '철창 경기 전적이 압도적이다.',
-        '몸을 접어 들어가는 유연한 구조다.'
-      ],
-      weak: [
-        '긴 사거리를 쓰는 타입이다. 좁히면 힘을 못 쓴다.',
-        '철창에 갇히면 도주 본능이 앞선다는 기록이 있다.',
-        '부피가 커서 좁은 경기장에서 걸린다.'
-      ]
-    },
-    fog: {
-      strong: [
-        '냄새로 상대를 찾는다. 안개는 장애물이 아니다.',
-        '독무 경기에서 여러 번 살아남았다.',
-        '호흡 필터가 이중으로 달려 있다.'
-      ],
-      weak: [
-        '시야가 생명인 저격형이다. 안개가 끼면 무력해진다.',
-        '독무 경기에서 기권한 적이 있다.',
-        '폐 보호 장치가 없다.'
-      ]
-    },
-    sand: {
-      strong: [
-        '모래를 걸러내는 여과 장치가 달려 있다.',
-        '모래 폭풍 속 강행 돌파 전적이 있다.',
-        '마찰을 이기는 거친 바퀴를 쓴다.'
-      ],
-      weak: [
-        '정밀 부품이 많다. 모래가 들어가면 관절이 뻑뻑해진다.',
-        '모래 폭풍 경기에서 장비를 잃었다.',
-        '눈이 약해 모래바람에 눈을 못 뜬다.'
-      ]
-    }
-  };
+  /* ------------------------------------------------- 선수 특징/단서 풀 66종 */
 
-  var FILLER = [
-    '경기 전 의식은 늘 같다. 왼손 장갑을 두 번 두드린다.',
-    '최근 세 경기에서 특별한 기록이 없다.',
-    '팀 의료진이 어깨 상태를 신경 쓰고 있다.',
-    '관중석의 특정 자리를 자주 쳐다본다.',
-    '이번 주 훈련량이 평소보다 적다.',
-    '경기장 입구에서 유난히 오래 기다리는 편이다.',
-    '계약서에 재경기 조항이 걸려 있다.',
-    '인터뷰에서 상대를 한 번도 언급하지 않았다.',
-    '장비 브랜드가 최근에 바뀌었다.',
-    '체중계 앞에서 오래 머무는 습관이 있다.'
+  function T(id, cat, tags, w, badge, short, claim) {
+    return { id: id, cat: cat, tags: tags || [], w: w, badge: badge, short: short, claim: claim || 0 };
+  }
+
+  var ENV_TRAITS = [
+    // 진흙
+    T('mud-up1', 'env', ['mud'], 0.62, '진흙 스파이크', '발바닥 스파이크로 진흙을 딛고 선다.'),
+    T('mud-up2', 'env', ['mud'], 0.55, '진흙 3연승', '진흙판 3연승. 이 판을 기다렸다.'),
+    T('mud-dn1', 'env', ['mud'], -0.55, '무거운 다리', '무거운 금속 다리. 진흙에 빠지면 못 뺀다.'),
+    T('mud-dn2', 'env', ['mud'], -0.48, '관절 마찰', '진흙이 관절에 끼면 속도가 죽는다.'),
+    // 폭우
+    T('rain-up1', 'env', ['rain'], 0.62, '냉각수 전환', '빗물을 냉각수로 바꾼다. 폭우가 약이다.'),
+    T('rain-up2', 'env', ['rain'], 0.52, '방수 외피', '홈 파인 방수 외피. 물 위에서 안 미끄러진다.'),
+    T('rain-dn1', 'env', ['rain'], -0.58, '노출 회로', '회로가 노출됐다. 물이 닿으면 출력이 준다.'),
+    T('rain-dn2', 'env', ['rain'], -0.50, '습기 약한 발화', '발화 장치가 습기에 약하다.'),
+    // 정전
+    T('blackout-up1', 'env', ['blackout'], 0.62, '열감지 시야', '열로만 본다. 불이 꺼져도 문제없다.'),
+    T('blackout-up2', 'env', ['blackout'], 0.54, '암흑 전문', '암흑 경기 전문. 정전을 반긴다.'),
+    T('blackout-dn1', 'env', ['blackout'], -0.55, '조명 의존', '시야 보정이 조명에 묶여 있다.'),
+    T('blackout-dn2', 'env', ['blackout'], -0.46, '발광 표식 의존', '표식이 없으면 제 위치를 못 잡는다.'),
+    // 자기장
+    T('magnet-up1', 'env', ['magnet'], 0.62, '자기장 흡수', '자기장을 동력으로 쓴다. 폭풍이 연료다.'),
+    T('magnet-up2', 'env', ['magnet'], 0.52, '차폐 코일', '온몸을 코일이 감싸 간섭을 막는다.'),
+    T('magnet-dn1', 'env', ['magnet'], -0.56, '섬세 회로', '회로가 섬세하다. 자기장에 균형을 잃는다.'),
+    T('magnet-dn2', 'env', ['magnet'], -0.46, '외부 신호 민감', '제어 장치가 외부 신호에 반응한다.'),
+    // 함성
+    T('noise-up1', 'env', ['noise'], 0.62, '함성 연료', '관중의 환호를 연료로 쓴다.'),
+    T('noise-up2', 'env', ['noise'], 0.52, '소음 수신기', '소음 속 지시를 읽는 수신기를 달았다.'),
+    T('noise-dn1', 'env', ['noise'], -0.55, '청각 의존', '청각에 의존한다. 함성에 지시를 놓친다.'),
+    T('noise-dn2', 'env', ['noise'], -0.46, '고음 센서', '귀의 센서가 고음에 흔들린다.'),
+    // 지열
+    T('heat-up1', 'env', ['heat'], 0.62, '세라믹 장갑', '세라믹 장갑. 지열은 문제가 안 된다.'),
+    T('heat-up2', 'env', ['heat'], 0.52, '다중 배기구', '열을 빼내는 배기구가 여럿이다.'),
+    T('heat-dn1', 'env', ['heat'], -0.58, '약한 냉각', '냉각이 약하다. 열이 오르면 출력이 준다.'),
+    T('heat-dn2', 'env', ['heat'], -0.48, '열 민감 연료', '연료가 열에 민감하다.'),
+    // 철창
+    T('cage-up1', 'env', ['cage'], 0.62, '밀착 특화', '좁은 판에서 몸싸움을 거는 타입.'),
+    T('cage-up2', 'env', ['cage'], 0.52, '접이식 몸체', '몸을 접어 들어가는 유연한 구조.'),
+    T('cage-dn1', 'env', ['cage'], -0.55, '긴 사거리', '긴 사거리형. 좁히면 힘을 못 쓴다.'),
+    T('cage-dn2', 'env', ['cage'], -0.46, '거구', '부피가 커서 좁은 판에 걸린다.'),
+    // 독무
+    T('fog-up1', 'env', ['fog'], 0.62, '냄새 추적', '냄새로 상대를 찾는다. 안개는 장애물이 아니다.'),
+    T('fog-up2', 'env', ['fog'], 0.52, '이중 호흡 필터', '호흡 필터가 이중이다. 독무를 견딘다.'),
+    T('fog-dn1', 'env', ['fog'], -0.58, '시야 의존 저격', '시야가 생명인 저격형. 안개에 무력하다.'),
+    T('fog-dn2', 'env', ['fog'], -0.50, '폐 보호 없음', '폐 보호 장치가 없다.'),
+    // 모래
+    T('sand-up1', 'env', ['sand'], 0.62, '모래 여과', '모래를 걸러내는 여과 장치가 있다.'),
+    T('sand-up2', 'env', ['sand'], 0.52, '거친 바퀴', '거친 바퀴로 모래 마찰을 이긴다.'),
+    T('sand-dn1', 'env', ['sand'], -0.55, '정밀 부품', '정밀 부품이 많다. 모래에 뻑뻑해진다.'),
+    T('sand-dn2', 'env', ['sand'], -0.46, '약한 눈', '모래바람에 눈을 못 뜬다.')
   ];
 
+  var COND_TRAITS = [
+    T('cond-win', 'cond', [], 0.18, '3연승', '최근 3연승. 손이 뜨겁다.'),
+    T('cond-loss', 'cond', [], -0.18, '3연패', '최근 3연패. 손이 식었다.'),
+    T('cond-nosleep', 'cond', [], -0.15, '수면 부족', '이틀째 잠을 못 잤다. 반응이 늦다.'),
+    T('cond-cut', 'cond', [], -0.16, '감량 직후', '감량 직후. 힘이 빠져 있다.'),
+    T('cond-peak', 'cond', [], 0.16, '전성기 체중', '전성기 체중으로 맞췄다.'),
+    T('cond-shoulder', 'cond', [], -0.20, '어깨 부상', '어깨가 좋지 않다. 왼팔이 짧다.'),
+    T('cond-healed', 'cond', [], 0.14, '회복 완료', '부상에서 완전히 돌아왔다.'),
+    T('cond-camp', 'cond', [], 0.12, '합숙 훈련', '한 달 합숙을 마치고 나왔다.'),
+    T('cond-layoff', 'cond', [], -0.15, '6개월 공백', '반년 공백. 감각이 죽었다.'),
+    T('cond-maintain', 'cond', [], 0.10, '체중 유지', '무리 없이 체중을 유지했다.')
+  ];
+
+  var GEAR_TRAITS = [
+    T('gear-balance', 'gear', [], 0.12, '무게중심 개조', '무게중심을 배로 옮겼다. 잘 안 넘어진다.'),
+    T('gear-spring', 'gear', [], 0.10, '판 스프링', '관절에 판 스프링. 튀는 힘이 좋다.'),
+    T('gear-blade', 'gear', [], 0.10, '숨은 칼날', '장갑 안쪽에 숨은 칼날이 있다.'),
+    T('gear-knockoff', 'gear', [], -0.12, '짝퉁 장비', '계약 장비가 짝퉁이다. 축이 휜다.'),
+    T('gear-seal', 'gear', ['rain'], 0.50, '방수 개조', '회로를 방수로 개조했다.'),
+    T('gear-goggle', 'gear', ['sand'], 0.48, '방진 고글', '방진 고글로 모래를 막는다.'),
+    T('gear-insulate', 'gear', ['magnet'], 0.48, '절연 테이프', '회로를 절연 테이프로 감았다.'),
+    T('gear-stud', 'gear', ['mud'], 0.48, '진흙 스터드', '발에 스터드가 박혀 있다.')
+  ];
+
+  var PSY_TRAITS = [
+    T('psy-ritual', 'psy', [], 0.06, '루틴', '경기 전 루틴이 흔들리지 않는다.'),
+    T('psy-showman', 'psy', [], -0.10, '쇼맨', '관중 앞에서 과시하다 빈틈을 준다.'),
+    T('psy-cold', 'psy', [], 0.10, '냉정', '함성에도 표정이 안 바뀐다.'),
+    T('psy-rush', 'psy', [], -0.10, '조급증', '초반에 몰아치다 체력이 빈다.'),
+    T('psy-coach', 'psy', [], 0.05, '모서리 지시', '모서리에서 지시를 정확히 받는다.'),
+    T('psy-loner', 'psy', [], 0.08, '고독한 타입', '혼자 싸우는 데 익숙하다.')
+  ];
+
+  // 함정: 소문은 강하다는데 실제 기록은 반대. 히든 첩보에서만 드러난다.
+  var TRAP_TRAITS = [
+    T('trap-mud', 'trap', ['mud'], -0.45, '진흙 강자설', '정보원은 진흙 강자라지만 원본 기록엔 2패가 찍혀 있다.', 0.45),
+    T('trap-rain', 'trap', ['rain'], -0.45, '폭우 강자설', '폭우 강자설의 출처는 도박판 소문뿐이다.', 0.45),
+    T('trap-cage', 'trap', ['cage'], -0.45, '철창 강자설', '철창 강자라지만 철창전 3연패 기록이 있다.', 0.45),
+    T('trap-heat', 'trap', ['heat'], -0.45, '지열 강자설', '지열에 강하다는 말과 달리 두 번 기권했다.', 0.45),
+    T('trap-noise', 'trap', ['noise'], -0.45, '함성 강자설', '함성에 강하다는 소문은 값을 받고 퍼진 말이다.', 0.45),
+    T('trap-fog', 'trap', ['fog'], -0.45, '독무 강자설', '독무 강자설과 달리 독무전 기록은 비어 있다.', 0.45)
+  ];
+
+  var TRAIT_POOL = ENV_TRAITS.concat(COND_TRAITS, GEAR_TRAITS, PSY_TRAITS, TRAP_TRAITS);
+  var TRAIT_BY_ID = {};
+  TRAIT_POOL.forEach(function (t) { TRAIT_BY_ID[t.id] = t; });
+
+  var HIDDEN_KINDS = ['ace', 'injury', 'reversal', 'trap', 'synergy', 'tell', 'bribe', 'second'];
+  var HIDDEN_LABEL = {
+    ace: '비장의 수', injury: '부상', reversal: '반전',
+    trap: '함정', synergy: '시너지', tell: '버릇',
+    bribe: '승부조작', second: '세컨드'
+  };
+  var ENV_HIDDEN = { ace: 1, injury: 1, reversal: 1, trap: 1, synergy: 1 };
+
+  /* ------------------------------------------------------------- 캐릭터 */
+
   var ARCHETYPES = [
-    { id: 'mudfighter', role: '진흙 격투가', strong: ['mud', 'heat'], weak: ['magnet', 'noise'] },
-    { id: 'juggernaut', role: '중장갑 기체', strong: ['cage', 'noise'], weak: ['mud', 'sand'] },
-    { id: 'runner', role: '사이버 러너', strong: ['blackout', 'fog'], weak: ['rain', 'cage'] },
-    { id: 'steam', role: '증기 기관', strong: ['rain', 'heat'], weak: ['blackout', 'magnet'] },
-    { id: 'drone', role: '드론 조종사', strong: ['blackout', 'sand'], weak: ['noise', 'rain'] },
-    { id: 'pyro', role: '화염 술사', strong: ['heat', 'fog'], weak: ['rain', 'cage'] },
-    { id: 'veteran', role: '노장 투사', strong: ['cage', 'noise'], weak: ['heat', 'fog'] },
-    { id: 'hacker', role: '전자 해커', strong: ['magnet', 'blackout'], weak: ['sand', 'mud'] },
-    { id: 'beast', role: '사육된 괴수', strong: ['mud', 'fog'], weak: ['magnet', 'noise'] },
-    { id: 'rookie', role: '무명 신인', strong: ['noise', 'sand'], weak: ['cage', 'magnet'] }
+    { id: 'mudfighter', role: '진흙 격투가', portrait: 'assets/portrait-mudfighter.webp',
+      strong: ['mud', 'cage'], weak: ['magnet', 'noise'] },
+    { id: 'juggernaut', role: '중장갑 기체', portrait: 'assets/portrait-juggernaut.webp',
+      strong: ['cage', 'heat'], weak: ['mud', 'sand'] },
+    { id: 'runner', role: '사이버 러너', portrait: 'assets/portrait-runner.webp',
+      strong: ['blackout', 'fog'], weak: ['rain', 'cage'] },
+    { id: 'steam', role: '증기 기관', portrait: 'assets/portrait-steam.webp',
+      strong: ['rain', 'heat'], weak: ['blackout', 'magnet'] },
+    { id: 'drone', role: '드론 조종사', portrait: 'assets/portrait-drone.webp',
+      strong: ['blackout', 'sand'], weak: ['noise', 'rain'] },
+    { id: 'pyro', role: '화염 술사', portrait: 'assets/portrait-pyro.webp',
+      strong: ['heat', 'fog'], weak: ['rain', 'cage'] },
+    { id: 'veteran', role: '노장 투사', portrait: 'assets/portrait-veteran.webp',
+      strong: ['cage', 'noise'], weak: ['heat', 'fog'] },
+    { id: 'hacker', role: '전자 해커', portrait: 'assets/portrait-hacker.webp',
+      strong: ['magnet', 'blackout'], weak: ['sand', 'mud'] },
+    { id: 'beast', role: '사육된 괴수', portrait: 'assets/portrait-beast.webp',
+      strong: ['mud', 'fog'], weak: ['magnet', 'noise'] },
+    { id: 'rookie', role: '무명 신인', portrait: 'assets/portrait-rookie.webp',
+      strong: ['noise', 'sand'], weak: ['cage', 'magnet'] }
   ];
 
   var NAMES = [
     '블러드해머', '코크스', '회색 늑대', '제로', '철니', '미스터 8', '붉은 사슬',
     '카르멘', '팬텀', '구더기 왕', '솔트', '무쇠발', '밤까마귀', '쇠파리',
     '백골', '도살자', '깜빡이', '역병', '클링', '사막의 송곳니', '성난 사슬',
-    '휴', '레드 제로', '야수', '바늘', '검은 정강이', '톱니'
+    '휴', '레드 제로', '야수', '바늘', '검은 정강이', '톱니',
+    '녹슨 이빨', '라스트 콜', '유리 눈', '폐철', '담배불', '수은', '늪지',
+    '할리', '곰발', '백색 소음', '진홍', '너클', '저울'
   ];
 
   var RECORDS = [
-    { min: 0.30, lines: ['전적 14승 2패. 기본기만으로 상위권이다.', '전적 11승 3패. 이번 시즌 최고의 폼.'] },
-    { min: 0.12, lines: ['전적 9승 5패. 무난한 실력자다.', '전적 8승 5패. 크게 흔들리지 않는다.'] },
-    { min: -0.12, lines: ['전적 6승 6패. 물음표가 붙은 선수다.', '전적 7승 7패. 무엇이 나올지 모른다.'] },
-    { min: -0.30, lines: ['전적 4승 8패. 최근 흐름이 나쁘다.', '전적 5승 9패. 기복이 크다.'] },
-    { min: -Infinity, lines: ['전적 1승 11패. 이 자리에 어울리지 않는다는 말이 돈다.', '전적 2승 12패. 대체 선수로 올라왔다.'] }
+    { min: 0.30, badge: '전적 14승 2패', lines: ['기본기만으로 상위권이다.', '이번 시즌 최고의 폼.'] },
+    { min: 0.12, badge: '전적 9승 5패', lines: ['무난한 실력자다.', '크게 흔들리지 않는다.'] },
+    { min: -0.12, badge: '전적 6승 6패', lines: ['물음표가 붙은 선수다.', '무엇이 나올지 모른다.'] },
+    { min: -0.30, badge: '전적 4승 8패', lines: ['최근 흐름이 나쁘다.', '기복이 크다.'] },
+    { min: -Infinity, badge: '전적 1승 11패', lines: ['이 자리에 어울리지 않는다는 말이 돈다.', '대체 선수로 올라왔다.'] }
   ];
 
   /* ------------------------------------------------------------------ RNG */
@@ -278,111 +298,232 @@
     return Math.round(raw * 100) / 100;
   }
 
-  /* -------------------------------------------------------------- 단서 생성 */
+  /* -------------------------------------------------------------- 특징 선택 */
 
-  function trait(tag, w, rng) {
-    var bank = TRAIT_TEXT[tag];
-    var text = w > 0 ? pick(rng, bank.strong) : pick(rng, bank.weak);
-    return { tags: [tag], w: round3(w), text: text, kind: 'base' };
+  function cloneTrait(t, w) {
+    return { id: t.id, cat: t.cat, tags: t.tags.slice(), w: round3(w), badge: t.badge, short: t.short, claim: t.claim || 0 };
   }
 
-  function synergyText(rng, a, b) {
-    var an = ENV_BY_ID[a].name, bn = ENV_BY_ID[b].name;
-    return pick(rng, [
-      an + '와 ' + bn + '가 동시에 깔리면 오히려 몸이 뜬다. 둘이 겹친 판에서 두 번 이겼다.',
-      an + '와 ' + bn + '가 겹친 조건에서만 꺼내는 비장의 수가 있다.',
-      '훈련 기록에 ' + an + '+' + bn + ' 조합의 성적이 유독 좋게 찍혀 있다.',
-      an + ' 속에서 ' + bn + '까지 겹치면 이 자의 진짜 실력이 나온다는 평이 있다.'
-    ]);
+  function allTagsIn(tags, envIds) {
+    for (var i = 0; i < tags.length; i++) if (envIds.indexOf(tags[i]) < 0) return false;
+    return true;
   }
 
-  function trapText(rng, tag) {
-    var n = ENV_BY_ID[tag].name;
-    return pick(rng, [
-      '정보원은 ' + n + '에서 강하다고 했지만, 원본 기록에는 ' + n + '에서 두 번 무너진 전적이 있다.',
-      '지하 도박판에 떠도는 소문은 ' + n + '에 강하다는 것이지만, 기록 보관소에는 반대 증거가 남아 있다.',
-      n + ' 강점이라는 말은 소문일 뿐, 실제 전적은 ' + n + '에서 무너진 쪽이다.'
-    ]);
+  function takeEnvTrait(rng, tag, dir, used) {
+    var cands = TRAIT_POOL.filter(function (t) {
+      return t.cat === 'env' && t.tags.length === 1 && t.tags[0] === tag &&
+        (dir > 0 ? t.w > 0 : t.w < 0) && !used[t.id];
+    });
+    if (!cands.length) return null;
+    var t = pick(rng, cands);
+    used[t.id] = 1;
+    return cloneTrait(t, t.w);
   }
 
-  function emptyRumorText(rng, tag) {
-    var n = ENV_BY_ID[tag].name;
-    return pick(rng, [
-      '정보원은 ' + n + '에서 강하다고 했지만 원본 기록은 비어 있다. 근거 없는 소문이다.',
-      n + ' 강점설의 출처를 캐 보니 아무 기록도 없다. 값을 받고 퍼뜨린 말이다.'
-    ]);
+  // 컨디션·장비·심리 (공개 정보). 장비는 이번 환경에 맞는 것만.
+  function takeSideTrait(rng, envIds, used) {
+    var cands = TRAIT_POOL.filter(function (t) {
+      if (t.cat !== 'cond' && t.cat !== 'gear' && t.cat !== 'psy') return false;
+      if (used[t.id]) return false;
+      return allTagsIn(t.tags, envIds);
+    });
+    if (!cands.length) return null;
+    var gearFirst = cands.filter(function (t) { return t.cat === 'gear' && t.tags.length; });
+    var t = (gearFirst.length && rng() < 0.45) ? pick(rng, gearFirst) : pick(rng, cands);
+    used[t.id] = 1;
+    return cloneTrait(t, t.w);
   }
 
-  function specialClue(rng, envIds, usedTags) {
-    var free = envIds.filter(function (t) { return usedTags.indexOf(t) < 0; });
-    var r = rng();
-    if (envIds.length === 2 && r < 0.36) {
+  function traitPoints(traits, envIds) {
+    var s = 0;
+    for (var i = 0; i < traits.length; i++) {
+      if (allTagsIn(traits[i].tags, envIds)) s += traits[i].w;
+    }
+    return s;
+  }
+
+  /* -------------------------------------------------------- 히든 첩보 생성 */
+
+  function hiddenTagPool(c, envIds, dir) {
+    var list = [];
+    c.clues.forEach(function (t) {
+      if (t.tags.length === 1 && envIds.indexOf(t.tags[0]) >= 0) {
+        if (dir > 0 && t.w > 0) list.push(t.tags[0]);
+        if (dir < 0 && t.w < 0) list.push(t.tags[0]);
+      }
+    });
+    return list;
+  }
+
+  function chooseTag(cands, envIds, rng, usedTags) {
+    var free = cands.filter(function (t) { return usedTags.indexOf(t) < 0; });
+    if (free.length) return pick(rng, free);
+    if (cands.length) return pick(rng, cands);
+    var envFree = envIds.filter(function (t) { return usedTags.indexOf(t) < 0; });
+    return envFree.length ? pick(rng, envFree) : pick(rng, envIds);
+  }
+
+  function uniq(list) {
+    var out = [];
+    list.forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); });
+    return out;
+  }
+
+  // 이름 뒤 조사: '역병은' / '톱니는'
+  function josa(word, pair) {
+    var parts = pair.split('/');
+    var w = String(word);
+    var ch = w.charCodeAt(w.length - 1);
+    if (ch < 0xAC00 || ch > 0xD7A3) return parts[1];
+    return (ch - 0xAC00) % 28 ? parts[0] : parts[1];
+  }
+
+  // 이 캐릭터가 눈에 띄게 강한 환경 / 약한 환경
+  function visibleTagPool(c, envIds, dir) {
+    var list = [];
+    c.clues.forEach(function (t) {
+      if (t.tags.length === 1 && envIds.indexOf(t.tags[0]) >= 0) {
+        if (dir > 0 && t.w > 0) list.push(t.tags[0]);
+        if (dir < 0 && t.w < 0) list.push(t.tags[0]);
+      }
+    });
+    return list;
+  }
+
+  function buildHidden(kind, c, envIds, rng, used) {
+    var usedPos = (used && used.pos) || [];
+    var usedNeg = (used && used.neg) || [];
+    var n = c.name;
+    var jn = n + josa(n, '은/는');
+    var ups = visibleTagPool(c, envIds, 1);
+    var downs = visibleTagPool(c, envIds, -1);
+    var hiddenTalent = envIds.filter(function (tg) { return ups.indexOf(tg) < 0; });
+
+    if (kind === 'ace') {
+      // 겉으로 드러나지 않은 환경에서 꺼내는 비장의 수
+      var upCands = uniq(hiddenTalent.concat(ups).concat(envIds));
+      var upTag = chooseTag(upCands, envIds, rng, usedPos);
+      var upName = ENV_BY_ID[upTag].name;
       return {
-        tags: [envIds[0], envIds[1]], w: 0.8, kind: 'synergy',
-        text: synergyText(rng, envIds[0], envIds[1])
+        kind: 'ace', tags: [upTag], w: 0.6, claimed: 0,
+        text: pick(rng, [
+          jn + ' ' + upName + '에서만 꺼내는 비장의 수가 있다. 그 판에선 한 급 위로 뛴다.',
+          n + '의 진짜 카드는 ' + upName + '용이다. 관중은 아직 못 봤다.',
+          jn + ' ' + upName + ' 전용 숨은 기술을 하나 감추고 있다. 오늘 꺼낸다.'
+        ])
       };
     }
-    if (free.length && r < 0.74) {
-      var tag = pick(rng, free);
-      var pos = rng() < 0.55;
+
+    if (kind === 'injury') {
+      // 눈에 띄게 강한 환경에서 통증이 오른다 = 인기마의 숨은 구멍
+      var dnTag = chooseTag(uniq(ups.concat(envIds)), envIds, rng, usedNeg);
+      var dnName = ENV_BY_ID[dnTag].name;
       return {
-        tags: [tag], w: pos ? 0.65 : -0.6, kind: 'reveal',
-        text: pos ? pick(rng, TRAIT_TEXT[tag].strong) : pick(rng, TRAIT_TEXT[tag].weak)
+        kind: 'injury', tags: [dnTag], w: -0.6, claimed: 0,
+        text: pick(rng, [
+          jn + ' ' + dnName + '에서 통증이 올라온다. 기록보다 한 급 아래로 봐야 한다.',
+          jn + ' ' + dnName + '에서 오래 버티지 못한다. 의료 기록에 그렇게 남아 있다.',
+          n + '의 ' + dnName + ' 성적은 통증 억제제 위에서 나온 것이다. 오늘은 금지됐다.'
+        ])
       };
     }
-    if (free.length) {
-      var t2 = pick(rng, free);
+
+    if (kind === 'reversal') {
+      // 공개된 약점이 사실은 연출: 실제 점수는 약점 + 1.05
+      if (!downs.length) return null;
+      var revTag = chooseTag(downs, envIds, rng, usedPos);
+      var revName = ENV_BY_ID[revTag].name;
       return {
-        tags: [t2], w: -0.4, claimed: 0.5, claimedTags: [t2], kind: 'trap',
-        text: trapText(rng, t2)
+        kind: 'reversal', tags: [revTag], w: 1.05, claimed: 0,
+        text: pick(rng, [
+          n + '의 ' + revName + ' 약점은 연출이다. 실제로는 ' + revName + '에서 강하다.',
+          jn + ' ' + revName + '에서 일부러 진 적이 있다. 판을 키우려고 짠 것이다.',
+          n + '의 ' + revName + ' 기록은 사기다. 진짜 상성은 반대다.'
+        ])
       };
     }
-    // 이미 모든 환경 태그가 쓰인 경우: 근거 없는 소문 (실효 없음)
-    var t3 = pick(rng, envIds);
+
+    if (kind === 'trap') {
+      // 소문은 강하다는데 실제로는 약하다: 대중만 속는다
+      var trTag = chooseTag(uniq(ups.concat(envIds)), envIds, rng, usedNeg);
+      var trName = ENV_BY_ID[trTag].name;
+      return {
+        kind: 'trap', tags: [trTag], w: -0.52, claimed: 0.5,
+        text: pick(rng, [
+          trName + ' 강자설은 소문이다. ' + n + '의 원본 기록엔 ' + trName + ' 2패가 찍혀 있다. 대중은 소문을 믿는다.',
+          jn + ' ' + trName + ' 강자가 아니다. 정보원이 값을 받고 퍼뜨린 말이다.',
+          n + '의 ' + trName + ' 강점은 지어낸 것이다. 배당은 그 소문에 맞춰 짜여 있다.'
+        ])
+      };
+    }
+
+    if (kind === 'synergy') {
+      if (envIds.length < 2) return null;
+      var a = envIds[0], b = envIds[1];
+      var an = ENV_BY_ID[a].name, bn = ENV_BY_ID[b].name;
+      return {
+        kind: 'synergy', tags: [a, b], w: 0.85, claimed: 0,
+        text: pick(rng, [
+          an + '과 ' + bn + '가 겹치면 ' + n + '의 몸이 뜬다. 이 조합은 아무도 본 적 없다.',
+          jn + ' ' + an + ' 위에 ' + bn + '까지 깔릴 때만 나오는 수를 갖고 있다.',
+          an + ' 속에 ' + bn + '가 겹치면 ' + n + '의 진짜 실력이 나온다.'
+        ])
+      };
+    }
+
+    // tell: 심리·버릇. 환경과 무관하게 실제 점수를 깎는다.
+    if (kind === 'bribe') {
+      return {
+        kind: 'bribe', tags: [], w: -0.45, claimed: 0,
+        text: pick(rng, [
+          n + '의 코너에 어젯밤 낯선 남자가 다녀갔다. 오늘은 이기지 않는다는 말이 돈다.',
+          n + '의 이름이 승부조작 명단에 올라 있다. 대중은 아직 모른다.',
+          n + '의 스폰서가 상대편과 같은 사람이다. 이 판엔 각본이 있다는 소문이 있다.'
+        ])
+      };
+    }
+
+    if (kind === 'second') {
+      return {
+        kind: 'second', tags: [], w: 0.4, claimed: 0,
+        text: pick(rng, [
+          n + '의 코너에 20년 경력 세컨드가 새로 붙었다. 지시가 정확해진다.',
+          n + '의 옛 코치가 돌아왔다. 드러난 약점을 메웠다는 말이 있다.',
+          jn + ' 이 판을 위해 3주째 상대 영상만 봤다. 준비가 다르다.'
+        ])
+      };
+    }
+
     return {
-      tags: [t3], w: 0, claimed: 0.5, claimedTags: [t3], kind: 'trap',
-      text: emptyRumorText(rng, t3)
+      kind: 'tell', tags: [], w: -0.34, claimed: 0,
+      text: pick(rng, [
+        jn + ' 3라운드마다 오른쪽으로만 피한다. 상대 진영이 그 버릇을 안다.',
+        jn + ' 큰 소리가 나면 0.5초 굳는다. 관중석에서 그걸 노린다.',
+        jn + ' 상대가 물러서면 반드시 따라 들어간다. 카운터가 준비돼 있다.',
+        jn + ' 첫 교전에서 손을 먼저 내민다. 그 틈을 안다.'
+      ])
     };
   }
 
-  /* ---------------------------------------------------------- 라운드 생성 */
-
-  function scoreOf(c, envIds) {
-    var s = c.base, traits = c.traits || [];
-    for (var i = 0; i < traits.length; i++) {
-      var tr = traits[i], ok = true;
-      for (var k = 0; k < tr.tags.length; k++) {
-        if (envIds.indexOf(tr.tags[k]) < 0) { ok = false; break; }
-      }
-      if (ok) s += tr.w;
-    }
-    return s;
+  function canBuildHidden(kind, c, envIds) {
+    if (kind === 'reversal') return visibleTagPool(c, envIds, -1).length > 0;
+    if (kind === 'synergy') return envIds.length >= 2;
+    return true;
   }
-
-  function envScoreOf(c, envIds) {
-    var s = 0, traits = c.traits || [];
-    for (var i = 0; i < traits.length; i++) {
-      var tr = traits[i], ok = true;
-      for (var k = 0; k < tr.tags.length; k++) {
-        if (envIds.indexOf(tr.tags[k]) < 0) { ok = false; break; }
-      }
-      if (ok) s += tr.w;
-    }
-    return s;
-  }
-
-  // 대중은 기본기와 명성, 그리고 눈에 띄는 상성의 절반쯤만 읽는다.
-  function crowdScoreOf(c, envIds) {
-    var s = c.base * 0.9 + c.fame * 0.7 + envScoreOf(c, envIds || []) * CROWD_ENV;
-    if (c.hidden && c.hidden.kind === 'trap' && c.hidden.claimed) s += 0.35;
-    return s;
+  function buildableCount(c, envIds) {
+    var n = 0;
+    for (var i = 0; i < HIDDEN_KINDS.length; i++) if (canBuildHidden(HIDDEN_KINDS[i], c, envIds)) n++;
+    return n;
   }
 
   function recordFor(base, rng) {
     for (var i = 0; i < RECORDS.length; i++) {
-      if (base >= RECORDS[i].min) return pick(rng, RECORDS[i].lines);
+      if (base >= RECORDS[i].min) {
+        return { badge: RECORDS[i].badge, line: pick(rng, RECORDS[i].lines) };
+      }
     }
-    return RECORDS[RECORDS.length - 1].lines[0];
+    var last = RECORDS[RECORDS.length - 1];
+    return { badge: last.badge, line: last.lines[0] };
   }
 
   function fameLabel(fame) {
@@ -390,6 +531,29 @@
     if (fame >= 0.08) return '명성: 인기';
     if (fame > -0.12) return '명성: 무명';
     return '명성: 잊힌 자';
+  }
+
+  /* ---------------------------------------------------------- 라운드 생성 */
+
+  function scoreOf(c, envIds) {
+    return c.base + traitPoints(c.traits || [], envIds);
+  }
+
+  function envScoreOf(c, envIds) {
+    return traitPoints(c.traits || [], envIds);
+  }
+
+  // 대중은 공개된 기본기·명성·컨디션은 다 읽지만, 환경 상성은 일부만 읽는다.
+  function crowdScoreOf(c, envIds) {
+    var s = c.base * 0.9 + c.fame * 0.7;
+    var clues = c.clues || [];
+    for (var i = 0; i < clues.length; i++) {
+      var t = clues[i];
+      if (!allTagsIn(t.tags, envIds || [])) continue;
+      s += t.tags.length ? t.w * CROWD_ENV : t.w;
+    }
+    if (c.hidden && c.hidden.kind === 'trap' && c.hidden.claimed) s += 0.35;
+    return s;
   }
 
   function generateRound(seed, index) {
@@ -401,59 +565,121 @@
     var archetypes = pickMany(rng, ARCHETYPES, count);
     var names = pickMany(rng, NAMES, count);
 
+    var usedTrait = {};        // 이번 라운드에서 이미 쓴 특징 id
     var contenders = [];
+
     for (var i = 0; i < count; i++) {
       var a = archetypes[i];
       var base = round3(rand(rng, -0.45, 0.45));
       var fame = round3(rand(rng, -0.4, 0.4));
-      var pool = [];
+      var clues = [];
 
       for (var k = 0; k < envIds.length; k++) {
         var tag = envIds[k];
-        if (a.strong.indexOf(tag) >= 0) pool.push(trait(tag, 0.6, rng));
-        else if (a.weak.indexOf(tag) >= 0) pool.push(trait(tag, -0.5, rng));
-        else if (rng() < 0.45) pool.push(trait(tag, rng() < 0.5 ? 0.24 : -0.2, rng));
+        var dir = a.strong.indexOf(tag) >= 0 ? 1 : (a.weak.indexOf(tag) >= 0 ? -1 : 0);
+        var t = null;
+        if (dir === 1) t = takeEnvTrait(rng, tag, 1, usedTrait);
+        else if (dir === -1) t = takeEnvTrait(rng, tag, -1, usedTrait);
+        else if (rng() < 0.45) {
+          t = takeEnvTrait(rng, tag, rng() < 0.5 ? 1 : -1, usedTrait);
+          if (t) t.w = round3(t.w * 0.42);   // 상성 밖 환경은 약하게
+        }
+        if (t) clues.push(t);
       }
-      if (!pool.length) {
-        var t0 = pick(rng, envIds);
-        pool.push(trait(t0, rng() < 0.55 ? 0.22 : -0.2, rng));
+      if (!clues.length) {
+        var t0 = takeEnvTrait(rng, pick(rng, envIds), rng() < 0.55 ? 1 : -1, usedTrait);
+        if (t0) clues.push(t0);
       }
-      shuffle(rng, pool);
-
-      var clues, hidden, used = [];
-      if (pool.length >= 2) {
-        clues = [pool[0]];
-        hidden = pool[1];
-        used = pool[0].tags.slice();
-      } else {
-        clues = [pool[0]];
-        used = pool[0].tags.slice();
-        hidden = specialClue(rng, envIds, used);
+      var side = takeSideTrait(rng, envIds, usedTrait);
+      if (side && clues.length < 3) clues.push(side);
+      // 공개 특징은 최소 2개: 모자라면 컨디션·심리로 채운다
+      while (clues.length < 2) {
+        var fill = takeSideTrait(rng, envIds, usedTrait);
+        if (!fill) break;
+        clues.push(fill);
       }
-      clues.push({ tags: [], w: 0, text: pick(rng, FILLER), kind: 'filler' });
+      if (clues.length < 2) {
+        var spare = pick(rng, COND_TRAITS);
+        clues.push(cloneTrait(spare, spare.w));
+      }
       shuffle(rng, clues);
-      hidden.kind = hidden.kind === 'base' ? 'reveal' : hidden.kind;
+
+      var rec = recordFor(base, rng);
 
       var c = {
         id: 'c' + (i + 1),
         name: names[i],
         role: a.role,
+        portrait: a.portrait,
         base: base,
         fame: fame,
         fameLabel: fameLabel(fame),
-        record: recordFor(base, rng),
+        record: rec.badge,
+        recordLine: rec.line,
         clues: clues,
-        hidden: {
-          text: hidden.text, kind: hidden.kind, tags: hidden.tags,
-          w: hidden.w, claimed: hidden.claimed || 0, revealed: false
-        },
-        traits: clues.concat([hidden]),
+        hidden: null,
+        traits: null,
         odds: 1,
         crowdQ: 0,
         p: 0
       };
+
       contenders.push(c);
     }
+
+    /* 히든 첩보: 같은 라운드 안에서 종류가 절대 겹치지 않게 배정한다.
+       선택지가 적은 캐릭터부터, 자기 스탯으로 만들 수 있는 종류 중 아직 안 쓴 것을 받는다. */
+    var kindTaken = {};
+    var hiddenUsed = { pos: [], neg: [] };
+    var hiddenEnvCount = 0;
+    var order = contenders.map(function (_, idx) { return idx; }).sort(function (x, y) {
+      return buildableCount(contenders[x], envIds) - buildableCount(contenders[y], envIds) || x - y;
+    });
+
+    order.forEach(function (idx) {
+      var c = contenders[idx];
+      var hidden = null;
+      var envSlots = envIds.length + 1;   // 환경에 걸린 첩보는 이만큼만
+      for (var s = 0; s < HIDDEN_KINDS.length; s++) {
+        var kind = HIDDEN_KINDS[(idx + s) % HIDDEN_KINDS.length];
+        if (kindTaken[kind] || !canBuildHidden(kind, c, envIds)) continue;
+        if (ENV_HIDDEN[kind] && hiddenEnvCount >= envSlots) continue;
+        var cand = buildHidden(kind, c, envIds, rng, hiddenUsed);
+        if (!cand) continue;
+        // 같은 라운드에서 같은 환경·같은 방향의 첩보는 쓰지 않는다
+        var same = cand.w > 0 ? hiddenUsed.pos : hiddenUsed.neg;
+        var clash = cand.tags.some(function (tg) { return same.indexOf(tg) >= 0; });
+        if (clash) continue;
+        hidden = cand;
+        kindTaken[kind] = 1;
+        break;
+      }
+      if (!hidden) {
+        // 안전망: 아직 안 쓴 환경 무관 종류로 이 캐릭터만의 문장
+        var spareKind = ['tell', 'bribe', 'second'].filter(function (k) { return !kindTaken[k]; })[0] || 'tell';
+        hidden = buildHidden(spareKind, c, envIds, rng, hiddenUsed);
+        if (!hidden || hidden.tags.length) {
+          hidden = {
+            kind: 'tell', tags: [], w: -0.3, claimed: 0,
+            text: c.name + josa(c.name, '은/는') + ' ' + c.role + ' 출신답게 코너에서만 손을 푼다. 그 밖에선 힘을 아낀다.'
+          };
+        }
+        kindTaken[hidden.kind] = 1;
+      }
+      if (hidden.tags.length) {
+        if (hidden.w > 0) hiddenUsed.pos = hiddenUsed.pos.concat(hidden.tags);
+        else hiddenUsed.neg = hiddenUsed.neg.concat(hidden.tags);
+        hiddenEnvCount++;
+      }
+      c.hidden = {
+        text: hidden.text, kind: hidden.kind, tags: hidden.tags,
+        w: hidden.w, claimed: hidden.claimed || 0, revealed: false
+      };
+      c.traits = c.clues.concat([{
+        id: 'hidden:' + hidden.kind, cat: hidden.kind, tags: hidden.tags,
+        w: hidden.w, badge: HIDDEN_LABEL[hidden.kind], short: hidden.text
+      }]);
+    });
 
     var trueScores = contenders.map(function (c) { return scoreOf(c, envIds); });
     var crowdScores = contenders.map(function (c) { return crowdScoreOf(c, envIds); });
@@ -476,7 +702,9 @@
 
     return {
       index: index,
-      env: env.map(function (e) { return { id: e.id, name: e.name, desc: e.desc }; }),
+      env: env.map(function (e) {
+        return { id: e.id, name: e.name, img: e.img, badges: e.badges.slice(), desc: e.desc };
+      }),
       contenders: contenders,
       totalStake: 0,
       payout: 0,
@@ -487,7 +715,7 @@
     };
   }
 
-  /* ----------------------------------------------------------- 게임 상태 */
+  /* ------------------------------------------------------------- 게임 상태 */
 
   function getDifficulty(id) {
     for (var i = 0; i < DIFFICULTIES.length; i++) {
@@ -500,7 +728,6 @@
 
   function todayKey(date) {
     var d = date || new Date();
-    // KST(UTC+9) 기준 날짜
     var kst = new Date(d.getTime() + 9 * 3600 * 1000);
     return kst.getUTCFullYear() + '-' + pad2(kst.getUTCMonth() + 1) + '-' + pad2(kst.getUTCDate());
   }
@@ -586,7 +813,7 @@
       var won = c.id === r.winnerId;
       var payout = won ? Math.round(s * c.odds) : 0;
       return {
-        id: c.id, name: c.name, role: c.role, odds: c.odds,
+        id: c.id, name: c.name, role: c.role, portrait: c.portrait, odds: c.odds,
         stake: s, won: won, payout: payout, delta: payout - s
       };
     });
@@ -666,7 +893,7 @@
     };
   }
 
-  /* ------------------------------------------------------------ 리더보드 */
+  /* -------------------------------------------------------------- 리더보드 */
 
   var LB_KEY = 'arena-bettor:leaderboard:v1';
   var memoryStore = null;
@@ -732,27 +959,40 @@
     try { st.removeItem(LB_KEY); } catch (e) { /* 무시 */ }
   }
 
-  /* ---------------------------------------------------- 공개용 라운드 뷰 */
+  /* ------------------------------------------------------ 공개용 라운드 뷰 */
 
   // 실제 승률(p), 대중 추정(q), 승자, 히든 단서의 정체는 절대 내보내지 않는다.
   function publicRound(round) {
     if (!round) return null;
     return {
       index: round.index,
-      env: round.env.map(function (e) { return { id: e.id, name: e.name, desc: e.desc }; }),
+      env: round.env.map(function (e) {
+        return { id: e.id, name: e.name, img: e.img, badges: e.badges.slice(), desc: e.desc };
+      }),
       contenders: round.contenders.map(function (c) {
+        var badges = c.clues.map(function (t) {
+          return { label: t.badge, dir: t.w > 0 ? 1 : (t.w < 0 ? -1 : 0) };
+        });
+        badges.push({ label: c.record, dir: 0 });
+        badges.push({ label: c.fameLabel, dir: 0 });
+        var top = c.clues.slice().sort(function (a, b) { return Math.abs(b.w) - Math.abs(a.w); })[0];
         return {
           id: c.id,
           name: c.name,
           role: c.role,
+          portrait: c.portrait,
           odds: c.odds,
           record: c.record,
+          recordLine: c.recordLine,
           fameLabel: c.fameLabel,
-          clues: c.clues.map(function (cl) { return cl.text; }),
+          badges: badges,
+          summary: top ? top.short : c.recordLine,
+          clues: c.clues.map(function (t) { return t.short; }),
           hidden: {
             revealed: c.hidden.revealed,
             text: c.hidden.revealed ? c.hidden.text : null,
-            kind: c.hidden.revealed ? c.hidden.kind : null
+            kind: c.hidden.revealed ? c.hidden.kind : null,
+            kindLabel: c.hidden.revealed ? HIDDEN_LABEL[c.hidden.kind] : null
           }
         };
       })
@@ -763,6 +1003,12 @@
     ROUNDS: ROUNDS,
     DIFFICULTIES: DIFFICULTIES,
     ENV_POOL: ENV_POOL,
+    ENV_BY_ID: ENV_BY_ID,
+    TRAIT_POOL: TRAIT_POOL,
+    TRAIT_BY_ID: TRAIT_BY_ID,
+    ARCHETYPES: ARCHETYPES,
+    HIDDEN_KINDS: HIDDEN_KINDS,
+    HIDDEN_LABEL: HIDDEN_LABEL,
     getDifficulty: getDifficulty,
     todayKey: todayKey,
     createGame: createGame,
@@ -826,15 +1072,10 @@
       return '0';
     }
     function cls(n) { return n > 0 ? 'pos' : (n < 0 ? 'neg' : 'zero'); }
-    function rateText(d) {
-      var pct = (d.rate * 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-      return pct + '% ' + (d.interest === 'simple' ? '단리' : '복리');
-    }
+    function rateText(d) { return Math.round(d.rate * 100) + '% 복리'; }
     function projectedDebt(d) {
       var debt = d.debt;
-      for (var i = 0; i < ROUNDS - 1; i++) {
-        debt += Math.round((d.interest === 'compound' ? debt : d.debt) * d.rate);
-      }
+      for (var i = 0; i < ROUNDS - 1; i++) debt += Math.round(debt * d.rate);
       return debt;
     }
     function closestIn(root, e, sel) {
@@ -853,6 +1094,15 @@
     }
     function scrollTop() {
       try { window.scrollTo(0, 0); } catch (e) { /* 무시 */ }
+    }
+    function face(src, sz) {
+      return '<img class="face' + (sz ? ' ' + sz : '') + '" src="' + esc(src) + '" alt="" ' +
+        'width="56" height="56" loading="lazy" decoding="async">';
+    }
+    function tagHtml(label, dir) {
+      var c = dir > 0 ? 'up' : (dir < 0 ? 'down' : 'flat');
+      var mark = dir > 0 ? '▲' : (dir < 0 ? '▼' : '');
+      return '<i class="tag ' + c + '">' + esc(label) + (mark ? '<u>' + mark + '</u>' : '') + '</i>';
     }
 
     /* ------------------------------------------------------------ 시작 화면 */
@@ -882,25 +1132,33 @@
       var diffs = DIFFICULTIES.map(function (d) {
         var on = app.difficulty === d.id ? ' is-on' : '';
         return '<li><button type="button" class="diff-card' + on + '" data-diff="' + d.id + '">' +
-          '<span class="diff-top"><b>' + d.label + '</b><em>' + esc(d.name) + '</em></span>' +
+          '<span class="diff-top"><b>' + d.label + '</b><em>' + esc(d.name) + '</em>' +
+            '<u>일수 ' + rateText(d) + '</u></span>' +
           '<span class="diff-stats">' +
             '<span><i>시작 칩</i><b>' + fmt(d.chips) + '</b></span>' +
             '<span><i>빚</i><b>' + fmt(d.debt) + '</b></span>' +
-            '<span><i>이자/라운드</i><b>' + rateText(d) + '</b></span>' +
+            '<span><i>라운드 이자</i><b>' + Math.round(d.rate * 100) + '%</b></span>' +
             '<span><i>첩보비</i><b>' + d.intel + '</b></span>' +
           '</span>' +
           '<span class="diff-blurb">' + esc(d.blurb) +
-            ' 10라운드 뒤 빚은 약 ' + fmt(projectedDebt(d)) + '칩.</span>' +
+            ' 상환 없이 버티면 10라운드 뒤 빚 <b>약 ' + fmt(projectedDebt(d)) + '칩</b>.</span>' +
           '</button></li>';
       }).join('');
 
       viewEl.innerHTML =
         '<section class="hero">' +
-          '<p class="kicker">10 ROUNDS · SOLO · NO MINIMUM BET</p>' +
-          '<h2>빚을 지고 들어온다.<br><em>10라운드</em> 안에 갚으면 나간다.</h2>' +
-          '<p class="lede">최소 참가비는 없다. 한 라운드에 한 칩도 걸지 않고 관망해도 된다. ' +
-            '다만 빚은 기다려 주지 않는다. 라운드가 넘어갈 때마다 이자가 붙고, ' +
-            '마지막에 남는 게 없으면 청산 실패다.</p>' +
+          '<div class="hero-bg" style="background-image:url(\'assets/hero.webp\')"></div>' +
+          '<div class="hero-inner">' +
+            '<p class="kicker">10 ROUNDS · SOLO · LOAN SHARK ARENA</p>' +
+            '<h2>빚을 지고 들어온다.<br><em>10라운드</em> 안에 갚으면 나간다.</h2>' +
+            '<p class="lede">참가비는 없다. 판을 읽고 칩을 걸어 빚을 갚으면 나간다. ' +
+              '이자는 복리로 불고, 라운드마다 11~23%가 얹힌다. 버티면 빚이 먼저 너를 잡는다.</p>' +
+            '<ul class="hero-stats">' +
+              '<li><i>이자</i><b>복리</b></li>' +
+              '<li><i>상환</i><b>라운드마다</b></li>' +
+              '<li><i>연체</i><b>칩 0</b></li>' +
+            '</ul>' +
+          '</div>' +
         '</section>' +
 
         '<div class="panel">' +
@@ -914,17 +1172,18 @@
         '</div>' +
 
         '<div class="panel">' +
-          '<div class="panel-head"><h3>난이도</h3><p>빚 규모 · 이자율</p></div>' +
+          '<div class="panel-head"><h3>사채 조건</h3><p>빚 규모 · 일수</p></div>' +
           '<ul class="diff-list">' + diffs + '</ul>' +
         '</div>' +
 
         '<div class="panel">' +
           '<div class="panel-head"><h3>규칙</h3><p>한 판 3~4분</p></div>' +
           '<ol class="rules">' +
-            '<li>매 라운드 경기장 환경 1~2개와 선수별 기본 단서 2개가 공개된다.</li>' +
-            '<li>칩을 내면 그 선수의 히든 단서가 열린다. 반전도, 함정도, 시너지도 있다.</li>' +
+            '<li>경기장 환경 1~2개와 선수마다 특징 태그 2~3개가 공개된다.</li>' +
+            '<li>칩을 내면 그 선수의 히든 첩보가 열린다. 반전·함정·부상·비장의 수가 있다.</li>' +
             '<li>배당은 대중의 인기로 정해진다. 실제 승률은 어디에도 표시되지 않는다.</li>' +
-            '<li>10라운드 뒤 칩에서 빚을 갚는다. 남는 게 있으면 청산 성공.</li>' +
+            '<li>라운드가 끝나면 빚에 이자가 붙는다. 일부라도 갚으면 다음 이자가 줄어든다.</li>' +
+            '<li>10라운드 뒤 칩에서 빚을 갚는다. 남는 게 있으면 청산 성공, 칩이 0이면 연체다.</li>' +
           '</ol>' +
         '</div>' +
 
@@ -953,22 +1212,26 @@
       var bet = betOf(c.id);
       var intel;
       if (c.hidden.revealed) {
-        intel = '<p class="intel-open"><i>히든 첩보</i>' + esc(c.hidden.text) + '</p>';
+        intel = '<div class="intel-open"><i>히든 첩보 · ' + esc(c.hidden.kindLabel) + '</i>' +
+          esc(c.hidden.text) + '</div>';
       } else {
         intel = '<button type="button" class="intel" data-intel="' + c.id + '"' +
           (g.chips < g.difficulty.intel ? ' disabled' : '') + '>히든 첩보 열기' +
           '<span>' + g.difficulty.intel + '칩</span></button>';
       }
+      var tags = c.badges.map(function (b) { return tagHtml(b.label, b.dir); }).join('');
       var fill = g.chips > 0 ? Math.min(100, (bet / g.chips) * 100) : 0;
       return '<li class="cf' + (bet > 0 ? ' has-bet' : '') + '" data-id="' + c.id + '">' +
-        '<div class="cf-head">' +
-          '<div class="cf-name"><b>' + esc(c.name) + '</b><span>' + esc(c.role) + '</span></div>' +
+        '<div class="cf-top">' +
+          face(c.portrait, 'cf-face') +
+          '<div class="cf-id">' +
+            '<b>' + esc(c.name) + '</b>' +
+            '<span>' + esc(c.role) + '</span>' +
+          '</div>' +
           '<div class="cf-odds"><i>배당</i><b>×' + c.odds.toFixed(2) + '</b></div>' +
         '</div>' +
-        '<p class="cf-meta">' + esc(c.record) + ' · ' + esc(c.fameLabel) + '</p>' +
-        '<ul class="clues">' + c.clues.map(function (cl) {
-          return '<li>' + esc(cl) + '</li>';
-        }).join('') + '</ul>' +
+        '<div class="cf-badges">' + tags + '</div>' +
+        '<p class="cf-sum">' + esc(c.summary) + '</p>' +
         intel +
         '<div class="bet">' +
           '<div class="bet-line">' +
@@ -994,8 +1257,17 @@
       var g = app.game;
       var r = publicRound(g.roundState);   // 확률·승자·내부 수치는 여기서 빠진다
       var net = g.chips - g.debt;
+      var nextInt = Math.round(g.debt * g.difficulty.rate);
       var env = r.env.map(function (e) {
-        return '<li><b>' + esc(e.name) + '</b><span>' + esc(e.desc) + '</span></li>';
+        return '<li class="env">' +
+          '<img class="env-img" src="' + esc(e.img) + '" alt="" width="96" height="54" loading="lazy" decoding="async">' +
+          '<div class="env-body">' +
+            '<div class="env-top"><b>' + esc(e.name) + '</b>' +
+              '<span class="env-badges">' + e.badges.map(function (b) { return '<i>' + esc(b) + '</i>'; }).join('') + '</span>' +
+            '</div>' +
+            '<p>' + esc(e.desc) + '</p>' +
+          '</div>' +
+        '</li>';
       }).join('');
 
       viewEl.innerHTML =
@@ -1006,11 +1278,15 @@
             '<div><i>빚</i><b>' + fmt(g.debt) + '</b></div>' +
             '<div><i>순자산</i><b class="' + cls(net) + '">' + sign(net) + '</b></div>' +
           '</div>' +
-          '<div class="panel">' +
+          '<div class="debt-strip">' +
+            '<span class="ds-left"><i>일수</i>' + esc(g.difficulty.name) + ' · ' + rateText(g.difficulty) + '</span>' +
+            '<span class="ds-right">다음 이자 <b>+' + fmt(nextInt) + '</b></span>' +
+          '</div>' +
+          '<div class="panel env-panel">' +
             '<div class="panel-head"><h3>경기장 환경</h3><p>' + r.env.length + '개</p></div>' +
             '<ul class="env-list">' + env + '</ul>' +
-            '<p class="env-tip"><b>대중은 명성과 전적만 본다.</b> 환경 상성은 절반만 읽고, ' +
-              '나머지는 단서로 직접 찾아야 한다.</p>' +
+            '<p class="env-tip"><b>대중은 명성과 전적만 본다.</b> 환경 상성은 절반만 읽는다. ' +
+              '나머지는 태그와 첩보로 직접 찾아야 한다.</p>' +
           '</div>' +
           '<ul class="board">' + r.contenders.map(function (c) { return contenderCard(c, g); }).join('') + '</ul>' +
           '<div class="betbar">' +
@@ -1074,6 +1350,7 @@
           ? '×' + x.odds.toFixed(2) + ' · ' + fmt(x.stake) + ' → ' + fmt(x.payout)
           : '×' + x.odds.toFixed(2) + ' · 관망';
         return '<li class="' + (x.won ? 'is-win' : '') + '">' +
+          face(x.portrait, 'row-face') +
           '<span class="r-name"><b>' + esc(x.name) + '</b>' + esc(x.role) + '</span>' +
           '<span class="r-mid">' + mid + '</span>' +
           '<span class="r-delta ' + cls(x.delta) + '">' + (x.stake > 0 ? sign(x.delta) : '—') + '</span>' +
@@ -1090,14 +1367,14 @@
         '<div class="ledger">' +
           '<div><span>베팅</span><b>' + (staked ? sign(-staked) : '0') + '</b></div>' +
           '<div><span>회수</span><b class="' + (paid ? 'pos' : 'zero') + '">' + (paid ? sign(paid) : '0') + '</b></div>' +
-          (r.interest ? '<div><span>이자 (' + rateText(g.difficulty) + ')</span><b class="neg">' + sign(-r.interest) + '</b></div>' : '') +
+          (r.interest ? '<div><span>이자 (일수 ' + Math.round(g.difficulty.rate * 100) + '% 복리)</span><b class="neg">' + sign(-r.interest) + '</b></div>' : '') +
           '<div class="total"><span>보유 칩</span><b>' + fmt(g.chips) + '</b></div>' +
-          '<div class="total"><span>빚</span><b>' + fmt(g.debt) + '</b></div>' +
+          '<div class="total"><span>빚</span><b class="' + (g.debt > g.chips ? 'neg' : '') + '">' + fmt(g.debt) + '</b></div>' +
         '</div>';
 
       var bankrupt = g.status !== 'playing';
       var lastRound = g.round >= ROUNDS;
-      var nextLabel = bankrupt ? '최종 정산' : (lastRound ? '최종 정산' : '다음 라운드 (' + (g.round + 1) + '/' + ROUNDS + ')');
+      var nextLabel = (bankrupt || lastRound) ? '최종 정산' : '다음 라운드 (' + (g.round + 1) + '/' + ROUNDS + ')';
 
       var repay = '';
       if (!bankrupt && g.chips > 0 && g.debt > 0) {
@@ -1106,14 +1383,14 @@
             '<button type="button" data-repay="one">상환</button>' +
             '<button type="button" data-repay="all">전액</button>' +
           '</div>' +
-          '<p class="note">지금 갚으면 다음 라운드 이자가 그만큼 줄어든다. ' +
+          '<p class="note">지금 갚으면 다음 일수 이자가 그만큼 줄어든다. ' +
             '보유 <b>' + fmt(g.chips) + '</b>칩 · 빚 <b>' + fmt(g.debt) + '</b>.</p>';
       }
 
       modalEl.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' +
         '<p class="kicker">ROUND ' + g.round + ' / ' + ROUNDS + ' · 결과</p>' +
-        '<h2>' + esc(winner.name) + ' 승 <small>×' + winner.odds.toFixed(2) + '</small></h2>' +
-        '<p class="sub">' + esc(sub) + (bankrupt ? ' 칩이 바닥나 판이 끝났다.' : '') + '</p>' +
+        '<h2>' + face(winner.portrait, 'win-face') + '<span>' + esc(winner.name) + ' 승 <small>×' + winner.odds.toFixed(2) + '</small></span></h2>' +
+        '<p class="sub">' + esc(sub) + (bankrupt ? ' 칩이 바닥나 연체로 끝났다.' : '') + '</p>' +
         '<ul class="rows">' + rows + '</ul>' +
         ledger + repay +
         '<button type="button" class="cta" id="btn-next">' + nextLabel + '</button>' +
@@ -1149,8 +1426,8 @@
       var s = settle(g);
       var scores = loadScores();
       var reason = g.endReason === 'bankrupt'
-        ? '칩이 바닥났다. 빚만 남은 채 문이 닫혔다.'
-        : '10라운드가 끝났다.';
+        ? '칩이 바닥났다. 빚만 남은 채 문이 닫혔다. 연체 처리.'
+        : '10라운드가 끝났다. 일수 정산한다.';
       var rankLine;
       if (app.savedRank <= 0) rankLine = '';
       else if (scores.length <= 1) rankLine = '이 기기에 첫 기록으로 남았다.';
@@ -1159,9 +1436,9 @@
         '<section class="view-final">' +
           '<div class="verdict ' + (s.cleared ? 'is-clear' : 'is-fail') + '">' +
             '<p class="kicker">FINAL SETTLEMENT · ' + esc(getDifficulty(g.difficulty.id).label) + '</p>' +
-            '<h2>' + (s.cleared ? '청산 성공' : '청산 실패') + '</h2>' +
+            '<h2>' + (s.cleared ? '빚 청산' : '연체') + '</h2>' +
             '<p class="sub">' + esc(reason) + '</p>' +
-            '<div class="net"><i>순이익 · 칩 - 빚</i>' +
+            '<div class="net"><i>순이익 · 칩 − 빚</i>' +
               '<b class="' + cls(s.profit) + '">' + sign(s.profit) + '</b></div>' +
           '</div>' +
           '<div class="panel">' +
@@ -1170,7 +1447,7 @@
               '<div><span>시작 칩</span><b>' + fmt(g.startChips) + '</b></div>' +
               '<div><span>최종 칩</span><b>' + fmt(g.chips) + '</b></div>' +
               '<div><span>남은 빚</span><b class="' + (g.debt ? 'neg' : 'zero') + '">' + fmt(g.debt) + '</b></div>' +
-              '<div><span>총 이자</span><b>' + fmt(g.totalInterest) + '</b></div>' +
+              '<div><span>붙은 이자</span><b>' + fmt(g.totalInterest) + '</b></div>' +
               '<div><span>총 베팅 · 회수</span><b>' + fmt(g.totalStaked) + ' · ' + fmt(g.totalPayout) + '</b></div>' +
               '<div class="total"><span>순이익</span><b class="' + cls(s.profit) + '">' + sign(s.profit) + '</b></div>' +
             '</div>' +
