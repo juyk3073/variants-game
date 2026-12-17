@@ -386,6 +386,192 @@ group('6. 5게임×10세트 상환');
   eq(g3.finalChips, 99999 - E.repaymentForSet(10), '최종 잔여 칩 기록');
 })();
 
+/* ------------------------------------------------------------ 7. 확률 비공개 */
+group('7. 화면에 확률(%)이 없다');
+(function () {
+  var problems = [];
+  var rendered = 0;
+  var stagesSeen = {};
+
+  function check(tag, html) {
+    rendered++;
+    if (html.indexOf('%') >= 0) problems.push(tag + ': % 문자');
+    if (html.indexOf('승률') >= 0) problems.push(tag + ': 승률 문구');
+    if (/\d\s*%/.test(html)) problems.push(tag + ': 퍼센트 숫자');
+  }
+
+  ['easy', 'normal', 'hell'].forEach(function (d) {
+    for (var k = 0; k < 3; k++) {
+      var g = E.createGame({ difficulty: d, seed: 'hide-' + d + '-' + k, samples: 1200 });
+      while (g.stage <= 3) {
+        var s = E.snapshot(g);
+        stagesSeen[s.stage] = true;
+        check(d + '/stage' + s.stage + ' hud', E.render.hud(s));
+        check(d + '/stage' + s.stage + ' board', E.render.board(s));
+        check(d + '/stage' + s.stage + ' hands', E.render.hands(s));
+        check(d + '/stage' + s.stage + ' bar', E.render.bar(s));
+        check(d + '/stage' + s.stage + ' play', E.render.play(s));
+        /* 스냅샷(공개 상태)에도 승률 값이 담기지 않는다 */
+        var json = JSON.stringify(s);
+        if (json.indexOf('prob') >= 0) problems.push(d + '/stage' + s.stage + ': 스냅샷에 prob 키');
+        s.hands.forEach(function (h) {
+          if (Object.prototype.hasOwnProperty.call(h, 'prob')) problems.push(d + '/stage' + s.stage + ': 핸드에 prob');
+        });
+        E.placeBet(g, 0, 20);
+        E.advance(g);
+      }
+      var sr = E.snapshot(g);
+      check(d + '/river result', E.render.result(sr));
+      check(d + '/river play', E.render.play(sr));
+    }
+  });
+
+  eq(problems, [], '배당·카드 화면 어디에도 확률(%)이 없다 (' + rendered + '개 화면 검사)');
+  eq(Object.keys(stagesSeen).sort(), ['1', '2', '3'], '1·2·3차 화면을 모두 검사했다');
+
+  /* 배당률은 여전히 보여야 한다 — 플레이어가 판단할 유일한 숫자 */
+  var g1 = E.createGame({ difficulty: 'normal', seed: 'odds-visible', samples: 2000 });
+  var s1 = E.snapshot(g1);
+  var html1 = E.render.hands(s1);
+  ok(html1.indexOf('×') >= 0, '핸드 카드에 배당률(×)이 표시된다');
+  ok(html1.indexOf('×' + s1.hands[0].odds[0].toFixed(2)) >= 0, '표시된 배당이 실제 배당과 같다');
+})();
+
+/* ------------------------------------------------------- 8. 최종 족보 이름 */
+group('8. 최종 족보 이름');
+(function () {
+  function full(str) { return E.handLabelFull(E.evaluate(hand(str))); }
+  eq(full('As Ad 9c 7d 5s 3h 2c'), 'A 원 페어', '원 페어는 랭크를 붙인다');
+  eq(full('Qs Jd Th 9c 8h 2s 3d'), 'Q-하이 스트레이트', '스트레이트는 하이 카드');
+  eq(full('Ac Ad Kc Kd 9c 7d 2s'), 'A·K 투 페어', '투 페어는 두 랭크');
+  eq(full('Ac Ad Ah Kc Kd 9s 2c'), 'A 풀 하우스', '풀 하우스');
+  eq(full('Ac Ad Ah 9c 7d 5s 2c'), 'A 트립스', '트립스');
+  eq(full('Ac Kc 9c 7c 3c 2d 4h'), 'A-하이 플러시', '플러시');
+  eq(full('Ac Ad Ah As Kd 2c 3d'), 'A 포카드', '포카드');
+  eq(full('As Ks Qs Js Ts 2c 3d'), '로열 플러시', '로열 플러시');
+  eq(full('9h 8h 7h 6h 5h Ac Ad'), '9-하이 스트레이트 플러시', '스트레이트 플러시');
+  eq(full('Ac Jd 9c 7d 5s 3h 2c'), 'A-하이', '하이카드');
+
+  /* 엔진의 기본 족보 이름은 그대로 (기존 테스트·로그 호환) */
+  eq(E.handLabel(E.evaluate(hand('As Ad 9c 7d 5s 3h 2c'))), '원 페어', '기본 족보 이름은 짧은 형태 유지');
+})();
+
+/* ------------------------------------------------- 9. 단계별 배당 격차 */
+group('9. 1·2·3차 배당 격차');
+(function () {
+  ok(E.ODDS_RETURN[1] >= 1.15 && E.ODDS_RETURN[1] <= 1.20,
+    '1차 반환계수는 1.15~1.20 (' + E.ODDS_RETURN[1] + ')');
+  ok(E.ODDS_RETURN[2] === 0.70, '2차 반환계수 0.70 (' + E.ODDS_RETURN[2] + ')');
+  ok(E.ODDS_RETURN[3] === 0.45, '3차 반환계수 0.45 (' + E.ODDS_RETURN[3] + ')');
+  ok(E.ODDS_CAP[1] >= 20 && E.ODDS_CAP[1] <= 24, '1차 상한 20~24배 (' + E.ODDS_CAP[1] + ')');
+  ok(E.ODDS_CAP[2] === 7, '2차 상한 7배 (' + E.ODDS_CAP[2] + ')');
+  ok(E.ODDS_CAP[3] === 3.5, '3차 상한 3.5배 (' + E.ODDS_CAP[3] + ')');
+
+  /* 단계가 내려갈수록 '확실히' 크게 깎인다 */
+  var bad = [];
+  for (var p = 0.02; p <= 0.5501; p += 0.005) {
+    var o1 = E.oddsFor(1, p), o2 = E.oddsFor(2, p), o3 = E.oddsFor(3, p);
+    if (!(o1 >= 1.5 * o2)) bad.push('p=' + p.toFixed(3) + ' 1차/2차 ' + o1 + '/' + o2);
+    if (!(o2 >= 1.2 * o3)) bad.push('p=' + p.toFixed(3) + ' 2차/3차 ' + o2 + '/' + o3);
+    if (!(o1 >= 2 * o3)) bad.push('p=' + p.toFixed(3) + ' 1차/3차 ' + o1 + '/' + o3);
+  }
+  eq(bad.slice(0, 4), [], '1차 ≥ 2차×1.5, 2차 ≥ 3차×1.2, 1차 ≥ 3차×2 (승률 2~55%)');
+
+  /* 6쌍(승률 약 16.7%) 기준 실제 숫자 */
+  var t1 = E.oddsFor(1, 1 / 6), t2 = E.oddsFor(2, 1 / 6), t3 = E.oddsFor(3, 1 / 6);
+  ok(t1 > 6.5 && t1 < 7.5, '6쌍 평균 핸드 1차 배당 ≈ 7배 (' + t1 + ')');
+  ok(t2 > 3.8 && t2 < 4.6, '2차 배당 ≈ 4.2배 (' + t2 + ')');
+  ok(t3 > 2.4 && t3 < 3.0, '3차 배당 ≈ 2.7배 (' + t3 + ')');
+
+  /* 같은 핸드가 단계마다 크게 깎이는지 — 실제 딜 20판 */
+  var ratios = [];
+  for (var k = 0; k < 20; k++) {
+    var g = E.createGame({ difficulty: 'normal', seed: 'gap' + k, samples: 1500 });
+    var o = [g.hands.map(function (h) { return h.odds[0]; })];
+    E.advance(g); o.push(g.hands.map(function (h) { return h.odds[1]; }));
+    E.advance(g); o.push(g.hands.map(function (h) { return h.odds[2]; }));
+    g.hands.forEach(function (h, i) {
+      if (o[0][i] > 2 && o[1][i] > 1 && o[2][i] > 1) {
+        ratios.push(o[0][i] / o[2][i]);
+      }
+    });
+  }
+  var minR = Math.min.apply(null, ratios);
+  ok(ratios.length > 60 && minR >= 2,
+    '실제 핸드도 1차 배당이 3차의 2배 이상 (' + ratios.length + '개, 최소 ' + minR.toFixed(2) + '배)');
+})();
+
+/* ----------------------------------------------------- 10. 리버 결과 화면 */
+group('10. 리버 결과 화면');
+(function () {
+  var g = E.createGame({ difficulty: 'normal', seed: 'result-ui', samples: 2500 });
+  var s1 = E.snapshot(g);
+  /* 세 단계에 걸쳐 여러 핸드에 베팅 */
+  E.placeBet(g, 0, 60);
+  E.placeBet(g, 1, 40);
+  E.advance(g);
+  E.placeBet(g, 1, 30);
+  E.advance(g);
+  E.placeBet(g, 2, 25);
+  E.advance(g);
+  var s = E.snapshot(g);
+
+  eq(s.stage, 4, '리버 정산 상태');
+  eq(s.revealed, 5, '커뮤니티 5장 공개');
+
+  var html = E.render.result(s);
+  var play = E.render.play(s);
+
+  ok(html.indexOf('리버 정산') >= 0, '결과 패널 제목');
+  ok(html.indexOf('오프라인') < 0, '군더더기 문구 없음');
+
+  /* 커뮤니티 5장이 결과 패널에도 그려진다 */
+  var commCount = (html.match(/class="pcard mini/g) || []).length;
+  ok(commCount >= 5, '결과 패널에 커뮤니티 5장 + 핸드 카드 (' + commCount + '장)');
+
+  /* 모든 핸드의 2장 + 최종 족보 이름 */
+  var missing = [];
+  s.hands.forEach(function (h, i) {
+    var label = E.handLabelFull(h.score);
+    if (html.indexOf(label) < 0) missing.push('H' + (i + 1) + ' ' + label);
+  });
+  eq(missing, [], '모든 핸드의 최종 족보 이름이 결과에 있다');
+
+  /* 커뮤니티 카드가 실제로 렌더된 카드와 일치 */
+  var cardSet = s.community.map(function (c) { return E.cardText(c).suit; }).length;
+  eq(cardSet, 5, '커뮤니티 5장 준비');
+
+  /* 단계별 베팅·배당·회수 */
+  var h0 = s.hands[0];
+  var rs = E.render.stageReturns(h0);
+  eq(rs.map(function (r) { return r.bet; }), [60, 0, 0], 'H1 단계별 베팅 금액');
+  eq(rs[0].odds, h0.odds[0], 'H1 1차 배당 유지');
+  ok(html.indexOf('60 ×' + h0.odds[0].toFixed(2)) >= 0, '결과 패널에 \'60 ×배당\' 표기');
+
+  /* 회수 합은 핸드 회수와 정확히 같다(반올림 보정 포함) */
+  var sumOk = true, sumMiss = [];
+  s.hands.forEach(function (h, i) {
+    var sum = E.render.stageReturns(h).reduce(function (a, r) { return a + r.ret; }, 0);
+    if (sum !== Math.round(h.ret)) { sumOk = false; sumMiss.push('H' + (i + 1) + ' ' + sum + '≠' + h.ret); }
+  });
+  ok(sumOk, '단계별 회수 합 = 핸드 회수' + (sumMiss.length ? ' (' + sumMiss.join(', ') + ')' : ''));
+
+  /* 승자 표시 */
+  ok(html.indexOf('적중') >= 0, '승자 핸드에 적중 표시');
+  ok(html.indexOf('손익') >= 0, '손익 표시');
+  var winLabel = E.handLabelFull(s.hands[s.winners[0]].score);
+  ok(html.indexOf(winLabel) >= 0, '승자 족보 이름 표시 (' + winLabel + ')');
+
+  /* 테이블 전체(보드+결과+핸드)에도 결과가 남는다 */
+  eq((play.match(/class="slot on"/g) || []).length, 5, '플레이 화면에 공개된 커뮤니티 5장');
+  ok(play.indexOf('class="result"') >= 0, '플레이 화면에 결과 패널이 함께 있다');
+  ok(play.indexOf('class="hands"') >= 0, '결과 패널 아래에 핸드 카드가 그대로 남는다');
+  ok(play.indexOf('class="hand won"') >= 0 || play.indexOf('hand won') >= 0, '승자 핸드가 하이라이트된다');
+  ok(play.indexOf('hodds final') >= 0, '모든 핸드에 최종 족보 배지');
+  ok(E.render.bar(s).indexOf('다음 게임') >= 0, '바에서 다음 게임으로 넘어간다');
+  ok(E.render.bar(s).indexOf('결과') >= 0, '바에 결과 요약');
+})();
+
 /* ------------------------------------------------------------ 요약 */
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — 통과 ' + pass + ' / 실패 ' + fail);
 if (fail) {

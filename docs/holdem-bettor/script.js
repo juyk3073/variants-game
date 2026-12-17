@@ -1,6 +1,9 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v1
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v2
  * 표준 52장 덱, 5·6·7쌍 핸드 + 커뮤니티 5장.
- * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 > 2차 > 3차.
+ * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
+ * v2: 승률(%) 화면에서 완전 삭제(배당률만 노출), 단계 격차 확대(1차 1.18/상한 22,
+ *     2차 0.70/7, 3차 0.45/3.5 + 단계별 최대 비율), 리버 결과를 모달 대신 테이블
+ *     패널로 바꿔 커뮤니티·핸드·최종 족보·단계별 정산을 천천히 보게 함.
  * 5게임 = 1세트, 10세트 상환.
  * 엔진(순수 로직) + UI. Node에서 require할 수 있도록 DOM 코드는 boot() 안에 둔다.
  */
@@ -23,8 +26,12 @@
   var GAMES_PER_SET = 5;      // 한 세트 = 5게임
 
   var START_CHIPS = 1000;     // 시작 칩
-  var REPAY_BASE = 50;        // 1세트 상환액
-  var REPAY_GROWTH = 1.23;    // 세트마다 상환액 증가율
+  /* 1차 배당이 커진 만큼 상환표도 키웠다(1세트가 시작 칩의 30%).
+   * 1차에서 크게 벌지 못하면 2·3세트에서 바로 몰린다.
+   *  300 → 450 → 675 → … → 11,545 (총 32,030) — tests/holdem-balance-sim.js로
+   *  승률비례 배분(Dutch) 10세트 완주, 70% 배분도 대부분 완주하는 수준. */
+  var REPAY_BASE = 300;       // 1세트 상환액
+  var REPAY_GROWTH = 1.5;     // 세트마다 상환액 증가율
 
   var DIFFICULTIES = {
     easy:   { key: 'easy',   hands: 5, label: '쉬움', note: '5쌍 · 초보용' },
@@ -41,13 +48,18 @@
 
   /* 단계별 배당 계수
    *  - odds = clamp(ODDS_RETURN[stage] / 승률, 하한, 상한)
-   *  - ODDS_RETURN 과 상·하한이 모두 단계별로 내려가므로
-   *    같은 핸드·같은 승률에서 항상 1차 > 2차 > 3차 가 성립한다.
-   *  - 1차 반환율 1.045 는 하우스가 조금 손해를 보는 대신(그래서 '큰 배율'),
-   *    2·3차는 각각 0.995·0.955 로 낮아 '확정에 가까운 낮은 배당'이 된다. */
-  var ODDS_RETURN = [0, 1.045, 0.995, 0.955];
-  var ODDS_FLOOR  = [0, 1.05, 1.02, 1.00];
-  var ODDS_CAP    = [0, 14, 9, 5];
+   *  - ODDS_RETURN 과 상·하한이 모두 단계별로 크게 내려가므로
+   *    같은 핸드·같은 승률에서 항상 1차 ≫ 2차 ≫ 3차 가 성립한다.
+   *  - 1차 반환율 1.18 — 크게 벌 수 있는 대신 상한 22배.
+   *    2차 0.70(상한 7배), 3차 0.45(상한 3.5배) — 늦게 타면 확실히 적게 먹는다.
+   *  - 승률(%)은 화면에 절대 노출하지 않는다. 배당률만 보고 판단한다. */
+  var ODDS_RETURN = [0, 1.18, 0.70, 0.45];
+  var ODDS_FLOOR  = [0, 1.20, 1.05, 1.02];
+  var ODDS_CAP    = [0, 22, 7, 3.5];
+  /* 앞 단계 대비 최대 배당 비율. 승률이 같으면 0.70/1.18 = 0.59, 0.45/0.70 = 0.64
+   * 로 이미 크게 깎이지만, 플랍·턴에서 핸드가 살아나 승률이 올라간 경우에도
+   * 배당이 '앞 단계 × 0.62' 를 넘지 못하게 막아 단계 격차를 항상 눈에 보이게 한다. */
+  var ODDS_GAP    = [0, 1, 0.62, 0.66];
 
   var PREFLOP_SAMPLES = 9000;   // 프리플랍 승률은 몬테카를로
   var MAX_EXACT = 20000;        // 이 조합 수 이하면 전수 조사(플랍·턴)
@@ -227,6 +239,26 @@
     return CAT_NAMES[cat];
   }
 
+  function rankText(r) { return RANK_TEXT[(r | 0) - 2] || ''; }
+
+  /* 결과 화면용 자세한 족보 이름 — 'A 원 페어', 'Q-하이 스트레이트' 처럼
+   * 어떤 조합으로 이겼는지 바로 보이게 만든다. */
+  function handLabelFull(sc) {
+    var cat = catOf(sc);
+    var rest = sc % 1048576;
+    var k1 = Math.floor(rest / 65536);
+    var k2 = Math.floor((rest % 65536) / 4096);
+    if (cat === 8) return k1 === 14 ? '로열 플러시' : rankText(k1) + '-하이 스트레이트 플러시';
+    if (cat === 7) return rankText(k1) + ' 포카드';
+    if (cat === 6) return rankText(k1) + ' 풀 하우스';
+    if (cat === 5) return rankText(k1) + '-하이 플러시';
+    if (cat === 4) return rankText(k1) + '-하이 스트레이트';
+    if (cat === 3) return rankText(k1) + ' 트립스';
+    if (cat === 2) return rankText(k1) + '·' + rankText(k2) + ' 투 페어';
+    if (cat === 1) return rankText(k1) + ' 원 페어';
+    return rankText(k1) + '-하이';
+  }
+
   /* -------------------------------------------------------- 승률(전수/MC) */
   function nCk(n, k) {
     if (k < 0 || k > n) return 0;
@@ -349,7 +381,13 @@
     o = o || {};
     if (o.repayBase != null) REPAY_BASE = o.repayBase;
     if (o.repayGrowth != null) REPAY_GROWTH = o.repayGrowth;
-    return { base: REPAY_BASE, growth: REPAY_GROWTH };
+    if (o.oddsReturn) { for (var i = 1; i <= 3; i++) if (o.oddsReturn[i] != null) ODDS_RETURN[i] = o.oddsReturn[i]; }
+    if (o.oddsFloor) { for (var j = 1; j <= 3; j++) if (o.oddsFloor[j] != null) ODDS_FLOOR[j] = o.oddsFloor[j]; }
+    if (o.oddsCap) { for (var k = 1; k <= 3; k++) if (o.oddsCap[k] != null) ODDS_CAP[k] = o.oddsCap[k]; }
+    return {
+      base: REPAY_BASE, growth: REPAY_GROWTH,
+      oddsReturn: ODDS_RETURN.slice(), oddsFloor: ODDS_FLOOR.slice(), oddsCap: ODDS_CAP.slice()
+    };
   }
 
   /* ------------------------------------------------------------------ 게임 */
@@ -428,10 +466,24 @@
       var hand = g.hands[i];
       hand.prob = probs[i];
       var o = probs[i] <= 0.0005 ? 0 : oddsFor(stage, probs[i]);
-      /* 한 핸드의 배당은 단계가 넘어가도 절대 올라가지 않는다:
-       * 1차 > 2차 > 3차 (같은 핸드 기준). 앞 단계에 건 칩은 앞 단계 배당으로 고정. */
+      /* 한 핸드의 배당은 단계가 넘어가면 확실히 크게 내려간다 (1차 ≫ 2차 ≫ 3차).
+       *  - 상한: min(단계 상한, 앞 단계 배당 × ODDS_GAP)
+       *  - 하한: 단계 하한 (상한보다 클 수는 없다)
+       * 앞 단계에 건 칩은 앞 단계 배당으로 고정되므로 손해는 없다. */
       var prev = stage > 1 ? hand.odds[stage - 2] : 0;
-      if (o > 0 && prev > 0 && o >= prev) o = Math.max(1, Math.round((prev - 0.01) * 100) / 100);
+      if (o > 0) {
+        var hi = ODDS_CAP[stage];
+        if (prev > 0) {
+          var gapHi = Math.round(prev * ODDS_GAP[stage] * 100) / 100;
+          if (gapHi < hi) hi = gapHi;
+        }
+        if (hi < 1.01) hi = 1.01;
+        var lo = ODDS_FLOOR[stage];
+        if (lo > hi) lo = hi;
+        if (o > hi) o = hi;
+        if (o < lo) o = lo;
+        o = Math.round(o * 100) / 100;
+      }
       hand.odds[stage - 1] = o;
     }
   }
@@ -583,7 +635,7 @@
     var hands = g.hands.map(function (h) {
       return {
         cards: h.cards.slice(),
-        prob: h.prob,
+        /* 승률(prob)은 스냅샷에도 담지 않는다 — 화면 어디에도 새지 않게. */
         odds: h.odds.slice(),
         bets: h.bets.slice(),
         ret: h.ret,
@@ -612,6 +664,263 @@
       paidTotal: g.paidTotal,
       totalDebt: totalDebt()
     };
+  }
+
+  /* ======================================================================
+   * 화면 조각 — 순수 함수(스냅샷만 받는다). 테스트에서 그대로 호출해
+   * "확률(%)이 새지 않는지"를 검증한다.
+   * ==================================================================== */
+  function cardHtml(c, cls) {
+    var t = cardText(c);
+    return '<span class="pcard' + (t.red ? ' red' : '') + (cls ? ' ' + cls : '') + '">' +
+      '<b>' + t.rank + '</b><i>' + t.suit + '</i></span>';
+  }
+
+  function backHtml(cls) {
+    return '<span class="pcard back' + (cls ? ' ' + cls : '') + '"></span>';
+  }
+
+  function miniCards(cards) {
+    return cards.map(function (c) { return cardHtml(c, 'mini'); }).join('');
+  }
+
+  function oddsText(o) {
+    o = Math.round((Number(o) || 0) * 100) / 100;
+    return '×' + o.toFixed(2);
+  }
+
+  /* 한 핸드의 단계별 베팅·배당·회수. 동률 나눔(share)과 반올림까지 반영해
+   * 세 단계 회수의 합이 핸드 회수(h.ret)와 정확히 맞도록 마지막 단계에서 보정. */
+  function stageReturns(h) {
+    var raw = 0, i, out = [], rounded = [0, 0, 0], sum = 0, last = -1;
+    for (i = 0; i < 3; i++) raw += h.bets[i] * h.odds[i];
+    var share = (h.winner && raw > 0) ? h.ret / raw : 0;
+    for (i = 0; i < 3; i++) {
+      out.push({ bet: h.bets[i], odds: h.odds[i], ret: h.bets[i] * h.odds[i] * share });
+      if (h.bets[i] > 0) last = i;
+    }
+    for (i = 0; i < 3; i++) { rounded[i] = Math.round(out[i].ret); sum += rounded[i]; }
+    if (h.ret > 0 && last >= 0 && sum !== Math.round(h.ret)) {
+      rounded[last] += Math.round(h.ret) - sum;
+    }
+    for (i = 0; i < 3; i++) out[i].ret = rounded[i];
+    return out;
+  }
+
+  function signed(n) {
+    n = Math.round(Number(n) || 0);
+    return (n > 0 ? '+' : (n < 0 ? '-' : '')) + fmt(Math.abs(n));
+  }
+
+  /* --------------------------------------------------------------- HUD */
+  function hudHtml(s) {
+    var st = s.stage <= 3 ? STAGES[s.stage] : { name: '리버 · 정산', hint: '커뮤니티 5장 공개' };
+    return [
+      '<div class="hud-top">',
+      '<span class="brand">HOLDEM<span>DEBT</span></span>',
+      '<div class="hud-tools">',
+      '<button type="button" class="tool" data-act="help">규칙</button>',
+      '<button type="button" class="tool" data-act="quit">나가기</button>',
+      '</div>',
+      '</div>',
+      '<div class="hud-grid">',
+      '<div class="stat"><span>세트</span><b>' + s.setIndex + '<i>/' + s.sets + '</i></b></div>',
+      '<div class="stat"><span>게임</span><b>' + s.gameIndex + '<i>/' + s.gamesPerSet + '</i></b></div>',
+      '<div class="stat"><span>상환 목표</span><b>' + fmt(s.need) + '</b></div>',
+      '<div class="stat gold"><span>보유 칩</span><b>' + fmt(s.chips) + '</b></div>',
+      '</div>',
+      '<div class="hud-stage"><span class="stage-badge">' + st.name + '</span>' +
+      '<span class="stage-hint">' + st.hint + '</span></div>'
+    ].join('');
+  }
+
+  /* --------------------------------------------------------- 보드/핸드 */
+  function boardHtml(s) {
+    var slots = '';
+    for (var i = 0; i < 5; i++) {
+      if (i < s.revealed) slots += '<span class="slot on">' + cardHtml(s.community[i]) + '</span>';
+      else slots += '<span class="slot">' + backHtml() + '</span>';
+    }
+    var best = 0;
+    for (var h = 0; h < s.hands.length; h++) {
+      var hh = s.hands[h];
+      var v = hh.bets[0] * hh.odds[0] + hh.bets[1] * hh.odds[1] + hh.bets[2] * hh.odds[2];
+      if (v > best) best = v;
+    }
+    var foot;
+    if (s.stage === 4) {
+      var profit = s.payout - s.stake;
+      foot = '<span>베팅 <b>' + fmt(s.stake) + '</b></span>' +
+        '<span>회수 <b class="gold-t">' + fmt(s.payout) + '</b> · 손익 <b class="' +
+        (profit >= 0 ? 'ok' : 'bad') + '">' + signed(profit) + '</b></span>';
+    } else {
+      foot = '<span>이번 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
+        '<span>최대 회수 <b class="gold-t">' + fmt(best) + '</b></span>';
+    }
+    return '<section class="board">' +
+      '<div class="slots">' + slots + '</div>' +
+      '<div class="board-foot">' + foot + '</div>' +
+      '</section>';
+  }
+
+  function handHtml(s, h, i) {
+    var open = s.stage <= 3;
+    var cur = Math.min(s.stage, 3);
+    var odds = h.odds[cur - 1] || 0;
+    var dead = open && odds <= 0;
+    var sealed = open && odds > 0 && odds <= 1;
+    var locked = h.bets[0] * h.odds[0] + h.bets[1] * h.odds[1] + h.bets[2] * h.odds[2];
+    var staked = h.bets[0] + h.bets[1] + h.bets[2] > 0;
+
+    var cls = 'hand';
+    if (dead || sealed) cls += ' dead';
+    if (s.stage === 4) cls += h.winner ? ' won' : (staked ? ' lost' : '');
+    if (staked) cls += ' staked';
+
+    var betParts = [];
+    for (var st = 0; st < 3; st++) {
+      if (h.bets[st] > 0) {
+        var mark = '';
+        if (s.stage === 4) mark = h.winner ? ' hit' : ' miss';
+        betParts.push('<span class="bp' + mark + '"><i>' + STAGES[st + 1].short + '</i>' + fmt(h.bets[st]) + '</span>');
+      }
+    }
+    var betLine = betParts.length ? betParts.join('') : '<span class="bp none">베팅 없음</span>';
+
+    var top;
+    var sub;
+    if (s.stage === 4) {
+      top = '<span class="hodds final' + (h.winner ? ' win' : '') + '">' + handLabelFull(h.score) + '</span>';
+      var rs = stageReturns(h), used = 0;
+      for (var k = 0; k < 3; k++) if (rs[k].bet > 0) used += rs[k].bet;
+      sub = '<div class="hret ' + (h.winner ? 'ok' : '') + '">' +
+        (h.winner
+          ? (s.winners.length > 1 ? '나눔 ' : '') + h.ret + ' 회수 · ' + signed(h.ret - used)
+          : '회수 없음') + '</div>';
+    } else {
+      top = '<span class="hodds' + (open ? '' : ' dim') + '">' + (dead ? '탈락' : oddsText(odds)) + '</span>';
+      sub = '<div class="hret">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
+    }
+
+    var quick = '';
+    if (open && !dead && !sealed) {
+      quick = '<div class="quick">' +
+        '<button type="button" class="q" data-bet="10" data-i="' + i + '">+10</button>' +
+        '<button type="button" class="q" data-bet="50" data-i="' + i + '">+50</button>' +
+        '<button type="button" class="q" data-bet="100" data-i="' + i + '">+100</button>' +
+        '<button type="button" class="q all" data-bet="-1" data-i="' + i + '">올인</button>' +
+        '</div>';
+    } else if (dead) {
+      quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
+    } else if (sealed) {
+      quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
+    }
+
+    return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '">' +
+      '<div class="hand-top"><span class="hid">H' + (i + 1) + '</span>' + top + '</div>' +
+      '<div class="pcards">' + cardHtml(h.cards[0]) + cardHtml(h.cards[1]) + '</div>' +
+      sub +
+      '<div class="hbets">' + betLine + '</div>' +
+      quick +
+      '</div>';
+  }
+
+  function handsHtml(s) {
+    var out = '';
+    for (var i = 0; i < s.hands.length; i++) out += handHtml(s, s.hands[i], i);
+    return '<section class="hands">' + out + '</section>';
+  }
+
+  /* ------------------------------------------------------ 리버 결과 패널 */
+  /* 테이블 위에 그대로 남는 정산 패널. 모달로 가리지 않고, 커뮤니티 5장과
+   * 각 핸드 2장·최종 족보·단계별 베팅/배당/회수/손익을 한 번에 보여준다. */
+  function resultRowsHtml(s) {
+    var split = s.winners.length > 1;
+    return s.hands.map(function (h, i) {
+      var rs = stageReturns(h);
+      var cells = '';
+      for (var st = 0; st < 3; st++) {
+        var r = rs[st];
+        var short = STAGES[st + 1].short;
+        if (r.bet <= 0) {
+          cells += '<span class="rs none"><i>' + short + '</i><span class="rbet">—</span></span>';
+          continue;
+        }
+        var hit = h.winner;
+        cells += '<span class="rs ' + (hit ? 'hit' : 'miss') + '">' +
+          '<i>' + short + '</i>' +
+          '<span class="rbet">' + fmt(r.bet) + ' ' + oddsText(r.odds) + '</span>' +
+          '<b>→ ' + (hit ? fmt(r.ret) : '0') + '</b>' +
+          '<em>손익 ' + (hit ? signed(r.ret - r.bet) : signed(-r.bet)) + '</em>' +
+          '</span>';
+      }
+      var staked = h.bets[0] + h.bets[1] + h.bets[2];
+      return '<div class="rrow' + (h.winner ? ' win' : '') + '">' +
+        '<div class="rtop">' +
+        '<span class="rcards">' + miniCards(h.cards) + '</span>' +
+        '<span class="rlabel">' + handLabelFull(h.score) +
+        (h.winner ? '<b class="tag">' + (split ? '적중 · 나눔' : '적중') + '</b>' : '') + '</span>' +
+        '<span class="rret">' + (h.winner ? (staked ? signed(h.ret) : '—') : (staked ? signed(-staked) : '—')) + '</span>' +
+        '</div>' +
+        '<div class="rstages">' + cells + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function resultHtml(s) {
+    var winLabel = s.winners.length ? handLabelFull(s.hands[s.winners[0]].score) : '—';
+    var profit = s.payout - s.stake;
+    return '<section class="result">' +
+      '<div class="result-head">' +
+      '<p class="m-kicker">리버 정산</p>' +
+      '<h2 class="result-title">' + (s.winners.length > 1 ? '스플릿 · ' : '') + winLabel + '</h2>' +
+      '<div class="result-cards">' + miniCards(s.community) + '</div>' +
+      '<div class="result-money">' +
+      '<div><span>베팅</span><b>' + fmt(s.stake) + '</b></div>' +
+      '<div><span>회수</span><b class="gold-t">' + fmt(s.payout) + '</b></div>' +
+      '<div><span>손익</span><b class="' + (profit >= 0 ? 'ok' : 'bad') + '">' + signed(profit) + '</b></div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="rrows">' + resultRowsHtml(s) + '</div>' +
+      '<p class="result-note">커뮤니티 5장과 핸드 2장을 겹쳐 최종 족보를 확인하세요. 칸은 <b>단계 · 건 칩 × 그때 배당 → 회수</b>, 아래는 그 단계 손익입니다.</p>' +
+      '</section>';
+  }
+
+  /* --------------------------------------------------------------- 바 */
+  function barHtml(s) {
+    if (s.status === 'bankrupt' || s.status === 'cleared') {
+      return '<div class="bar-info"><span>' + (s.status === 'cleared' ? '청산 완료' : '파산') + '</span>' +
+        '<span>보유 <b>' + fmt(s.chips) + '</b></span></div>' +
+        '<div class="bar-btns"><button type="button" class="btn primary" data-act="restart">다시 시작</button></div>';
+    }
+    var stageLabel = s.stage === 1 ? '플랍 3장 공개' : (s.stage === 2 ? '턴 공개' : '리버 · 정산');
+    if (s.stage === 4) {
+      var winTxt = s.winners.length > 1 ? '스플릿 · ' : '';
+      winTxt += s.winners.length ? handLabelFull(s.hands[s.winners[0]].score) : '정산';
+      return '<div class="bar-info"><span>결과 <b>' + winTxt + '</b></span>' +
+        '<span>회수 <b class="gold-t">' + fmt(s.payout) + '</b> · 보유 <b>' + fmt(s.chips) + '</b></span></div>' +
+        '<div class="bar-btns"><button type="button" class="btn primary" data-act="next">' +
+        (s.gameIndex < s.gamesPerSet ? '다음 게임 (' + (s.gameIndex + 1) + '/' + s.gamesPerSet + ')' : '세트 정산') +
+        ' →</button></div>';
+    }
+    var stageStakeVal = 0;
+    for (var i = 0; i < s.hands.length; i++) {
+      if (s.stage >= 1 && s.stage <= 3) stageStakeVal += s.hands[i].bets[s.stage - 1];
+    }
+    if (s.chips <= 0) {
+      return '<div class="bar-info"><span class="warn">칩이 없습니다</span><span>베팅할 수 없습니다</span></div>' +
+        '<div class="bar-btns"><button type="button" class="btn primary" data-act="skip">세트 정산으로</button></div>';
+    }
+    return '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
+      '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>' +
+      '<div class="bar-btns">' +
+      '<button type="button" class="btn ghost" data-act="clear">초기화</button>' +
+      '<button type="button" class="btn primary" data-act="advance">' + stageLabel + ' →</button>' +
+      '</div>';
+  }
+
+  function playHtml(s) {
+    return boardHtml(s) + (s.stage === 4 ? resultHtml(s) : '') + handsHtml(s);
   }
 
   /* ======================================================================
@@ -665,20 +974,7 @@
 
     var S = { game: null, difficulty: 'normal', betting: 10 };
 
-    /* ------------------------------------------------------------ 조각들 */
-    function cardHtml(c, cls) {
-      var t = cardText(c);
-      return '<span class="pcard' + (t.red ? ' red' : '') + (cls ? ' ' + cls : '') + '">' +
-        '<b>' + t.rank + '</b><i>' + t.suit + '</i></span>';
-    }
-
-    function backHtml(cls) {
-      return '<span class="pcard back' + (cls ? ' ' + cls : '') + '"></span>';
-    }
-
-    function miniCards(cards) {
-      return cards.map(function (c) { return cardHtml(c, 'mini'); }).join('');
-    }
+    /* 화면 조각·렌더 함수는 모듈 스코프(위쪽)에 있다 — 테스트에서 직접 호출한다. */
 
     /* ------------------------------------------------------------ 시작 화면 */
     function diffCards(sel) {
@@ -705,161 +1001,29 @@
       S.game = null;
       hud.hidden = true;
       bar.hidden = true;
+      closeModal();
       view.innerHTML = [
         '<section class="start">',
         '<p class="kicker">52-CARD · MULTI-HAND BETTING</p>',
         '<h1 class="title">홀덤 다중 핸드<em>빚 상환 10세트</em></h1>',
-        '<p class="lead">한 덱에서 <b>6쌍</b>의 핸드를 나눠 받고, 이길 것 같은 쌍에 베팅합니다. ' +
-        '플랍·턴이 열릴수록 배당은 낮아지고, 리버에서 정산. <b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
+        '<p class="lead">한 덕에서 <b>6쌍</b>의 핸드를 나눠 받고, 이길 것 같은 쌍에 배팅합니다. ' +
+        '커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
+        '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<ul class="rules">',
-        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 베팅 — 가장 높은 배당</li>',
-        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당이 크게 낮아짐</li>',
-        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 가장 낮은 배당</li>',
-        '<li><b>리버</b> 5장째 공개 후 족보 비교, 적중한 핸드의 베팅만 회수</li>',
+        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 배당 최대 22배</li>',
+        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 7배로 뚝</li>',
+        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 3.5배</li>',
+        '<li><b>리버</b> 5장째 공개 후 테이블에서 바로 족보·단계별 정산 확인</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '</ul>',
-        '<p class="tip"><b>한 수</b> — 승률에 맞춰 칩을 나눠 걸면 어떤 핸드가 이겨도 회수가 비슷해집니다. ' +
-        '한두 핸드에 크게 거는 쪽은 오래 못 갑니다.</p>',
+        '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·배당률만 보고 직접 판단하세요. ' +
+        '배당이 높은 핸드에 조금씩, 낮은 핸드에 많이 나눠 걸면 어느 핸드가 이겨도 회수가 비슷해집니다.</p>',
         '<div class="lb-wrap"><h2>이 기기 최고 기록</h2>' + boardRowsHtml() + '</div>',
         '<p class="foot">오프라인 솔로 · 기록은 이 브라우저에만 저장됩니다</p>',
         '</section>'
       ].join('');
-    }
-
-    /* --------------------------------------------------------------- HUD */
-    function hudHtml(s) {
-      var st = s.stage <= 3 ? STAGES[s.stage] : { name: '리버 · 정산', hint: '커뮤니티 5장 공개' };
-      return [
-        '<div class="hud-top">',
-        '<span class="brand">HOLDEM<span>DEBT</span></span>',
-        '<div class="hud-tools">',
-        '<button type="button" class="tool" data-act="help">규칙</button>',
-        '<button type="button" class="tool" data-act="quit">나가기</button>',
-        '</div>',
-        '</div>',
-        '<div class="hud-grid">',
-        '<div class="stat"><span>세트</span><b>' + s.setIndex + '<i>/' + s.sets + '</i></b></div>',
-        '<div class="stat"><span>게임</span><b>' + s.gameIndex + '<i>/' + s.gamesPerSet + '</i></b></div>',
-        '<div class="stat"><span>상환 목표</span><b>' + fmt(s.need) + '</b></div>',
-        '<div class="stat gold"><span>보유 칩</span><b>' + fmt(s.chips) + '</b></div>',
-        '</div>',
-        '<div class="hud-stage"><span class="stage-badge">' + (s.stage <= 3 ? STAGES[s.stage].name : '리버 · 정산') + '</span>' +
-        '<span class="stage-hint">' + (s.stage <= 3 ? STAGES[s.stage].hint : '커뮤니티 5장 공개') + '</span></div>'
-      ].join('');
-    }
-
-    /* --------------------------------------------------------- 보드/핸드 */
-    function boardHtml(s) {
-      var slots = '';
-      for (var i = 0; i < 5; i++) {
-        if (i < s.revealed) slots += '<span class="slot on">' + cardHtml(s.community[i]) + '</span>';
-        else slots += '<span class="slot">' + backHtml() + '</span>';
-      }
-      var best = 0;
-      for (var h = 0; h < s.hands.length; h++) {
-        var hh = s.hands[h];
-        var v = hh.bets[0] * hh.odds[0] + hh.bets[1] * hh.odds[1] + hh.bets[2] * hh.odds[2];
-        if (v > best) best = v;
-      }
-      return '<section class="board">' +
-        '<div class="slots">' + slots + '</div>' +
-        '<div class="board-foot">' +
-        '<span>이번 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
-        '<span>최대 회수 <b class="gold-t">' + fmt(best) + '</b></span>' +
-        '</div>' +
-        '</section>';
-    }
-
-    function handHtml(s, h, i) {
-      var open = s.stage <= 3;
-      var cur = Math.min(s.stage, 3);
-      var odds = h.odds[cur - 1] || 0;
-      var dead = open && odds <= 0;
-      var sealed = open && odds > 0 && odds <= 1;
-      var locked = h.bets[0] * h.odds[0] + h.bets[1] * h.odds[1] + h.bets[2] * h.odds[2];
-
-      var cls = 'hand';
-      if (dead || sealed) cls += ' dead';
-      if (s.stage === 4) cls += h.winner ? ' won' : ' lost';
-      if (h.bets[0] + h.bets[1] + h.bets[2] > 0) cls += ' staked';
-
-      var betParts = [];
-      for (var st = 0; st < 3; st++) {
-        if (h.bets[st] > 0) {
-          betParts.push('<span class="bp"><i>' + STAGES[st + 1].short + '</i>' + fmt(h.bets[st]) + '</span>');
-        }
-      }
-      var betLine = betParts.length ? betParts.join('') : '<span class="bp none">베팅 없음</span>';
-
-      var sub = '';
-      if (s.stage === 4) {
-        sub = '<div class="hlabel">' + (h.winner ? '<b class="ok">적중</b> ' : '') + h.label + '</div>' +
-          '<div class="hret ' + (h.winner ? 'ok' : '') + '">' + (h.winner ? '+' + fmt(h.ret) : '회수 없음') + '</div>';
-      } else {
-        sub = '<div class="hprob">승률 <b>' + (h.prob * 100).toFixed(1) + '%</b></div>' +
-          '<div class="hret">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
-      }
-
-      var quick = '';
-      if (open && !dead && !sealed) {
-        quick = '<div class="quick">' +
-          '<button type="button" class="q" data-bet="10" data-i="' + i + '">+10</button>' +
-          '<button type="button" class="q" data-bet="50" data-i="' + i + '">+50</button>' +
-          '<button type="button" class="q" data-bet="100" data-i="' + i + '">+100</button>' +
-          '<button type="button" class="q all" data-bet="-1" data-i="' + i + '">올인</button>' +
-          '</div>';
-      } else if (dead) {
-        quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
-      } else if (sealed) {
-        quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
-      }
-
-      return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '">' +
-        '<div class="hand-top"><span class="hid">H' + (i + 1) + '</span>' +
-        '<span class="hodds' + (open ? '' : ' dim') + '">' +
-        (open ? (dead ? '탈락' : '×' + odds.toFixed(2)) : h.label) + '</span></div>' +
-        '<div class="pcards">' + cardHtml(h.cards[0]) + cardHtml(h.cards[1]) + '</div>' +
-        sub +
-        '<div class="hbets">' + betLine + '</div>' +
-        quick +
-        '</div>';
-    }
-
-    function handsHtml(s) {
-      var out = '';
-      for (var i = 0; i < s.hands.length; i++) out += handHtml(s, s.hands[i], i);
-      return '<section class="hands">' + out + '</section>';
-    }
-
-    /* --------------------------------------------------------------- 바 */
-    function barHtml(s) {
-      if (s.status === 'bankrupt' || s.status === 'cleared') {
-        return '<div class="bar-info"><span>' + (s.status === 'cleared' ? '청산 완료' : '파산') + '</span>' +
-          '<span>보유 <b>' + fmt(s.chips) + '</b></span></div>' +
-          '<div class="bar-btns"><button type="button" class="btn primary" data-act="restart">다시 시작</button></div>';
-      }
-      var stageLabel = s.stage === 1 ? '플랍 3장 공개' : (s.stage === 2 ? '턴 공개' : '리버 · 정산');
-      var stageStakeVal = 0;
-      for (var i = 0; i < s.hands.length; i++) {
-        if (s.stage >= 1 && s.stage <= 3) stageStakeVal += s.hands[i].bets[s.stage - 1];
-      }
-      if (s.stage === 4) {
-        return '<div class="bar-info"><span>이 게임 정산 완료</span><span>보유 <b>' + fmt(s.chips) + '</b></span></div>' +
-          '<div class="bar-btns"><button type="button" class="btn primary" data-act="next">' +
-          (s.gameIndex < s.gamesPerSet ? '다음 게임' : '세트 정산') + '</button></div>';
-      }
-      if (s.chips <= 0) {
-        return '<div class="bar-info"><span class="warn">칩이 없습니다</span><span>베팅할 수 없습니다</span></div>' +
-          '<div class="bar-btns"><button type="button" class="btn primary" data-act="skip">세트 정산으로</button></div>';
-      }
-      return '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
-        '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>' +
-        '<div class="bar-btns">' +
-        '<button type="button" class="btn ghost" data-act="clear">초기화</button>' +
-        '<button type="button" class="btn primary" data-act="advance">' + stageLabel + ' →</button>' +
-        '</div>';
     }
 
     function renderPlay() {
@@ -869,7 +1033,7 @@
       hud.hidden = false;
       bar.hidden = false;
       hud.innerHTML = hudHtml(s);
-      view.innerHTML = boardHtml(s) + handsHtml(s);
+      view.innerHTML = playHtml(s);
       bar.innerHTML = barHtml(s);
     }
 
@@ -883,35 +1047,6 @@
     function closeModal() {
       modal.hidden = true;
       modal.innerHTML = '';
-    }
-
-    function showResult() {
-      var g = S.game;
-      var s = snapshot(g);
-      var winners = s.winners.map(function (i) { return s.hands[i]; });
-      var rows = s.hands.map(function (h, i) {
-        return '<div class="rrow' + (h.winner ? ' win' : '') + '">' +
-          '<span class="rcards">' + miniCards(h.cards) + '</span>' +
-          '<span class="rlabel">' + h.label + '</span>' +
-          '<span class="rret">' + (h.ret > 0 ? '+' + fmt(h.ret) : '—') + '</span></div>';
-      }).join('');
-      var head = winners[0]
-        ? '<p class="m-kicker">리버 정산</p><h2 class="m-title">' +
-          (winners.length > 1 ? '스플릿 · ' : '') + winners[0].label + '</h2>' +
-          '<div class="m-cards">' + miniCards(winners[0].cards.concat(g.community)) + '</div>'
-        : '<h2 class="m-title">정산</h2>';
-      var profit = s.payout - s.stake;
-      openModal(head +
-        '<div class="m-money">' +
-        '<div><span>베팅</span><b>' + fmt(s.stake) + '</b></div>' +
-        '<div><span>회수</span><b class="gold-t">' + fmt(s.payout) + '</b></div>' +
-        '<div><span>손익</span><b class="' + (profit >= 0 ? 'ok' : 'bad') + '">' +
-        (profit >= 0 ? '+' : '') + fmt(profit) + '</b></div>' +
-        '</div>' +
-        '<div class="rrows">' + rows + '</div>' +
-        '<button type="button" class="btn primary big" data-act="next">' +
-        (s.gameIndex < s.gamesPerSet ? '다음 게임 (' + (s.gameIndex + 1) + '/' + s.gamesPerSet + ')' : '세트 정산') +
-        '</button>');
     }
 
     function showSettle() {
@@ -968,10 +1103,11 @@
       openModal('<p class="m-kicker">게임 방법</p><h2 class="m-title">홀덤 다중 핸드</h2>' +
         '<ol class="m-list">' +
         '<li>한 덱을 섞어 <b>6쌍</b>(쉬움 5 · 지옥 7)의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
-        '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다.</li>' +
-        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b>. 이미 건 칩은 1차 때 배당으로 고정됩니다.</li>' +
-        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b>. 배당은 가장 낮습니다.</li>' +
-        '<li><b>리버</b> 정산 — 가장 센 핸드가 이기고, 동률이면 나눠 갖습니다.</li>' +
+        '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
+        '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 22배).</li>' +
+        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 7배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
+        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 3.5배, 늦게 타면 조금만 먹습니다.</li>' +
+        '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 가장 센 핸드가 이기고, 동률이면 나눠 갖습니다.</li>' +
         '<li>회수 = Σ(단계별 베팅 × 그 단계에 고정된 배당).</li>' +
         '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 10세트를 넘기면 청산.</li>' +
         '</ol>' +
@@ -992,7 +1128,11 @@
       if (!g || g.status !== 'playing' || g.stage > 3) return;
       var step = advance(g);
       renderPlay();
-      if (step === 'river') showResult();
+      if (step === 'river') {
+        /* 리버 결과는 모달로 덮지 않는다 — 테이블 위 패널에서 천천히 본 뒤
+         * 아래 '다음 게임'으로 넘어간다. */
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+      }
     }
 
     function doNext() {
@@ -1110,6 +1250,7 @@
     evaluate: evaluate,
     catOf: catOf,
     handLabel: handLabel,
+    handLabelFull: handLabelFull,
     CAT_NAMES: CAT_NAMES,
     winProbs: winProbs,
     nCk: nCk,
@@ -1133,6 +1274,20 @@
     totalStake: totalStake,
     stageStake: stageStake,
     snapshot: snapshot,
+
+    /* 화면 조각(순수 함수) — 테스트에서 렌더 결과를 직접 검사한다. */
+    render: {
+      hud: hudHtml,
+      board: boardHtml,
+      hand: handHtml,
+      hands: handsHtml,
+      bar: barHtml,
+      result: resultHtml,
+      play: playHtml,
+      stageReturns: stageReturns
+    },
+    fmt: fmt,
+    esc: esc,
 
     boot: boot
   };
