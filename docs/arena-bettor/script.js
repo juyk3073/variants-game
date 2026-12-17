@@ -1395,7 +1395,7 @@
               '<span>준결승 1 승자</span>' +
               '<span>준결승 2 승자</span>' +
             '</div>' +
-            '<div class="flow-join" aria-hidden="true"></div>' +
+            '<div class="flow-join" aria-hidden="true"><i></i></div>' +
             '<div class="flow-out">' +
               '<span class="fo-fin">결승전</span>' +
               '<span class="fo-champ">우승 · 2승</span>' +
@@ -1491,7 +1491,7 @@
             '<span class="ds-left"><i>일수</i>' + esc(g.difficulty.name) + ' · ' + rateText(g.difficulty) + '</span>' +
             '<span class="ds-right">다음 이자 <b>+' + fmt(nextInt) + '</b></span>' +
           '</div>' +
-          '<p class="legend"><b>1승</b> 준결승만 통과하면 적중 · <b>2승</b> 우승해야 적중 · 배당 버튼을 눌러 시장을 골라라</p>' +
+          '<p class="legend"><b>1승</b> 준결승 통과 시 적중 · <b>2승</b> 우승 시 적중 · 배당을 눌러 시장을 고른다</p>' +
           pairBlock(r, 0, '준결승 1', '승자는 결승 진출') +
           arenaCenter(r) +
           pairBlock(r, 1, '준결승 2', '승자는 결승 진출') +
@@ -1823,7 +1823,8 @@
       if ((b = closestIn(viewEl, e, '[data-market]'))) {
         var mid = b.getAttribute('data-id');
         app.market[mid] = b.getAttribute('data-market');
-        renderPlay();
+        syncCard(mid);
+        syncTotals();
         return;
       }
       if ((b = closestIn(viewEl, e, '[data-id][data-quick]'))) {

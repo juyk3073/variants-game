@@ -705,7 +705,7 @@ img { display: block; }
   font-style: normal;
   font-size: 8px;
   font-weight: 700;
-  color: var(--dim);
+  color: #99a1b1;
   flex: 0 0 auto;
 }
 .ob b {
@@ -992,19 +992,29 @@ input[type="range"].bet-range::-moz-range-thumb {
   content: "";
   position: absolute;
   left: 6px;
-  top: 12px;
-  bottom: 12px;
+  top: 10px;
+  bottom: 10px;
   width: 1px;
-  background: var(--gold-dim);
+  background: rgba(240, 192, 74, .45);
 }
 .flow-join::after {
   content: "";
   position: absolute;
   left: 6px;
   top: 50%;
-  width: 13px;
+  width: 11px;
   height: 1px;
-  background: var(--gold-dim);
+  background: rgba(240, 192, 74, .45);
+}
+.flow-join i {
+  position: absolute;
+  left: 17px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0; height: 0;
+  border-left: 5px solid rgba(240, 192, 74, .8);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
 }
 
 .flow-out {
@@ -1015,7 +1025,7 @@ input[type="range"].bet-range::-moz-range-thumb {
   text-align: center;
 }
 .fo-fin {
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--gold-2);
   border: 1px solid var(--gold-dim);
@@ -1176,9 +1186,9 @@ input[type="range"].bet-range::-moz-range-thumb {
 .mt-fight i { font-style: normal; font-size: 8px; color: var(--dim); letter-spacing: .06em; }
 .mt-why {
   grid-column: 2;
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.45;
-  color: var(--muted);
+  color: #9aa1b0;
   word-break: keep-all;
 }
 .mt-final {
