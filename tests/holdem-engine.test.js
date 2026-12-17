@@ -319,6 +319,8 @@ group('5. 게임 진행과 정산');
   var g5 = E.createGame({ difficulty: 'normal', seed: 'dead', samples: 500 });
   g5.hands[1].odds[0] = 0;
   eq(E.placeBet(g5, 1, 10), 0, '죽은 핸드에는 베팅할 수 없다');
+  g5.hands[2].odds[0] = 1;
+  eq(E.placeBet(g5, 2, 10), 0, '확정(1.00배) 핸드에는 베팅할 수 없다');
 })();
 
 /* ------------------------------------------------------------ 6. 빚 상환 */

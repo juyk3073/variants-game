@@ -456,7 +456,7 @@
     if (!stageOpen(g)) return 0;
     var hand = g.hands[index];
     if (!hand) return 0;
-    if (!(hand.odds[g.stage - 1] > 0)) return 0;   /* 승률 0% 핸드는 베팅 불가 */
+    if (!(hand.odds[g.stage - 1] > 1)) return 0;   /* 승률 0%·확정(1.00배) 핸드는 베팅 불가 */
     amount = Math.floor(Number(amount) || 0);
     if (amount <= 0) return 0;
     if (amount > g.chips) amount = g.chips;
@@ -777,10 +777,11 @@
       var cur = Math.min(s.stage, 3);
       var odds = h.odds[cur - 1] || 0;
       var dead = open && odds <= 0;
+      var sealed = open && odds > 0 && odds <= 1;
       var locked = h.bets[0] * h.odds[0] + h.bets[1] * h.odds[1] + h.bets[2] * h.odds[2];
 
       var cls = 'hand';
-      if (dead) cls += ' dead';
+      if (dead || sealed) cls += ' dead';
       if (s.stage === 4) cls += h.winner ? ' won' : ' lost';
       if (h.bets[0] + h.bets[1] + h.bets[2] > 0) cls += ' staked';
 
@@ -802,7 +803,7 @@
       }
 
       var quick = '';
-      if (open && !dead) {
+      if (open && !dead && !sealed) {
         quick = '<div class="quick">' +
           '<button type="button" class="q" data-bet="10" data-i="' + i + '">+10</button>' +
           '<button type="button" class="q" data-bet="50" data-i="' + i + '">+50</button>' +
@@ -811,11 +812,14 @@
           '</div>';
       } else if (dead) {
         quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
+      } else if (sealed) {
+        quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
       }
 
       return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '">' +
         '<div class="hand-top"><span class="hid">H' + (i + 1) + '</span>' +
-        '<span class="hodds' + (open ? '' : ' dim') + '">' + (open ? '×' + odds.toFixed(2) : h.label) + '</span></div>' +
+        '<span class="hodds' + (open ? '' : ' dim') + '">' +
+        (open ? (dead ? '탈락' : '×' + odds.toFixed(2)) : h.label) + '</span></div>' +
         '<div class="pcards">' + cardHtml(h.cards[0]) + cardHtml(h.cards[1]) + '</div>' +
         sub +
         '<div class="hbets">' + betLine + '</div>' +
