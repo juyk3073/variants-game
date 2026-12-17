@@ -38,17 +38,17 @@
   var DIFFICULTIES = [
     {
       id: 'easy', label: '쉬움', name: '동네 사채',
-      chips: 1200, debt: 5000, rate: 0.11, interest: 'compound', intel: 40,
+      chips: 1200, debt: 3300, rate: 0.11, interest: 'compound', intel: 40,
       blurb: '라운드마다 11% 복리. 갚지 않고 버티면 빚이 2.6배로 분다.'
     },
     {
       id: 'normal', label: '보통', name: '일수 사채',
-      chips: 1200, debt: 6800, rate: 0.16, interest: 'compound', intel: 50,
+      chips: 1200, debt: 3600, rate: 0.16, interest: 'compound', intel: 50,
       blurb: '라운드마다 16% 복리. 미룬 이자가 다음 빚 위에 또 붙는다.'
     },
     {
       id: 'hell', label: '지옥', name: '청산인의 밤',
-      chips: 1100, debt: 7000, rate: 0.23, interest: 'compound', intel: 65,
+      chips: 1100, debt: 4100, rate: 0.23, interest: 'compound', intel: 65,
       blurb: '라운드마다 23% 복리. 두 번만 놓치면 빚이 1.5배. 연체는 곧 끝.'
     }
   ];
@@ -566,6 +566,7 @@
     var names = pickMany(rng, NAMES, count);
 
     var usedTrait = {};        // 이번 라운드에서 이미 쓴 특징 id
+    var kindOrder = shuffle(rng, HIDDEN_KINDS.slice());   // 라운드마다 첩보 종류 순서를 섞는다
     var contenders = [];
 
     for (var i = 0; i < count; i++) {
@@ -641,7 +642,7 @@
       var hidden = null;
       var envSlots = envIds.length + 1;   // 환경에 걸린 첩보는 이만큼만
       for (var s = 0; s < HIDDEN_KINDS.length; s++) {
-        var kind = HIDDEN_KINDS[(idx + s) % HIDDEN_KINDS.length];
+        var kind = kindOrder[(idx + s) % kindOrder.length];
         if (kindTaken[kind] || !canBuildHidden(kind, c, envIds)) continue;
         if (ENV_HIDDEN[kind] && hiddenEnvCount >= envSlots) continue;
         var cand = buildHidden(kind, c, envIds, rng, hiddenUsed);
