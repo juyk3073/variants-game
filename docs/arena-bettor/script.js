@@ -1151,9 +1151,10 @@
       var reason = g.endReason === 'bankrupt'
         ? '칩이 바닥났다. 빚만 남은 채 문이 닫혔다.'
         : '10라운드가 끝났다.';
-      var rankLine = app.savedRank > 0
-        ? '이번 판 순이익은 이 기기 기록 ' + app.savedRank + '위다.'
-        : '';
+      var rankLine;
+      if (app.savedRank <= 0) rankLine = '';
+      else if (scores.length <= 1) rankLine = '이 기기에 첫 기록으로 남았다.';
+      else rankLine = '이 기기 기록 ' + scores.length + '건 중 ' + app.savedRank + '위다.';
       viewEl.innerHTML =
         '<section class="view-final">' +
           '<div class="verdict ' + (s.cleared ? 'is-clear' : 'is-fail') + '">' +

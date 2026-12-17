@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>frame check</title>
+<style>
+  body { margin: 0; padding: 12px; background: #06070a; color: #cfd5e2; font: 12px/1.6 system-ui, sans-serif; }
+  h1 { font-size: 13px; margin: 0 0 8px; color: #f0c04a; }
+  .row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .box { border: 1px solid #2a2f3d; border-radius: 8px; overflow: hidden; }
+  .cap { font-size: 10px; padding: 4px 6px; background: #12141a; color: #8b909e; }
+  iframe { display: block; border: 0; background: #08090c; }
+  #report { margin-top: 10px; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px; color: #3ddc97; }
+</style>
+</head>
+<body>
+<h1>arena-bettor iframe width check</h1>
+<div class="row">
+  <div class="box"><div class="cap">360px</div><iframe id="f360" src="./index.html" width="360" height="900"></iframe></div>
+  <div class="box"><div class="cap">320px</div><iframe id="f320" src="./index.html" width="320" height="900"></iframe></div>
+  <div class="box"><div class="cap">768px</div><iframe id="f768" src="./index.html" width="768" height="900"></iframe></div>
+</div>
+<div id="report">measuring…</div>
+<script>
+function measure(id) {
+  var f = document.getElementById(id);
+  var d = f.contentDocument, w = f.contentWindow;
+  var out = [];
+  var vw = w.innerWidth;
+  var de = d.documentElement;
+  if (de.scrollWidth > vw + 1) out.push('document scrollWidth ' + de.scrollWidth + ' > ' + vw);
+  var els = d.querySelectorAll('#arena-app *');
+  for (var i = 0; i < els.length; i++) {
+    var el = els[i];
+    var r = el.getBoundingClientRect();
+    if (r.width > 0 && r.right > vw + 1) out.push('overflow: ' + el.tagName.toLowerCase() + '.' + (el.className || '') + ' right=' + Math.round(r.right));
+    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' && el.clientWidth > 0) {
+      out.push('clipped: ' + el.tagName.toLowerCase() + '.' + (el.className || '') + ' ' + el.scrollWidth + '>' + el.clientWidth);
+    }
+  }
+  return id + ' (' + vw + 'px): ' + (out.length ? 'ISSUES ' + out.slice(0, 8).join(' | ') : 'ok');
+}
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    var lines = ['f360', 'f320', 'f768'].map(measure);
+    document.getElementById('report').textContent = lines.join('\n');
+  }, 1200);
+});
+</script>
+</body>
+</html>
