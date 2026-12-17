@@ -791,7 +791,7 @@
           '<div class="hret ' + (h.winner ? 'ok' : '') + '">' + (h.winner ? '+' + fmt(h.ret) : '회수 없음') + '</div>';
       } else {
         sub = '<div class="hprob">승률 <b>' + (h.prob * 100).toFixed(1) + '%</b></div>' +
-          '<div class="hret">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '베팅하면 회수 발생') + '</div>';
+          '<div class="hret">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
       }
 
       var quick = '';
