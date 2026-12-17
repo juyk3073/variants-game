@@ -23,8 +23,8 @@
   var GAMES_PER_SET = 5;      // 한 세트 = 5게임
 
   var START_CHIPS = 1000;     // 시작 칩
-  var REPAY_BASE = 55;        // 1세트 상환액
-  var REPAY_GROWTH = 1.30;    // 세트마다 상환액 증가율
+  var REPAY_BASE = 50;        // 1세트 상환액
+  var REPAY_GROWTH = 1.23;    // 세트마다 상환액 증가율
 
   var DIFFICULTIES = {
     easy:   { key: 'easy',   hands: 5, label: '쉬움', note: '5쌍 · 초보용' },
@@ -47,7 +47,7 @@
    *    2·3차는 각각 0.995·0.955 로 낮아 '확정에 가까운 낮은 배당'이 된다. */
   var ODDS_RETURN = [0, 1.045, 0.995, 0.955];
   var ODDS_FLOOR  = [0, 1.05, 1.02, 1.00];
-  var ODDS_CAP    = [0, 14, 4.6, 2.2];
+  var ODDS_CAP    = [0, 14, 9, 5];
 
   var PREFLOP_SAMPLES = 9000;   // 프리플랍 승률은 몬테카를로
   var MAX_EXACT = 20000;        // 이 조합 수 이하면 전수 조사(플랍·턴)
@@ -427,7 +427,12 @@
     for (var i = 0; i < g.hands.length; i++) {
       var hand = g.hands[i];
       hand.prob = probs[i];
-      hand.odds[stage - 1] = probs[i] <= 0.0005 ? 0 : oddsFor(stage, probs[i]);
+      var o = probs[i] <= 0.0005 ? 0 : oddsFor(stage, probs[i]);
+      /* 한 핸드의 배당은 단계가 넘어가도 절대 올라가지 않는다:
+       * 1차 > 2차 > 3차 (같은 핸드 기준). 앞 단계에 건 칩은 앞 단계 배당으로 고정. */
+      var prev = stage > 1 ? hand.odds[stage - 2] : 0;
+      if (o > 0 && prev > 0 && o >= prev) o = Math.max(1, Math.round((prev - 0.01) * 100) / 100);
+      hand.odds[stage - 1] = o;
     }
   }
 
@@ -715,6 +720,8 @@
         '<li><b>리버</b> 5장째 공개 후 족보 비교, 적중한 핸드의 베팅만 회수</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '</ul>',
+        '<p class="tip"><b>한 수</b> — 승률에 맞춰 칩을 나눠 걸면 어떤 핸드가 이겨도 회수가 비슷해집니다. ' +
+        '한두 핸드에 크게 거는 쪽은 오래 못 갑니다.</p>',
         '<div class="lb-wrap"><h2>이 기기 최고 기록</h2>' + boardRowsHtml() + '</div>',
         '<p class="foot">오프라인 솔로 · 기록은 이 브라우저에만 저장됩니다</p>',
         '</section>'

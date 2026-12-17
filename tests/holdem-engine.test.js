@@ -213,6 +213,23 @@ group('4. 배당 (1차 > 2차 > 3차)');
   }
   var a1 = sum1 / n, a2 = sum2 / n, a3 = sum3 / n;
   ok(a1 > a2 && a2 > a3, '평균 배당도 1차(' + a1.toFixed(2) + ') > 2차(' + a2.toFixed(2) + ') > 3차(' + a3.toFixed(2) + ')');
+
+  /* 실제 진행에서도 핸드별 배당은 단계마다 내려간다 */
+  var monoOk = true, compared = 0;
+  for (var q2 = 0; q2 < 10; q2++) {
+    var gg = E.createGame({ difficulty: 'hell', seed: 'mono' + q2, samples: 800 });
+    var snap1 = gg.hands.map(function (h) { return h.odds[0]; });
+    E.advance(gg);
+    var snap2 = gg.hands.map(function (h) { return h.odds[1]; });
+    E.advance(gg);
+    var snap3 = gg.hands.map(function (h) { return h.odds[2]; });
+    for (var hi = 0; hi < gg.hands.length; hi++) {
+      var v1 = snap1[hi], v2 = snap2[hi], v3 = snap3[hi];
+      if (v1 > 0 && v2 > 0) { compared++; if (!(v2 < v1)) monoOk = false; }
+      if (v2 > 0 && v3 > 0) { compared++; if (!(v3 < v2)) monoOk = false; }
+    }
+  }
+  ok(monoOk && compared > 50, '핸드별 배당은 1차 > 2차 > 3차로만 내려간다 (' + compared + '회 비교)');
 })();
 
 /* ------------------------------------------------------------ 5. 게임 진행 */
@@ -243,7 +260,7 @@ group('5. 게임 진행과 정산');
   var odds2 = g.hands[0].odds[1];
   E.placeBet(g, 0, 25);
   eq(g.hands[0].bets[1], 25, '2차 베팅 누적');
-  ok(odds2 < odds1 || g.hands[0].odds[1] === 0, '2차 배당은 1차보다 낮다(죽은 핸드 제외)');
+  ok(odds2 === 0 || odds2 < odds1, '2차 배당은 1차보다 낮다(죽은 핸드 제외)');
 
   eq(E.advance(g), 'turn', '2차 → 턴');
   eq(g.revealed, 4, '턴 4장 공개');
@@ -313,7 +330,7 @@ group('6. 5게임×10세트 상환');
   for (var i = 1; i < sched.length; i++) if (sched[i] <= sched[i - 1]) inc = false;
   ok(inc, '세트가 올라갈수록 상환액이 늘어난다 (' + sched.join(' → ') + ')');
   eq(E.totalDebt(), sched.reduce(function (a, b) { return a + b; }, 0), '총 빚 = 상환표 합계');
-  ok(sched[9] >= sched[0] * 8, '마지막 세트는 첫 세트의 8배 이상');
+  ok(sched[9] >= sched[0] * 5, '마지막 세트는 첫 세트의 5배 이상 (' + (sched[9] / sched[0]).toFixed(1) + '배)');
 
   /* 5게임을 채우면 세트 정산 상태가 된다 */
   var g = E.createGame({ difficulty: 'easy', seed: 'sets', samples: 600 });
