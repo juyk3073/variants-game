@@ -795,7 +795,9 @@
       for (var k = 0; k < 3; k++) if (rs[k].bet > 0) used += rs[k].bet;
       sub = '<div class="hret ' + (h.winner ? 'ok' : '') + '">' +
         (h.winner
-          ? (s.winners.length > 1 ? '나눔 ' : '') + h.ret + ' 회수 · ' + signed(h.ret - used)
+          ? (used > 0
+            ? (s.winners.length > 1 ? '나눔 ' : '') + fmt(h.ret) + ' 회수 · ' + signed(h.ret - used)
+            : '적중 · 베팅 없음')
           : '회수 없음') + '</div>';
     } else {
       top = '<span class="hodds' + (open ? '' : ' dim') + '">' + (dead ? '탈락' : oddsText(odds)) + '</span>';
