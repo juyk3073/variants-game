@@ -963,7 +963,12 @@ input[type="range"].bet-range::-moz-range-thumb {
   gap: 7px;
 }
 
-.ac-flow { display: flex; align-items: stretch; }
+.ac-flow {
+  display: flex;
+  align-items: stretch;
+  max-width: 460px;
+  margin: 0 auto;
+}
 
 .flow-in {
   flex: 1 1 auto;
@@ -1035,8 +1040,8 @@ input[type="range"].bet-range::-moz-range-thumb {
   white-space: nowrap;
 }
 .fo-champ {
-  font-size: 8px;
-  color: var(--dim);
+  font-size: 9px;
+  color: #8f96a5;
   white-space: nowrap;
 }
 
