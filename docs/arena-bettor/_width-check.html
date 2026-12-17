@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>width check</title>
+<style>
+  body { margin: 0; background: #1b1d22; font: 12px/1.4 sans-serif; color: #ddd; }
+  .row { display: flex; gap: 24px; padding: 16px; align-items: flex-start; }
+  .phone { background: #000; border: 1px solid #333; }
+  .cap { padding: 6px 8px; color: #9aa; }
+  iframe { display: block; border: 0; }
+</style>
+</head>
+<body>
+<div class="row">
+  <div>
+    <div class="cap">360px</div>
+    <div class="phone"><iframe id="f360" src="./index.html?v=5" width="360" height="1520"></iframe></div>
+  </div>
+  <div>
+    <div class="cap">390px</div>
+    <div class="phone"><iframe id="f390" src="./index.html?v=5" width="390" height="1520"></iframe></div>
+  </div>
+  <div>
+    <div class="cap">430px</div>
+    <div class="phone"><iframe id="f430" src="./index.html?v=5" width="430" height="1520"></iframe></div>
+  </div>
+</div>
+</body>
+</html>
