@@ -1006,7 +1006,7 @@
         '<section class="start">',
         '<p class="kicker">52-CARD · MULTI-HAND BETTING</p>',
         '<h1 class="title">홀덤 다중 핸드<em>빚 상환 10세트</em></h1>',
-        '<p class="lead">한 덕에서 <b>6쌍</b>의 핸드를 나눠 받고, 이길 것 같은 쌍에 배팅합니다. ' +
+        '<p class="lead">한 덱에서 <b>6쌍</b>의 핸드를 나눠 받고, 이길 것 같은 쌍에 배팅합니다. ' +
         '커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
         '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
