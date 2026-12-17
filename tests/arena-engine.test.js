@@ -519,8 +519,9 @@ group('14. 이미지 자산');
   ok(total < 3 * 1024 * 1024, 'assets 폴더 전체가 3MB 미만이다 (' + Math.round(total / 1024) + 'KB)');
 
   var html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  ok(html.indexOf('script.js?v=2') >= 0 && html.indexOf('style.css?v=2') >= 0,
-    'index.html이 v2 스크립트·스타일을 불러온다');
+  var mV = /script\.js\?v=(\d+)/.exec(html), mC = /style\.css\?v=(\d+)/.exec(html);
+  ok(mV && mC && Number(mV[1]) >= 3 && Number(mC[1]) >= 3,
+    'index.html이 최신 버전 스크립트·스타일을 불러온다 (캐시 무효화)');
 })();
 
 /* ------------------------------------------------ 15. 밸런스(사채 조건) */
