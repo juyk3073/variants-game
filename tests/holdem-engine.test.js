@@ -1,4 +1,4 @@
-/* 홀덤 다중 핸드 베팅 — 엔진 단위 테스트 (v1)
+/* 홀덤 다중 핸드 베팅 — 엔진 단위 테스트 (v9: 2·6·9쌍 · 파산 전 리버 확인)
  * 실행: node tests/holdem-engine.test.js
  */
 'use strict';
@@ -30,6 +30,13 @@ function hand(str) { return str.split(' ').map(C); }
 /* ------------------------------------------------------------ 1. 덱과 딜 */
 group('1. 덱과 딜');
 (function () {
+  eq(E.DIFFICULTIES.easy.hands, 2, '쉬움 = 2쌍');
+  eq(E.DIFFICULTIES.normal.hands, 6, '보통 = 6쌍');
+  eq(E.DIFFICULTIES.hell.hands, 9, '지옥 = 9쌍');
+  ok(E.DIFFICULTIES.easy.note.indexOf('2쌍') >= 0, '쉬움 설명에 2쌍 표기');
+  ok(E.DIFFICULTIES.normal.note.indexOf('6쌍') >= 0, '보통 설명에 6쌍 표기');
+  ok(E.DIFFICULTIES.hell.note.indexOf('9쌍') >= 0, '지옥 설명에 9쌍 표기');
+
   var deck = E.newDeck();
   eq(deck.length, 52, '덱은 52장');
   var uniq = {};
@@ -201,6 +208,19 @@ group('4. 배당 (1차 > 2차 > 3차)');
   ok(E.oddsFor(1, 0.999) >= 1, '배당은 1배 미만으로 내려가지 않는다');
   ok(E.oddsFor(1, 0.16) > 5, '6쌍(승률 약 16%)의 1차 배당은 5배 이상');
 
+  /* 2쌍(승률 1/2) 예시 — 1차 ~2.3 / 2차 ~1.4 / 3차 ~1.05 */
+  var e1 = E.oddsFor(1, 0.5), e2 = E.oddsFor(2, 0.5), e3 = E.oddsFor(3, 0.5);
+  ok(e1 > 2.2 && e1 < 2.5, '2쌍 1차 배당 ≈ 2.3배 (' + e1 + ')');
+  ok(e2 > 1.3 && e2 < 1.5, '2쌍 2차 배당 ≈ 1.4배 (' + e2 + ')');
+  ok(e3 >= 1.05 && e3 <= 1.15, '2쌍 3차 배당 1.05~1.15배 (' + e3 + ')');
+  ok(e1 > e2 && e2 > e3, '2쌍도 1차 > 2차 > 3차');
+
+  /* 9쌍: 약한 핸드도 1차 상한 32배 안에서 변별된다 */
+  ok(E.oddsFor(1, 0.03) > E.oddsFor(1, 1 / 9), '9쌍 약한 핸드(3%)가 평균(1/9)보다 높은 배당');
+  ok(E.oddsFor(1, 0.03) <= 32, '9쌍 약한 핸드 1차 배당은 상한 이내 (' + E.oddsFor(1, 0.03) + ')');
+  ok(E.oddsFor(1, 1 / 9) > E.oddsFor(2, 1 / 9) && E.oddsFor(2, 1 / 9) > E.oddsFor(3, 1 / 9),
+    '9쌍 평균 핸드도 1차 > 2차 > 3차 (' + E.oddsFor(1, 1 / 9) + '/' + E.oddsFor(2, 1 / 9) + '/' + E.oddsFor(3, 1 / 9) + ')');
+
   /* 실제 딜에서 평균 배당이 단계별로 낮아지는지 */
   var sum1 = 0, sum2 = 0, sum3 = 0, n = 0;
   for (var i = 0; i < 8; i++) {
@@ -213,6 +233,23 @@ group('4. 배당 (1차 > 2차 > 3차)');
   }
   var a1 = sum1 / n, a2 = sum2 / n, a3 = sum3 / n;
   ok(a1 > a2 && a2 > a3, '평균 배당도 1차(' + a1.toFixed(2) + ') > 2차(' + a2.toFixed(2) + ') > 3차(' + a3.toFixed(2) + ')');
+
+  /* 실제 2쌍 딜에서도 단계 격차와 하한이 작동한다 */
+  var easyDeal = [];
+  var easyOk = true;
+  for (var ed = 0; ed < 6; ed++) {
+    var eg = E.createGame({ difficulty: 'easy', seed: 'easy-gap' + ed, samples: 1200 });
+    var eo = [eg.hands.map(function (h) { return h.odds[0]; })];
+    E.advance(eg); eo.push(eg.hands.map(function (h) { return h.odds[1]; }));
+    E.advance(eg); eo.push(eg.hands.map(function (h) { return h.odds[2]; }));
+    eg.hands.forEach(function (h, i) {
+      if (eo[0][i] > 0) easyDeal.push(eo[0][i]);
+      if (eo[0][i] > 0 && eo[1][i] > 0 && !(eo[0][i] > eo[1][i])) easyOk = false;
+      if (eo[1][i] > 0 && eo[2][i] > 0 && !(eo[1][i] > eo[2][i])) easyOk = false;
+      if (eo[2][i] > 0 && eo[2][i] < 1.05) easyOk = false;
+    });
+  }
+  ok(easyOk && easyDeal.length >= 12, '2쌍 실제 딜도 1차 > 2차 > 3차 · 3차 하한 1.05 (' + easyDeal.length + '개 핸드)');
 
   /* 실제 진행에서도 핸드별 배당은 단계마다 내려간다 */
   var monoOk = true, compared = 0;
@@ -463,9 +500,11 @@ group('9. 1·2·3차 배당 격차');
     '1차 반환계수는 1.15~1.20 (' + E.ODDS_RETURN[1] + ')');
   ok(E.ODDS_RETURN[2] === 0.70, '2차 반환계수 0.70 (' + E.ODDS_RETURN[2] + ')');
   ok(E.ODDS_RETURN[3] === 0.45, '3차 반환계수 0.45 (' + E.ODDS_RETURN[3] + ')');
-  ok(E.ODDS_CAP[1] >= 20 && E.ODDS_CAP[1] <= 24, '1차 상한 20~24배 (' + E.ODDS_CAP[1] + ')');
-  ok(E.ODDS_CAP[2] === 7, '2차 상한 7배 (' + E.ODDS_CAP[2] + ')');
-  ok(E.ODDS_CAP[3] === 3.5, '3차 상한 3.5배 (' + E.ODDS_CAP[3] + ')');
+  ok(E.ODDS_CAP[1] >= 28 && E.ODDS_CAP[1] <= 35, '1차 상한 28~35배 (' + E.ODDS_CAP[1] + ')');
+  ok(E.ODDS_CAP[2] === 9, '2차 상한 9배 (' + E.ODDS_CAP[2] + ')');
+  ok(E.ODDS_CAP[3] === 4.5, '3차 상한 4.5배 (' + E.ODDS_CAP[3] + ')');
+  ok(E.ODDS_FLOOR[1] > E.ODDS_FLOOR[2] && E.ODDS_FLOOR[2] > E.ODDS_FLOOR[3],
+    '하한도 1차 > 2차 > 3차 (' + E.ODDS_FLOOR.slice(1).join(' > ') + ')');
 
   /* 단계가 내려갈수록 '확실히' 크게 깎인다 */
   var bad = [];
@@ -568,8 +607,131 @@ group('10. 리버 결과 화면');
   ok(play.indexOf('class="hands"') >= 0, '결과 패널 아래에 핸드 카드가 그대로 남는다');
   ok(play.indexOf('class="hand won"') >= 0 || play.indexOf('hand won') >= 0, '승자 핸드가 하이라이트된다');
   ok(play.indexOf('hodds final') >= 0, '모든 핸드에 최종 족보 배지');
-  ok(E.render.bar(s).indexOf('다음 게임') >= 0, '바에서 다음 게임으로 넘어간다');
+  ok(E.render.bar(s).indexOf('결과 확인') >= 0, '리버 결과 바에는 결과 확인 버튼');
+  ok(E.render.bar(s).indexOf('다음 게임') < 0, '바에서 다음 게임으로 저절로 넘어가지 않는다');
+  ok(E.render.bar(s).indexOf('data-act="next"') >= 0, '결과 확인 버튼이 next 동작을 갖는다');
   ok(E.render.bar(s).indexOf('결과') >= 0, '바에 결과 요약');
+})();
+
+/* ------------------------------------------------- 11. 파산 전 리버 확인 흐름 */
+group('11. 파산 전 리버 확인과 파산 모달');
+(function () {
+  /* 세트 마지막(5번째) 게임: 리버까지 가면 결과가 먼저 남고, 버튼을 눌러야 세트 정산 */
+  var g = E.createGame({ difficulty: 'easy', seed: 'last-river', samples: 1500 });
+  g.gameIndex = 5;
+  E.placeBet(g, 0, 120);
+  E.advance(g);            /* 플랍 */
+  E.advance(g);            /* 턴 */
+  var chipsBefore = g.chips;
+  eq(E.advance(g), 'river', '3차 → 리버 정산');
+  eq(g.stage, 4, '리버 정산 상태');
+  eq(g.status, 'playing', '리버 직후에는 세트 정산·파산으로 넘어가지 않는다');
+  var s = E.snapshot(g);
+  eq(s.status, 'playing', '스냅샷 상태도 playing');
+  ok(s.chips === chipsBefore + g.payout, '리버 정산으로 칩 반영');
+  ok(s.lastGame && s.lastGame.game === 5, '마지막 판 요약이 스냅샷에 있다');
+  ok(s.lastGame && s.lastGame.stake === 120, '마지막 판 총 배팅 기록');
+  ok(s.lastGame && s.lastGame.payout === g.payout, '마지막 판 회수 기록');
+  ok(s.lastGame && s.lastGame.winnerFull && s.lastGame.winnerFull.length > 0, '마지막 판 승자 족보 이름');
+
+  var bar = E.render.bar(s);
+  ok(bar.indexOf('세트 정산 확인 →') >= 0, '5번째 게임 리버 바 버튼은 세트 정산 확인 →');
+  ok(bar.indexOf('data-act="next"') >= 0, '세트 정산 확인도 next 동작으로 대기');
+  ok(E.render.play(s).indexOf('class="result"') >= 0, '리버 결과 패널이 테이블 위에 그대로 보인다');
+
+  /* 버튼을 누른 효과: nextGame → setcleared. 이 시점에야 상환/파산 모달 내용이 나온다. */
+  eq(E.nextGame(g), 'setcleared', '세트 정산 확인 버튼을 눌러야 setcleared');
+  var need = E.repaymentForSet(1);
+  g.chips = need - 50;   /* 50칩 부족한 파산 상황 */
+  var s2 = E.snapshot(g);
+  var bk = E.render.bankrupt(s2);
+  ok(bk.indexOf('파산') >= 0, '파산 모달 제목');
+  ok(bk.indexOf('data-act="restart"') >= 0, '파산 모달 다시 시작 버튼');
+  ok(bk.indexOf(s2.lastGame.winnerFull) >= 0, '파산 모달에 방금 끝난 판 승자 족보');
+  ok(bk.indexOf('총 배팅') >= 0 && bk.indexOf(E.fmt(s2.lastGame.stake)) >= 0, '파산 모달에 마지막 판 총 배팅');
+  ok(bk.indexOf('회수') >= 0 && bk.indexOf(E.fmt(s2.lastGame.payout)) >= 0, '파산 모달에 마지막 판 회수');
+  ok(bk.indexOf('50칩 부족') >= 0, '파산 모달에 부족한 금액 (50칩 부족)');
+
+  /* 세트 정산 모달은 칩이 모자라면 파산 모달로 바로 이어진다 */
+  var settleBk = E.render.settle(s2);
+  ok(settleBk.indexOf('파산') >= 0 && settleBk.indexOf('50칩 부족') >= 0, '세트 정산: 부족하면 파산 모달');
+
+  /* 충분하면 상환 모달 */
+  var g3 = E.createGame({ difficulty: 'easy', seed: 'last-river2', samples: 1200 });
+  g3.gameIndex = 5;
+  E.placeBet(g3, 0, 100);
+  E.advance(g3); E.advance(g3); E.advance(g3);
+  eq(E.nextGame(g3), 'setcleared', '5번째 게임 후 세트 정산 대기');
+  g3.chips = need + 200;
+  var s3 = E.snapshot(g3);
+  var st = E.render.settle(s3);
+  ok(st.indexOf('빚 상환') >= 0 && st.indexOf('data-act="repay"') >= 0, '칩이 충분하면 상환 모달');
+  ok(st.indexOf(s3.lastGame.winnerFull) >= 0, '상환 모달에도 마지막 판 요약');
+  var paid = E.repaySet(g3);
+  eq(paid.status, 'paid', '상환 성공');
+  eq(g3.status, 'playing', '상환 후 다음 세트 시작');
+
+  /* 칩 0이어도 리버까지 직접 진행한다 — 세트 정산으로 건너뛰는 버튼이 없다 */
+  var g4 = E.createGame({ difficulty: 'normal', seed: 'broke-mid', samples: 1200 });
+  g4.chips = 500;
+  E.placeBet(g4, 0, 500);
+  eq(g4.chips, 0, '올인으로 칩 0');
+  var b0 = E.render.bar(E.snapshot(g4));
+  ok(b0.indexOf('data-act="skip"') < 0, '칩 0이어도 세트 정산으로 건너뛰지 않는다');
+  ok(b0.indexOf('data-act="advance"') >= 0, '칩 0이어도 단계 공개 버튼으로 진행');
+  ok(b0.indexOf('보유 칩 없음') >= 0, '칩 0 안내');
+  eq(E.advance(g4), 'flop', '칩 0에서도 플랍 공개');
+  eq(E.advance(g4), 'turn', '칩 0에서도 턴 공개');
+  eq(E.advance(g4), 'river', '칩 0에서도 리버 정산');
+  eq(g4.stage, 4, '칩 0이어도 리버 결과 화면');
+  eq(g4.status, 'playing', '리버 결과를 본 뒤에야 다음 동작');
+  ok(E.render.bar(E.snapshot(g4)).indexOf('결과 확인 →') >= 0, '리버 결과 확인 버튼');
+})();
+
+/* --------------------------------------------- 12. UI 조각 · 애니메이션 훅 */
+group('12. 2·6·9쌍 그리드와 전환 훅');
+(function () {
+  ['easy', 'normal', 'hell'].forEach(function (d) {
+    var g = E.createGame({ difficulty: d, seed: 'ui-' + d, samples: 1000 });
+    var s = E.snapshot(g);
+    var handsHtml = E.render.hands(s);
+    var expectClass = d === 'easy' ? 'hands n-2' : (d === 'hell' ? 'hands n-9' : 'hands"');
+    ok(handsHtml.indexOf(expectClass) >= 0, d + ': 그리드 클래스 (' + expectClass + ')');
+    eq((handsHtml.match(/class="hand[ "']/g) || []).length, E.DIFFICULTIES[d].hands, d + ': 핸드 카드 ' + E.DIFFICULTIES[d].hands + '개');
+    ok(handsHtml.indexOf('style="--i:0"') >= 0, d + ': 핸드 스태거 인덱스');
+  });
+
+  /* 커뮤니티 공개 연출 훅: 플랍은 3장, 턴·리버는 새 카드만 reveal */
+  var g = E.createGame({ difficulty: 'normal', seed: 'fx', samples: 1200 });
+  var s0 = E.snapshot(g);
+  ok(E.render.hands(s0, { enterHands: true }).indexOf('hands enter') >= 0, '새 게임 핸드 페이드인 훅');
+  E.advance(g);
+  var sFlop = E.snapshot(g);
+  var flopBoard = E.render.board(sFlop, 0);
+  eq((flopBoard.match(/slot on reveal/g) || []).length, 3, '플랍: 3장이 순차 등장');
+  ok(flopBoard.indexOf('--d:0ms') >= 0 && flopBoard.indexOf('--d:150ms') >= 0, '플랍: 75ms 간격 스태거');
+  E.advance(g);
+  var sTurn = E.snapshot(g);
+  var turnBoard = E.render.board(sTurn, 3);
+  eq((turnBoard.match(/slot on reveal/g) || []).length, 1, '턴: 새 1장만 등장');
+  ok(turnBoard.indexOf('--d:0ms') >= 0, '턴: 첫 지연 0');
+  E.advance(g);
+  var sRiver = E.snapshot(g);
+  var riverBoard = E.render.board(sRiver, 4);
+  eq((riverBoard.match(/slot on reveal/g) || []).length, 1, '리버: 새 1장만 등장');
+  ok(E.render.play(sRiver).indexOf('class="result"') >= 0, '리버 결과 패널이 등장');
+
+  /* 베팅 변화 하이라이트 훅 (diff 전달 시 flash / did-bet 클래스) */
+  var s1 = s0;
+  var d1 = { chips: true, stage: true, hands: { 0: { bet: true, odds: false } } };
+  ok(E.render.hand(s1, s1.hands[0], 0, d1).indexOf('did-bet') >= 0,
+    '베팅한 핸드에 눌림 피드백 훅');
+  ok(E.render.hand(s1, s1.hands[0], 0, d1).indexOf('flash') >= 0,
+    '베팅 금액 하이라이트 훅');
+  ok(E.render.hand(s1, s1.hands[0], 0, { chips: false, hands: { 0: { bet: false, odds: true } } }).indexOf('hodds flash') >= 0,
+    '배당 변화 하이라이트 훅');
+  ok(E.render.hud(s1, d1).indexOf('stage-change') >= 0, '단계 배지 전환 훅');
+  ok(E.render.hud(s1, d1).indexOf('class="flash"') >= 0, '보유 칩 하이라이트 훅');
 })();
 
 /* ------------------------------------------------------------ 요약 */

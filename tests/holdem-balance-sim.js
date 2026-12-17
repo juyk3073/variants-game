@@ -1,6 +1,7 @@
 /* 홀덤 다중 핸드 베팅 — 잔고 시뮬레이터
  * 전략별로 10세트(50게임)를 돌려 완주율·최종 칩 분포를 본다.
- * 실행: node tests/holdem-balance-sim.js
+ * 실행: node tests/holdem-balance-sim.js [easy|normal|hell|all] [상환기본] [성장률] [실행수]
+ *   v9: 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍 세 난이도 모두 검증 (all)
  */
 'use strict';
 
@@ -129,18 +130,23 @@ if (require.main === module) {
     ['분산 + 2차/3차 추격', { kind: 'diversify', frac: 0.7, late: { frac: 0.5, k: 1 }, last: { frac: 0.5, k: 1 } }],
     ['무작위 100%', { kind: 'random', frac: 1 }]
   ];
-  var mode = process.argv[2] || 'normal';
+  var arg = process.argv[2] || 'normal';
+  var modes = arg === 'all' ? ['easy', 'normal', 'hell'] : [arg];
   var base = process.argv[3] ? Number(process.argv[3]) : null;
   var growth = process.argv[4] ? Number(process.argv[4]) : null;
   if (base || growth) E.configure({ repayBase: base, repayGrowth: growth });
   var runs = process.argv[5] ? Number(process.argv[5]) : 60;
-  console.log('난이도: ' + mode + ' · 시작 ' + E.START_CHIPS + '칩');
-  console.log('상환표: ' + E.repaymentSchedule().join(' → ') + '  (총 ' + E.totalDebt() + ')');
-  strategies.forEach(function (s) {
-    var t = Date.now();
-    var r = run(s[1], { runs: runs, difficulty: mode });
-    console.log('[' + s[0] + '] 완주 ' + r.cleared + '/' + r.runs +
-      ' (' + Math.round(r.cleared / r.runs * 100) + '%) · 평균 도달 세트 ' + r.avgSet.toFixed(1) +
-      ' · 완주 평균 잔고 ' + Math.round(r.avgChips) + ' · ' + (Date.now() - t) + 'ms');
+  modes.forEach(function (mode) {
+    var label = (E.DIFFICULTIES[mode] ? E.DIFFICULTIES[mode].label + '(' + E.DIFFICULTIES[mode].hands + '쌍)' : mode);
+    console.log('\n난이도: ' + mode + ' ' + label + ' · 시작 ' + E.START_CHIPS + '칩');
+    console.log('상환표: ' + E.repaymentSchedule().join(' → ') + '  (총 ' + E.totalDebt() + ')');
+    console.log('단계별 배당: 1차 ' + E.ODDS_RETURN[1] + '/상한 ' + E.ODDS_CAP[1] + ' · 2차 ' + E.ODDS_RETURN[2] + '/상한 ' + E.ODDS_CAP[2] + ' · 3차 ' + E.ODDS_RETURN[3] + '/상한 ' + E.ODDS_CAP[3]);
+    strategies.forEach(function (s) {
+      var t = Date.now();
+      var r = run(s[1], { runs: runs, difficulty: mode });
+      console.log('[' + s[0] + '] 완주 ' + r.cleared + '/' + r.runs +
+        ' (' + Math.round(r.cleared / r.runs * 100) + '%) · 평균 도달 세트 ' + r.avgSet.toFixed(1) +
+        ' · 완주 평균 잔고 ' + Math.round(r.avgChips) + ' · ' + (Date.now() - t) + 'ms');
+    });
   });
 }

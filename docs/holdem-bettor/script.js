@@ -1,8 +1,12 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v2
- * 표준 52장 덱, 5·6·7쌍 핸드 + 커뮤니티 5장.
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v9
+ * 표준 52장 덱, 2·6·9쌍 핸드 + 커뮤니티 5장.
  * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
- * v2: 승률(%) 화면에서 완전 삭제(배당률만 노출), 단계 격차 확대(1차 1.18/상한 22,
- *     2차 0.70/7, 3차 0.45/3.5 + 단계별 최대 비율), 리버 결과를 모달 대신 테이블
+ * v9: 난이도별 쌍 수를 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍으로 변경(2쌍은 하한/계수로
+ *     1차 ~2.3 / 2차 ~1.4 / 3차 ~1.05 배, 9쌍은 1차 상한을 32배로 넓혀 약한 핸드
+ *     변별력 확보). 리버 정산 뒤에는 플레이어가 하단 버튼(결과 확인 / 세트 정산
+ *     확인)을 직접 눌러야 다음 게임·상환·파산 모달로 넘어가고, 파산 모달에는
+ *     마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)을 표시한다.
+ * v2: 승률(%) 화면에서 완전 삭제(배당률만 노출), 리버 결과를 모달 대신 테이블
  *     패널로 바꿔 커뮤니티·핸드·최종 족보·단계별 정산을 천천히 보게 함.
  * 5게임 = 1세트, 10세트 상환.
  * 엔진(순수 로직) + UI. Node에서 require할 수 있도록 DOM 코드는 boot() 안에 둔다.
@@ -33,10 +37,11 @@
   var REPAY_BASE = 300;       // 1세트 상환액
   var REPAY_GROWTH = 1.5;     // 세트마다 상환액 증가율
 
+  /* v9: 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍 */
   var DIFFICULTIES = {
-    easy:   { key: 'easy',   hands: 5, label: '쉬움', note: '5쌍 · 초보용' },
+    easy:   { key: 'easy',   hands: 2, label: '쉬움', note: '2쌍 · 초보용' },
     normal: { key: 'normal', hands: 6, label: '보통', note: '6쌍 · 표준' },
-    hell:   { key: 'hell',   hands: 7, label: '지옥', note: '7쌍 · 고난도' }
+    hell:   { key: 'hell',   hands: 9, label: '지옥', note: '9쌍 · 고난도' }
   };
 
   var STAGES = [
@@ -50,12 +55,14 @@
    *  - odds = clamp(ODDS_RETURN[stage] / 승률, 하한, 상한)
    *  - ODDS_RETURN 과 상·하한이 모두 단계별로 크게 내려가므로
    *    같은 핸드·같은 승률에서 항상 1차 ≫ 2차 ≫ 3차 가 성립한다.
-   *  - 1차 반환율 1.18 — 크게 벌 수 있는 대신 상한 22배.
-   *    2차 0.70(상한 7배), 3차 0.45(상한 3.5배) — 늦게 타면 확실히 적게 먹는다.
+   *  - 1차 반환율 1.18 — 크게 벌 수 있는 대신 상한 32배(9쌍의 약한 핸드까지 변별).
+   *    2차 0.70(상한 9배), 3차 0.45(상한 4.5배) — 늦게 타면 확실히 적게 먹는다.
+   *  - 하한은 1.20 > 1.10 > 1.05 로 단계마다 내려가 1차>2차>3차를 항상 유지한다.
+   *    2쌍(승률 ~1/2)에서는 1차 2.36 · 2차 1.40 · 3차 1.05 로 격차가 보인다.
    *  - 승률(%)은 화면에 절대 노출하지 않는다. 배당률만 보고 판단한다. */
   var ODDS_RETURN = [0, 1.18, 0.70, 0.45];
-  var ODDS_FLOOR  = [0, 1.20, 1.05, 1.02];
-  var ODDS_CAP    = [0, 22, 7, 3.5];
+  var ODDS_FLOOR  = [0, 1.20, 1.10, 1.05];
+  var ODDS_CAP    = [0, 32, 9, 4.5];
   /* 앞 단계 대비 최대 배당 비율. 승률이 같으면 0.70/1.18 = 0.59, 0.45/0.70 = 0.64
    * 로 이미 크게 깎이지만, 플랍·턴에서 핸드가 살아나 승률이 올라간 경우에도
    * 배당이 '앞 단계 × 0.62' 를 넘지 못하게 막아 단계 격차를 항상 눈에 보이게 한다. */
@@ -472,14 +479,16 @@
        * 앞 단계에 건 칩은 앞 단계 배당으로 고정되므로 손해는 없다. */
       var prev = stage > 1 ? hand.odds[stage - 2] : 0;
       if (o > 0) {
+        var lo = ODDS_FLOOR[stage];
         var hi = ODDS_CAP[stage];
         if (prev > 0) {
           var gapHi = Math.round(prev * ODDS_GAP[stage] * 100) / 100;
           if (gapHi < hi) hi = gapHi;
         }
-        if (hi < 1.01) hi = 1.01;
-        var lo = ODDS_FLOOR[stage];
-        if (lo > hi) lo = hi;
+        /* 2쌍처럼 배당이 낮은 구간에서는 단계 격차 상한이 하한 아래로 내려간다.
+         * 이때는 하한을 지킨다 — 하한이 1.20 > 1.10 > 1.05 로 내려가므로
+         * 1차 > 2차 > 3차 격차는 그대로 유지된다. */
+        if (hi < lo) hi = lo;
         if (o > hi) o = hi;
         if (o < lo) o = lo;
         o = Math.round(o * 100) / 100;
@@ -590,7 +599,9 @@
     g.log.push({
       set: g.setIndex, game: g.gameIndex,
       stake: totalStake(g), payout: g.payout,
-      winnerLabel: g.hands[g.winners[0]] ? g.hands[g.winners[0]].label : ''
+      winnerLabel: g.hands[g.winners[0]] ? g.hands[g.winners[0]].label : '',
+      winnerFull: g.hands[g.winners[0]] ? handLabelFull(g.hands[g.winners[0]].score) : '',
+      winners: g.winners.length
     });
   }
 
@@ -644,6 +655,7 @@
         winner: h.winner
       };
     });
+    var last = g.log.length ? g.log[g.log.length - 1] : null;
     return {
       difficulty: g.difficulty,
       handsCount: g.handsCount,
@@ -662,7 +674,14 @@
       winners: g.winners.slice(),
       status: g.status,
       paidTotal: g.paidTotal,
-      totalDebt: totalDebt()
+      totalDebt: totalDebt(),
+      /* 방금 끝난 마지막 판 요약 — 파산 모달의 맥락 표시용. */
+      lastGame: last ? {
+        set: last.set, game: last.game,
+        stake: last.stake, payout: last.payout,
+        winnerLabel: last.winnerLabel, winnerFull: last.winnerFull,
+        winners: last.winners
+      } : null
     };
   }
 
@@ -713,8 +732,10 @@
   }
 
   /* --------------------------------------------------------------- HUD */
-  function hudHtml(s) {
+  function hudHtml(s, diff) {
     var st = s.stage <= 3 ? STAGES[s.stage] : { name: '리버 · 정산', hint: '커뮤니티 5장 공개' };
+    var chipFlash = diff && diff.chips ? ' class="flash"' : '';
+    var stageCls = diff && diff.stage ? ' stage-change' : '';
     return [
       '<div class="hud-top">',
       '<span class="brand">HOLDEM<span>DEBT</span></span>',
@@ -727,19 +748,25 @@
       '<div class="stat"><span>세트</span><b>' + s.setIndex + '<i>/' + s.sets + '</i></b></div>',
       '<div class="stat"><span>게임</span><b>' + s.gameIndex + '<i>/' + s.gamesPerSet + '</i></b></div>',
       '<div class="stat"><span>상환 목표</span><b>' + fmt(s.need) + '</b></div>',
-      '<div class="stat gold"><span>보유 칩</span><b>' + fmt(s.chips) + '</b></div>',
+      '<div class="stat gold"><span>보유 칩</span><b' + chipFlash + '>' + fmt(s.chips) + '</b></div>',
       '</div>',
-      '<div class="hud-stage"><span class="stage-badge">' + st.name + '</span>' +
+      '<div class="hud-stage' + stageCls + '"><span class="stage-badge">' + st.name + '</span>' +
       '<span class="stage-hint">' + st.hint + '</span></div>'
     ].join('');
   }
 
   /* --------------------------------------------------------- 보드/핸드 */
-  function boardHtml(s) {
+  function boardHtml(s, revealFrom) {
     var slots = '';
     for (var i = 0; i < 5; i++) {
-      if (i < s.revealed) slots += '<span class="slot on">' + cardHtml(s.community[i]) + '</span>';
-      else slots += '<span class="slot">' + backHtml() + '</span>';
+      if (i < s.revealed) {
+        var isNew = revealFrom != null && i >= revealFrom;
+        var d = isNew ? ((i - revealFrom) * 75) : 0;
+        slots += '<span class="slot on' + (isNew ? ' reveal' : '') + '"' +
+          (isNew ? ' style="--d:' + d + 'ms"' : '') + '>' + cardHtml(s.community[i]) + '</span>';
+      } else {
+        slots += '<span class="slot">' + backHtml() + '</span>';
+      }
     }
     var best = 0;
     for (var h = 0; h < s.hands.length; h++) {
@@ -763,7 +790,7 @@
       '</section>';
   }
 
-  function handHtml(s, h, i) {
+  function handHtml(s, h, i, diff) {
     var open = s.stage <= 3;
     var cur = Math.min(s.stage, 3);
     var odds = h.odds[cur - 1] || 0;
@@ -771,18 +798,22 @@
     var sealed = open && odds > 0 && odds <= 1;
     var locked = h.bets[0] * h.odds[0] + h.bets[1] * h.odds[1] + h.bets[2] * h.odds[2];
     var staked = h.bets[0] + h.bets[1] + h.bets[2] > 0;
+    var d = diff && diff.hands ? diff.hands[i] : null;
+    var betChanged = !!(d && d.bet);
+    var oddsChanged = !!(d && d.odds);
 
     var cls = 'hand';
     if (dead || sealed) cls += ' dead';
     if (s.stage === 4) cls += h.winner ? ' won' : (staked ? ' lost' : '');
     if (staked) cls += ' staked';
+    if (betChanged) cls += ' did-bet';
 
     var betParts = [];
     for (var st = 0; st < 3; st++) {
       if (h.bets[st] > 0) {
         var mark = '';
         if (s.stage === 4) mark = h.winner ? ' hit' : ' miss';
-        betParts.push('<span class="bp' + mark + '"><i>' + STAGES[st + 1].short + '</i>' + fmt(h.bets[st]) + '</span>');
+        betParts.push('<span class="bp' + mark + (betChanged ? ' flash' : '') + '"><i>' + STAGES[st + 1].short + '</i>' + fmt(h.bets[st]) + '</span>');
       }
     }
     var betLine = betParts.length ? betParts.join('') : '<span class="bp none">베팅 없음</span>';
@@ -800,8 +831,8 @@
             : '적중 · 베팅 없음')
           : '회수 없음') + '</div>';
     } else {
-      top = '<span class="hodds' + (open ? '' : ' dim') + '">' + (dead ? '탈락' : oddsText(odds)) + '</span>';
-      sub = '<div class="hret">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
+      top = '<span class="hodds' + (open ? '' : ' dim') + (oddsChanged ? ' flash' : '') + '">' + (dead ? '탈락' : oddsText(odds)) + '</span>';
+      sub = '<div class="hret' + (betChanged ? ' flash' : '') + '">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
     }
 
     var quick = '';
@@ -818,7 +849,7 @@
       quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
     }
 
-    return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '">' +
+    return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '" style="--i:' + i + '">' +
       '<div class="hand-top"><span class="hid">H' + (i + 1) + '</span>' + top + '</div>' +
       '<div class="pcards">' + cardHtml(h.cards[0]) + cardHtml(h.cards[1]) + '</div>' +
       sub +
@@ -827,10 +858,13 @@
       '</div>';
   }
 
-  function handsHtml(s) {
+  function handsHtml(s, opts) {
+    opts = opts || {};
+    var n = s.hands.length;
+    var cls = 'hands' + (n >= 9 ? ' n-9' : (n <= 2 ? ' n-2' : '')) + (opts.enterHands ? ' enter' : '');
     var out = '';
-    for (var i = 0; i < s.hands.length; i++) out += handHtml(s, s.hands[i], i);
-    return '<section class="hands">' + out + '</section>';
+    for (var i = 0; i < n; i++) out += handHtml(s, s.hands[i], i, opts.diff);
+    return '<section class="' + cls + '">' + out + '</section>';
   }
 
   /* ------------------------------------------------------ 리버 결과 패널 */
@@ -857,7 +891,7 @@
           '</span>';
       }
       var staked = h.bets[0] + h.bets[1] + h.bets[2];
-      return '<div class="rrow' + (h.winner ? ' win' : '') + '">' +
+      return '<div class="rrow' + (h.winner ? ' win' : '') + '" style="--i:' + i + '">' +
         '<div class="rtop">' +
         '<span class="rh">H' + (i + 1) + '</span>' +
         '<span class="rcards">' + miniCards(h.cards) + '</span>' +
@@ -891,6 +925,52 @@
       '</section>';
   }
 
+  /* -------------------------------------------- 세트 정산 · 파산 모달 내용 */
+  /* 마지막 판 요약 한 줄 — 승자 족보 · 총 배팅 · 회수 · (파산 시) 부족 금액. */
+  function lastGameLineHtml(s, withShort) {
+    var last = s.lastGame;
+    if (!last) return '';
+    var win = esc(last.winnerFull || last.winnerLabel || '—');
+    if (last.winners > 1) win = '스플릿 · ' + win;
+    return '<p class="m-last"><span class="m-last-tag">마지막 ' + last.game + '게임</span> ' +
+      '<b>' + win + '</b> 승리 · 총 배팅 <b>' + fmt(last.stake) + '</b> · 회수 <b>' + fmt(last.payout) + '</b>' +
+      (withShort ? ' · <b class="bad">' + fmt(Math.max(0, s.need - s.chips)) + '칩 부족</b>' : '') +
+      '</p>';
+  }
+
+  function settleHtml(s) {
+    if (s.chips < s.need) return bankruptHtml(s);
+    return '<p class="m-kicker">' + s.setIndex + '세트 종료</p>' +
+      '<h2 class="m-title">빚 상환</h2>' +
+      '<div class="m-money">' +
+      '<div><span>상환액</span><b>' + fmt(s.need) + '</b></div>' +
+      '<div><span>보유</span><b class="gold-t">' + fmt(s.chips) + '</b></div>' +
+      '<div><span>남는 칩</span><b>' + fmt(s.chips - s.need) + '</b></div>' +
+      '</div>' +
+      lastGameLineHtml(s, false) +
+      '<p class="m-note">상환하면 초과분은 다음 세트로 넘어갑니다. ' +
+      (s.setIndex < s.sets ? '다음은 ' + fmt(repaymentForSet(s.setIndex + 1)) + '칩.' : '마지막 세트입니다.') + '</p>' +
+      '<button type="button" class="btn primary big" data-act="repay">' + fmt(s.need) + ' 상환하고 ' +
+      (s.setIndex < s.sets ? (s.setIndex + 1) + '세트 시작' : '청산') + '</button>';
+  }
+
+  function bankruptHtml(s) {
+    var short = Math.max(0, s.need - s.chips);
+    var lastLine = lastGameLineHtml(s, true);
+    if (!lastLine) lastLine = '<p class="m-last"><b class="bad">' + fmt(short) + '칩 부족</b></p>';
+    return '<p class="m-kicker">' + s.setIndex + '세트</p>' +
+      '<h2 class="m-title bad">파산</h2>' +
+      '<div class="m-money">' +
+      '<div><span>보유</span><b class="bad">' + fmt(s.chips) + '</b></div>' +
+      '<div><span>상환액</span><b>' + fmt(s.need) + '</b></div>' +
+      '<div><span>부족</span><b class="bad">' + fmt(short) + '</b></div>' +
+      '</div>' +
+      lastLine +
+      '<p class="m-note">마지막 판까지의 결과를 확인했습니다. 갚은 빚 ' + fmt(s.paidTotal) +
+      ' · 여기서 빚이 끝납니다. 다시 앉을 수는 있습니다.</p>' +
+      '<button type="button" class="btn primary big" data-act="restart">다시 시작</button>';
+  }
+
   /* --------------------------------------------------------------- 바 */
   function barHtml(s) {
     if (s.status === 'bankrupt' || s.status === 'cleared') {
@@ -902,30 +982,39 @@
     if (s.stage === 4) {
       var winTxt = s.winners.length > 1 ? '스플릿 · ' : '';
       winTxt += s.winners.length ? handLabelFull(s.hands[s.winners[0]].score) : '정산';
+      /* 리버 결과는 플레이어가 직접 버튼을 눌러야 다음 게임·세트 정산으로 넘어간다. */
+      var nextLabel = s.gameIndex >= s.gamesPerSet ? '세트 정산 확인' : '결과 확인';
       return '<div class="bar-info"><span>결과 <b>' + winTxt + '</b></span>' +
         '<span>회수 <b class="gold-t">' + fmt(s.payout) + '</b> · 보유 <b>' + fmt(s.chips) + '</b></span></div>' +
         '<div class="bar-btns"><button type="button" class="btn primary" data-act="next">' +
-        (s.gameIndex < s.gamesPerSet ? '다음 게임 (' + (s.gameIndex + 1) + '/' + s.gamesPerSet + ')' : '세트 정산') +
-        ' →</button></div>';
+        nextLabel + ' →</button></div>';
     }
     var stageStakeVal = 0;
     for (var i = 0; i < s.hands.length; i++) {
       if (s.stage >= 1 && s.stage <= 3) stageStakeVal += s.hands[i].bets[s.stage - 1];
     }
-    if (s.chips <= 0) {
-      return '<div class="bar-info"><span class="warn">칩이 없습니다</span><span>베팅할 수 없습니다</span></div>' +
-        '<div class="bar-btns"><button type="button" class="btn primary" data-act="skip">세트 정산으로</button></div>';
+    var noChips = s.chips <= 0;
+    var info;
+    if (noChips) {
+      /* 칩이 0이어도 리버 결과를 건너뛰지 않는다 — 단계 공개 버튼으로 끝까지 진행. */
+      info = '<div class="bar-info"><span class="warn">보유 칩 없음</span>' +
+        '<span>추가 베팅 불가 · ' + (s.stage === 3 ? '리버 정산 확인' : stageLabel) + '으로 진행</span></div>';
+    } else {
+      info = '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
+        '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>';
     }
-    return '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
-      '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>' +
-      '<div class="bar-btns">' +
-      '<button type="button" class="btn ghost" data-act="clear">초기화</button>' +
+    var clearBtn = stageStakeVal > 0
+      ? '<button type="button" class="btn ghost" data-act="clear">초기화</button>'
+      : '';
+    return info +
+      '<div class="bar-btns">' + clearBtn +
       '<button type="button" class="btn primary" data-act="advance">' + stageLabel + ' →</button>' +
       '</div>';
   }
 
-  function playHtml(s) {
-    return boardHtml(s) + (s.stage === 4 ? resultHtml(s) : '') + handsHtml(s);
+  function playHtml(s, opts) {
+    opts = opts || {};
+    return boardHtml(s, opts.revealFrom) + (s.stage === 4 ? resultHtml(s) : '') + handsHtml(s, opts);
   }
 
   /* ======================================================================
@@ -1004,6 +1093,7 @@
 
     function renderStart() {
       S.game = null;
+      S.prev = null;
       hud.hidden = true;
       bar.hidden = true;
       closeModal();
@@ -1011,16 +1101,17 @@
         '<section class="start">',
         '<p class="kicker">52-CARD · MULTI-HAND BETTING</p>',
         '<h1 class="title">홀덤 다중 핸드<em>빚 상환 10세트</em></h1>',
-        '<p class="lead">한 덱에서 <b>6쌍</b>의 핸드를 나눠 받고, 이길 것 같은 쌍에 배팅합니다. ' +
-        '커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
+        '<p class="lead">한 덱에서 고른 난이도의 핸드를 나눠 받습니다 — <b>쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍</b>. ' +
+        '이길 것 같은 쌍에 배팅하고, 커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
         '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<ul class="rules">',
-        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 배당 최대 22배</li>',
-        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 7배로 뚝</li>',
-        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 3.5배</li>',
-        '<li><b>리버</b> 5장째 공개 후 테이블에서 바로 족보·단계별 정산 확인</li>',
+        '<li><b>난이도</b> 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍</li>',
+        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 배당 최대 32배(2쌍 ~2.3배)</li>',
+        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝(2쌍 ~1.4배)</li>',
+        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
+        '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '</ul>',
         '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·배당률만 보고 직접 판단하세요. ' +
@@ -1031,50 +1122,76 @@
       ].join('');
     }
 
-    function renderPlay() {
+    /* 직전 스냅샷과 비교해 바뀐 칸을 표시 — 칩·베팅·배당 하이라이트용. */
+    function diffSnap(prev, cur) {
+      if (!prev) return null;
+      if (prev.setIndex !== cur.setIndex || prev.gameIndex !== cur.gameIndex || prev.hands.length !== cur.hands.length) return null;
+      var d = { chips: prev.chips !== cur.chips, stage: prev.stage !== cur.stage, hands: {} };
+      for (var i = 0; i < cur.hands.length; i++) {
+        var a = prev.hands[i], b = cur.hands[i];
+        var bet = JSON.stringify(a.bets) !== JSON.stringify(b.bets);
+        var odds = JSON.stringify(a.odds) !== JSON.stringify(b.odds);
+        if (bet || odds) d.hands[i] = { bet: bet, odds: odds };
+      }
+      return d;
+    }
+
+    function renderPlay(opts) {
       var g = S.game;
       if (!g) return renderStart();
+      opts = opts || {};
       var s = snapshot(g);
+      var diff = diffSnap(S.prev, s);
+      if (diff && !diff.chips && !diff.stage && !Object.keys(diff.hands).length) diff = null;
       hud.hidden = false;
       bar.hidden = false;
-      hud.innerHTML = hudHtml(s);
-      view.innerHTML = playHtml(s);
+      hud.innerHTML = hudHtml(s, diff);
+      view.innerHTML = playHtml(s, {
+        revealFrom: opts.revealFrom,
+        enterHands: opts.enterHands,
+        diff: diff
+      });
       bar.innerHTML = barHtml(s);
+      S.prev = s;
     }
 
     /* ------------------------------------------------------------- 모달 */
+    var modalTimer = null;
+
     function openModal(html, cls) {
+      if (modalTimer) { clearTimeout(modalTimer); modalTimer = null; }
       modal.hidden = false;
       modal.className = 'modal-root' + (cls ? ' ' + cls : '');
       modal.innerHTML = '<div class="sheet">' + html + '</div>';
     }
 
-    function closeModal() {
-      modal.hidden = true;
-      modal.innerHTML = '';
+    function closeModal(immediate) {
+      if (modal.hidden) { modal.innerHTML = ''; return; }
+      if (immediate === true) {
+        if (modalTimer) { clearTimeout(modalTimer); modalTimer = null; }
+        modal.hidden = true;
+        modal.className = 'modal-root';
+        modal.innerHTML = '';
+        return;
+      }
+      /* 닫힘은 fade + slide-down 뒤에 숨긴다. 그 사이 다시 열리면 openModal이 타이머를 취소. */
+      modal.classList.remove('closing');
+      void modal.offsetWidth;
+      modal.classList.add('closing');
+      if (modalTimer) clearTimeout(modalTimer);
+      modalTimer = setTimeout(function () {
+        modal.hidden = true;
+        modal.className = 'modal-root';
+        modal.innerHTML = '';
+        modalTimer = null;
+      }, 190);
     }
 
     function showSettle() {
       var g = S.game;
-      var need = setNeed(g);
-      var enough = g.chips >= need;
-      var body = '<p class="m-kicker">' + g.setIndex + '세트 종료</p>' +
-        '<h2 class="m-title">' + (enough ? '빚 상환' : '상환 실패') + '</h2>' +
-        '<div class="m-money">' +
-        '<div><span>상환액</span><b>' + fmt(need) + '</b></div>' +
-        '<div><span>보유</span><b class="' + (enough ? 'gold-t' : 'bad') + '">' + fmt(g.chips) + '</b></div>' +
-        '<div><span>남는 칩</span><b>' + (enough ? fmt(g.chips - need) : '—') + '</b></div>' +
-        '</div>';
-      if (enough) {
-        body += '<p class="m-note">상환하면 초과분은 다음 세트로 넘어갑니다. ' +
-          (g.setIndex < SETS ? '다음은 ' + fmt(repaymentForSet(g.setIndex + 1)) + '칩.' : '마지막 세트입니다.') + '</p>' +
-          '<button type="button" class="btn primary big" data-act="repay">' + fmt(need) + ' 상환하고 ' +
-          (g.setIndex < SETS ? (g.setIndex + 1) + '세트 시작' : '청산') + '</button>';
-      } else {
-        body += '<p class="m-note">' + fmt(need - g.chips) + '칩이 모자랍니다. 빚을 갚지 못하면 게임은 끝납니다.</p>' +
-          '<button type="button" class="btn danger big" data-act="bankrupt">파산 확인</button>';
-      }
-      openModal(body);
+      if (!g) return;
+      /* 칩이 모자라면 바로 파산 모달로 — 마지막 판 요약이 함께 보인다. */
+      openModal(settleHtml(snapshot(g)));
     }
 
     function showVictory() {
@@ -1093,28 +1210,21 @@
 
     function showBankrupt() {
       var g = S.game;
-      openModal('<p class="m-kicker">' + g.setIndex + '세트</p>' +
-        '<h2 class="m-title bad">파산</h2>' +
-        '<div class="m-money">' +
-        '<div><span>보유</span><b class="bad">' + fmt(g.chips) + '</b></div>' +
-        '<div><span>필요</span><b>' + fmt(setNeed(g)) + '</b></div>' +
-        '<div><span>갚은 빚</span><b>' + fmt(g.paidTotal) + '</b></div>' +
-        '</div>' +
-        '<p class="m-note">여기서 빚이 끝납니다. 다시 앉을 수는 있습니다.</p>' +
-        '<button type="button" class="btn primary big" data-act="restart">다시 시작</button>');
+      if (!g) return;
+      openModal(bankruptHtml(snapshot(g)));
     }
 
     function showHelp() {
       openModal('<p class="m-kicker">게임 방법</p><h2 class="m-title">홀덤 다중 핸드</h2>' +
         '<ol class="m-list">' +
-        '<li>한 덱을 섞어 <b>6쌍</b>(쉬움 5 · 지옥 7)의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
+        '<li>한 덱을 섞어 <b>2쌍(쉬움) · 6쌍(보통) · 9쌍(지옥)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
-        '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 22배).</li>' +
-        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 7배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
-        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 3.5배, 늦게 타면 조금만 먹습니다.</li>' +
-        '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 가장 센 핸드가 이기고, 동률이면 나눠 갖습니다.</li>' +
+        '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배).</li>' +
+        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 9배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
+        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
+        '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
         '<li>회수 = Σ(단계별 베팅 × 그 단계에 고정된 배당).</li>' +
-        '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 10세트를 넘기면 청산.</li>' +
+        '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 파산 모달에는 방금 끝난 마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)이 함께 표시됩니다. 10세트를 넘기면 청산.</li>' +
         '</ol>' +
         '<button type="button" class="btn ghost big" data-act="close">닫기</button>');
     }
@@ -1131,42 +1241,35 @@
     function doAdvance() {
       var g = S.game;
       if (!g || g.status !== 'playing' || g.stage > 3) return;
+      var before = g.revealed;
       var step = advance(g);
-      renderPlay();
+      /* 새로 공개된 커뮤니티 카드만 순차 등장(revealFrom). */
+      renderPlay({ revealFrom: g.revealed > before ? before : null });
       if (step === 'river') {
         /* 리버 결과는 모달로 덮지 않는다 — 테이블 위 패널에서 천천히 본 뒤
-         * 아래 '다음 게임'으로 넘어간다. */
+         * 아래 결과 확인 버튼을 눌러야 세트 정산·파산 모달로 넘어간다. */
         try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
       }
     }
 
     function doNext() {
       var g = S.game;
-      if (!g) return;
+      if (!g || g.status !== 'playing' || g.stage !== 4) return;
       closeModal();
       var r = nextGame(g);
       if (r === 'setcleared') { renderPlay(); showSettle(); return; }
-      renderPlay();
+      if (r === 'next') renderPlay({ enterHands: true });
     }
 
     function doRepay() {
       var g = S.game;
+      if (!g) return;
       var res = repaySet(g);
       if (!res) return;
-      if (res.status === 'bankrupt') { renderPlay(); showBankrupt(); return; }
-      if (res.status === 'cleared') { renderPlay(); showVictory(); return; }
+      if (res.status === 'bankrupt') { closeModal(); renderPlay(); showBankrupt(); return; }
+      if (res.status === 'cleared') { closeModal(); renderPlay(); showVictory(); return; }
       closeModal();
-      renderPlay();
-    }
-
-    function doSkip() {
-      var g = S.game;
-      if (!g || g.status !== 'playing') return;
-      while (g.stage < 4) advance(g);
-      g.gameIndex = GAMES_PER_SET;
-      g.status = 'setcleared';
-      renderPlay();
-      showSettle();
+      renderPlay({ enterHands: true });
     }
 
     function askQuit() {
@@ -1189,7 +1292,7 @@
         var a = act.getAttribute('data-act');
         if (a === 'start') {
           S.game = createGame({ difficulty: S.difficulty });
-          renderPlay();
+          renderPlay({ enterHands: true });
           return;
         }
         if (a === 'diff') S.difficulty = act.getAttribute('data-diff');
@@ -1213,7 +1316,6 @@
       if (a === 'advance') doAdvance();
       if (a === 'clear') { clearStageBets(S.game); renderPlay(); }
       if (a === 'next') doNext();
-      if (a === 'skip') doSkip();
       if (a === 'restart') renderStart();
     });
 
@@ -1241,6 +1343,7 @@
     ODDS_RETURN: ODDS_RETURN,
     ODDS_FLOOR: ODDS_FLOOR,
     ODDS_CAP: ODDS_CAP,
+    ODDS_GAP: ODDS_GAP,
     PREFLOP_SAMPLES: PREFLOP_SAMPLES,
 
     mulberry32: mulberry32,
@@ -1289,6 +1392,8 @@
       bar: barHtml,
       result: resultHtml,
       play: playHtml,
+      settle: settleHtml,
+      bankrupt: bankruptHtml,
       stageReturns: stageReturns
     },
     fmt: fmt,
