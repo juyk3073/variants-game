@@ -631,9 +631,20 @@ body {
 .rrow + .rrow { margin-top: 5px; }
 .rrow .rtop {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+.rrow .rh {
+  font: 600 9.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.rrow.win .rh { color: var(--gold); }
+.rnone {
+  margin-top: 4px;
+  font-size: 9.5px;
+  color: rgba(143, 166, 154, 0.65);
 }
 .rrow .rcards { display: flex; gap: 2px; }
 .rrow .rcards .pcard.mini { width: 24px; }

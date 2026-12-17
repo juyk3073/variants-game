@@ -857,12 +857,15 @@
       var staked = h.bets[0] + h.bets[1] + h.bets[2];
       return '<div class="rrow' + (h.winner ? ' win' : '') + '">' +
         '<div class="rtop">' +
+        '<span class="rh">H' + (i + 1) + '</span>' +
         '<span class="rcards">' + miniCards(h.cards) + '</span>' +
         '<span class="rlabel">' + handLabelFull(h.score) +
         (h.winner ? '<b class="tag">' + (split ? '적중 · 나눔' : '적중') + '</b>' : '') + '</span>' +
         '<span class="rret">' + (h.winner ? (staked ? signed(h.ret) : '—') : (staked ? signed(-staked) : '—')) + '</span>' +
         '</div>' +
-        '<div class="rstages">' + cells + '</div>' +
+        (staked > 0
+          ? '<div class="rstages">' + cells + '</div>'
+          : '<div class="rnone">베팅 없음</div>') +
         '</div>';
     }).join('');
   }
