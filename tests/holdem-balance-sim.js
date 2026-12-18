@@ -1,7 +1,8 @@
 /* 홀덤 다중 핸드 베팅 — 잔고 시뮬레이터
  * 전략별로 10세트(50게임)를 돌려 완주율·최종 칩 분포를 본다.
- * 실행: node tests/holdem-balance-sim.js [easy|normal|hell|all] [상환기본] [성장률] [실행수]
+ * 실행: node tests/holdem-balance-sim.js [easy|normal4|normal|hell|all] [상환기본] [성장률] [실행수]
  *   v9: 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍 세 난이도 모두 검증 (all)
+ *   v17: 일반 4쌍(normal4) 추가 — 2·4·6·9쌍 네 난이도 모두 검증 (all)
  */
 'use strict';
 
@@ -131,7 +132,7 @@ if (require.main === module) {
     ['무작위 100%', { kind: 'random', frac: 1 }]
   ];
   var arg = process.argv[2] || 'normal';
-  var modes = arg === 'all' ? ['easy', 'normal', 'hell'] : [arg];
+  var modes = arg === 'all' ? ['easy', 'normal4', 'normal', 'hell'] : [arg];
   var base = process.argv[3] ? Number(process.argv[3]) : null;
   var growth = process.argv[4] ? Number(process.argv[4]) : null;
   if (base || growth) E.configure({ repayBase: base, repayGrowth: growth });

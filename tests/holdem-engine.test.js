@@ -1122,9 +1122,17 @@ group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유
   eq(E.nextGame(g2w), 'next', '2차 올인 회복 → 다음 게임');
   eq(g2w.gameIndex, 2, '게임 2/5');
 
-  /* 14-6. 3차(턴) 올인 → 다음이 바로 리버라 한 번에 리버 정산 */
-  var g3 = E.createGame({ difficulty: 'easy', seed: 'v11-turn-allin', samples: 800 });
-  E.advance(g3); E.advance(g3);
+  /* 14-6. 3차(턴) 올인 → 다음이 바로 리버라 한 번에 리버 정산
+   * (v17: 턴에서 승부가 확정된 시드는 3차 베팅이 막히므로 비확정 시드를 고른다) */
+  var g3 = null;
+  for (var n3 = 0; n3 < 100; n3++) {
+    var cand3 = E.createGame({ difficulty: 'easy', seed: 'v11-turn-allin-' + n3, samples: 800 });
+    E.advance(cand3); E.advance(cand3);
+    if (cand3.decidedEarly) continue;
+    if (cand3.hands.some(function (h) { return h.odds[2] > 1; })) { g3 = cand3; break; }
+  }
+  ok(!!g3, '3차 비확정 턴 시드 준비');
+  if (!g3) g3 = E.createGame({ difficulty: 'easy', seed: 'v11-turn-allin', samples: 800 });
   eq(g3.stage, 3, '3차 · 턴 단계');
   var bi = -1;
   for (var k = 0; k < g3.hands.length; k++) if (g3.hands[k].odds[2] > 1) { bi = k; break; }
@@ -1496,9 +1504,9 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('2').indexOf('♠♣ 검정') >= 0 && E.colorModeDesc('2').indexOf('♥♦ 빨강') >= 0, '2색 설명 = ♠♣ 검정 · ♥♦ 빨강');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
-  /* 17-6. 캐시 쿼리 v=16 (v16에서 올림) */
-  ok(/style\.css\?v=16/.test(htmlFile), 'index.html style.css?v=16');
-  ok(/script\.js\?v=16/.test(htmlFile), 'index.html script.js?v=16');
+  /* 17-6. 캐시 쿼리 v=17 (v17에서 올림) */
+  ok(/style\.css\?v=17/.test(htmlFile), 'index.html style.css?v=17');
+  ok(/script\.js\?v=17/.test(htmlFile), 'index.html script.js?v=17');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1510,9 +1518,9 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var css = fs.readFileSync(path.join(dir, 'style.css'), 'utf8');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
-  /* 18-1. 캐시 쿼리 v=16 + BGM 파일 */
-  ok(/style\.css\?v=16/.test(htmlFile), 'index.html style.css?v=16');
-  ok(/script\.js\?v=16/.test(htmlFile), 'index.html script.js?v=16');
+  /* 18-1. 캐시 쿼리 v=17 + BGM 파일 */
+  ok(/style\.css\?v=17/.test(htmlFile), 'index.html style.css?v=17');
+  ok(/script\.js\?v=17/.test(htmlFile), 'index.html script.js?v=17');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1586,6 +1594,268 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(/\.hud-tools\s*\{[^}]*flex-wrap:\s*nowrap/.test(css), 'CSS: HUD 도구 한 줄 고정');
   ok(/\.brand\s*\{[^}]*white-space:\s*nowrap/.test(css), 'CSS: 브랜드 줄바꿈 없음');
   ok(/\.sound-btn\s*\{[^}]*display:\s*inline-flex/.test(css), 'CSS: 사운드 버튼 컴팩트 인라인');
+})();
+
+/* ---------------------------------- 19. v17 승부 확정 · 4쌍 난이도 */
+group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난이도');
+(function () {
+  var fs = require('fs');
+  var css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'style.css'), 'utf8');
+  var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
+
+  function handChunk(html, i) {
+    var key = 'style="--i:' + i + '"';
+    var start = html.indexOf(key);
+    if (start < 0) return '';
+    var next = html.indexOf('style="--i:', start + key.length);
+    return html.slice(start, next < 0 ? html.length : next);
+  }
+  function findDecidedSeed(diff, wantStage, samples, base, max) {
+    for (var n = 0; n < (max || 600); n++) {
+      var seed = base + n;
+      var g = E.createGame({ difficulty: diff, seed: seed, samples: samples });
+      var bad = false;
+      while (g.stage < wantStage) {
+        E.advance(g);
+        if (g.stage < wantStage && g.decidedEarly) { bad = true; break; }
+      }
+      if (bad) continue;
+      if (g.stage === wantStage && g.decidedEarly) return seed;
+    }
+    return null;
+  }
+
+  /* 19-1. 4쌍 난이도 — 쉬움 2 · 일반 4 · 보통 6 · 지옥 9 */
+  eq(E.DIFFICULTY_KEYS, ['easy', 'normal4', 'normal', 'hell'], '난이도 순서 = 2·4·6·9쌍');
+  eq(E.DIFFICULTIES.easy.hands, 2, '쉬움 2쌍 유지');
+  eq(E.DIFFICULTIES.normal4.hands, 4, '일반 4쌍');
+  eq(E.DIFFICULTIES.normal4.label, '일반', '4쌍 라벨 = 일반');
+  ok(E.DIFFICULTIES.normal4.note.indexOf('4쌍') >= 0, '4쌍 설명에 4쌍 표기');
+  eq(E.DIFFICULTIES.normal.hands, 6, '보통 6쌍 유지 (normal 키 호환)');
+  eq(E.DIFFICULTIES.hell.hands, 9, '지옥 9쌍 유지');
+
+  var g4 = E.createGame({ difficulty: 'normal4', seed: 'v17-normal4', samples: 800 });
+  eq(g4.hands.length, 4, '4쌍 게임의 핸드 4개');
+  eq(g4.handsCount, 4, '4쌍 handsCount = 4');
+  var used = {}, dup = 0;
+  g4.hands.forEach(function (h) { h.cards.forEach(function (c) { if (used[c]) dup++; used[c] = true; }); });
+  g4.community.forEach(function (c) { if (used[c]) dup++; used[c] = true; });
+  g4.remaining.forEach(function (c) { if (used[c]) dup++; used[c] = true; });
+  eq(dup, 0, '4쌍도 카드 중복 없음');
+  eq(Object.keys(used).length, 52, '4쌍도 52장 배분');
+  var s4 = E.snapshot(g4);
+  eq(s4.difficulty, 'normal4', '스냅샷 난이도 = normal4');
+  eq(s4.handsCount, 4, '스냅샷 handsCount = 4');
+  var h4html = E.render.hands(s4);
+  ok(h4html.indexOf('class="hands n-4"') >= 0, '4쌍 그리드 클래스 = hands n-4');
+  eq((h4html.match(/class="hand[ "']/g) || []).length, 4, '4쌍 핸드 카드 4개');
+  ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
+  ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
+  ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
+  ok(/style\.css\?v=17/.test(htmlFile) && /script\.js\?v=17/.test(htmlFile), 'index.html 캐시 쿼리 v=17');
+  eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 보통 6쌍');
+  var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
+    { rng: E.mulberry32(7), samples: 2000 });
+  var sum4 = probs4.reduce(function (a, b) { return a + b; }, 0);
+  ok(sum4 > 0.9 && sum4 < 1.1, '4쌍 프리플랍 승률 합 ≈ 1 (' + sum4.toFixed(3) + ')');
+
+  /* 4쌍에서도 승부 확정이 동작한다 */
+  var n4seed = findDecidedSeed('normal4', 2, 600, 'v17-n4-', 200);
+  ok(!!n4seed, '4쌍 플랍 승부 확정 시드 준비');
+  if (n4seed) {
+    var gn4 = E.createGame({ difficulty: 'normal4', seed: n4seed, samples: 600 });
+    E.advance(gn4);
+    eq(gn4.decidedEarly, true, '4쌍 플랍 승부 확정');
+    var wn4 = gn4.decidedWinner;
+    ok(wn4 >= 0 && wn4 < 4, '4쌍 decidedWinner 범위 0~3');
+    eq(gn4.hands[wn4].odds[1], null, '4쌍 승리 확정 핸드 배율 null');
+    var others4 = 0, aliveOthers4 = 0;
+    for (var o4 = 0; o4 < 4; o4++) {
+      if (o4 === wn4) continue;
+      others4++;
+      if (gn4.hands[o4].odds[1] > 0) aliveOthers4++;
+    }
+    eq(others4, 3, '4쌍 중 다른 3핸드');
+    eq(aliveOthers4, 0, '4쌍 다른 3핸드 모두 배율 0(탈락)');
+    eq(E.placeRatioBet(gn4, wn4, 10), 0, '4쌍 승부 확정 핸드 추가 베팅 거부');
+    var sn4 = E.snapshot(gn4);
+    eq(sn4.decidedEarly, true, '4쌍 스냅샷 decidedEarly = true');
+    eq(sn4.decidedWinner, wn4, '4쌍 스냅샷 decidedWinner');
+    var hn4 = E.render.hands(sn4);
+    var wn4Html = handChunk(hn4, wn4);
+    ok(wn4Html.indexOf('승리 확정') >= 0, '4쌍 승리 확정 뱃지');
+    ok(wn4Html.indexOf('×') < 0, '4쌍 승리 확정 핸드 배율 미표시');
+    eq((wn4Html.match(/data-pct|data-bet/g) || []).length, 0, '4쌍 승리 확정 핸드 베팅 버튼 없음');
+    eq(E.decidedSteps(gn4), ['turn', 'river'], '4쌍 승부 확정 자동 단계 = 턴·리버');
+  }
+
+  /* 19-2. 플랍(2차)에서 승부 확정 — 배율 없음 · 베팅 차단 · 턴→리버 자동 정산 */
+  var fseed = findDecidedSeed('easy', 2, 800, 'v17-flop-', 800);
+  ok(!!fseed, 'v17 플랍 승부 확정 시드 준비 (' + fseed + ')');
+  if (fseed) {
+    var probeF = E.createGame({ difficulty: 'easy', seed: fseed, samples: 800 });
+    E.advance(probeF);
+    var wF = probeF.decidedWinner;
+    var lF = wF === 0 ? 1 : 0;
+    ok(wF >= 0 && wF < 2, '플랍 확정: 살아남은 핸드 1개 (' + wF + ')');
+    eq(probeF.decidedEarly, true, '플랍 확정: decidedEarly = true');
+    eq(probeF.hands[wF].odds[1], null, '플랍 확정: 살아남은 핸드 배율 null');
+    eq(probeF.hands[lF].odds[1], 0, '플랍 확정: 나머지 핸드 배율 0(탈락)');
+    eq(E.isDecided(probeF), true, 'isDecided(g) = true');
+    eq(E.decidedSteps(probeF), ['turn', 'river'], '플랍 확정 자동 공개 단계 = 턴 → 리버');
+    eq(E.showdownSteps(probeF), ['turn', 'river'], '플랍 확정 시 showdownSteps도 턴·리버');
+
+    var gf = E.createGame({ difficulty: 'easy', seed: fseed, samples: 800 });
+    eq(gf.decidedEarly, false, '1차 프리플랍은 승부 확정 아님');
+    var oWF1 = gf.hands[wF].odds[0], oLF1 = gf.hands[lF].odds[0];
+    eq(E.placeBet(gf, wF, 100), 100, '1차: 곧 승리 확정될 핸드에 100 베팅');
+    eq(E.placeBet(gf, lF, 40), 40, '1차: 질 핸드에 40 베팅');
+    eq(gf.chips, 860, '1차 베팅 후 860칩');
+
+    eq(E.advance(gf), 'flop', '플랍 공개 → 2차 진입');
+    eq(gf.stage, 2, '2차 플랍 단계');
+    eq(gf.decidedEarly, true, '플랍 진입 즉시 승부 확정');
+    eq(gf.decidedWinner, wF, 'decidedWinner = 살아남은 핸드');
+    eq(gf.hands[wF].odds[1], null, '승리 확정 핸드 플랍 배율 null');
+    eq(gf.hands[lF].odds[1], 0, '탈락 핸드 플랍 배율 0');
+
+    var chipsF = gf.chips, betsF = JSON.stringify(gf.hands.map(function (h) { return h.bets; }));
+    eq(E.placeBet(gf, wF, 50), 0, '플랍 확정: placeBet 거부');
+    eq(E.placeRatioBet(gf, wF, 10), 0, '플랍 확정: placeRatioBet 거부');
+    eq(E.allIn(gf, wF), 0, '플랍 확정: allIn 거부');
+    eq(E.placeRatioBet(gf, lF, 10), 0, '플랍 확정: 탈락 핸드 베팅 거부');
+    eq(E.clearStageBets(gf), 0, '플랍 확정: 초기화 거부');
+    eq(gf.chips, chipsF, '플랍 확정: 칩 변화 없음');
+    eq(JSON.stringify(gf.hands.map(function (h) { return h.bets; })), betsF, '플랍 확정: 베팅 내역 변화 없음');
+
+    var sf = E.snapshot(gf);
+    eq(sf.decidedEarly, true, '스냅샷 decidedEarly = true');
+    eq(sf.decidedWinner, wF, '스냅샷 decidedWinner');
+    eq(sf.hands[wF].odds[1], null, '스냅샷 승리 확정 핸드 배율 null');
+    var hf = E.render.hands(sf);
+    var wfHtml = handChunk(hf, wF);
+    var lfHtml = handChunk(hf, lF);
+    ok(wfHtml.indexOf('승리 확정') >= 0, '살아남은 핸드에 승리 확정 뱃지');
+    ok(wfHtml.indexOf('×') < 0, '살아남은 핸드에 배율(×) 없음');
+    eq((wfHtml.match(/data-pct|data-bet/g) || []).length, 0, '살아남은 핸드에 베팅 버튼 없음');
+    ok(wfHtml.indexOf('추가 베팅 없음') >= 0, '살아남은 핸드에 추가 베팅 없음 안내');
+    ok(lfHtml.indexOf('탈락') >= 0, '나머지 핸드 = 탈락');
+    ok(lfHtml.indexOf('죽은 핸드') >= 0, '나머지 핸드 = 죽은 핸드');
+    eq((lfHtml.match(/data-pct|data-bet/g) || []).length, 0, '탈락 핸드에도 베팅 버튼 없음');
+
+    var playDec = E.render.play(sf, { showdown: { phase: 'turn', kind: 'decided' } });
+    ok(playDec.indexOf('decided-banner') >= 0, '승부 확정 배너 클래스');
+    ok(playDec.indexOf('승부 확정 · 리버 정산으로 이동') >= 0, '배너 문구 = 승부 확정 · 리버 정산으로 이동');
+    var barDec = E.render.bar(sf, { showdown: { phase: 'turn', kind: 'decided' } });
+    ok(/data-act="advance" disabled/.test(barDec), '승부 확정 중 진행 버튼 비활성');
+    ok(barDec.indexOf('리버 정산으로 이동') >= 0, '승부 확정 바 안내');
+    var barPlain = E.render.bar(sf);
+    ok(/data-act="advance" disabled/.test(barPlain), '배너 옵션이 없어도 진행 버튼 비활성');
+    eq((E.render.hands(sf, { showdown: { phase: 'turn', kind: 'decided' } }).match(/data-pct/g) || []).length, 0,
+      '승부 확정 중 모든 핸드 베팅 버튼 0개');
+
+    /* 남은 커뮤니티 자동 공개 → 리버 정산 (기존 1차 베팅분만 정상 정산) */
+    eq(E.advance(gf), 'turn', '플랍 확정 → 턴 자동 공개');
+    eq(gf.stage, 3, '3차 턴 단계');
+    eq(gf.decidedEarly, true, '턴에서도 승부 확정 유지');
+    eq(gf.hands[wF].odds[2], null, '턴 배율도 null');
+    eq(E.decidedSteps(gf), ['river'], '턴 확정 자동 공개 단계 = 리버');
+    eq(E.advance(gf), 'river', '턴 확정 → 리버 정산');
+    eq(gf.stage, 4, '리버 정산 단계');
+    eq(gf.hands[wF].bets[1], 0, '플랍 추가 베팅 없음');
+    eq(gf.hands[wF].bets[2], 0, '턴 추가 베팅 없음');
+    var expF = Math.round(gf.hands[wF].bets[0] * oWF1);
+    eq(gf.payout, expF, '정산 = 기존 1차 베팅분만 (100 × ' + oWF1 + ')');
+    eq(gf.chips, 860 + expF, '칩 = 1000 - 140 + 1차 회수');
+    eq(gf.winners, [wF], '승자 = 살아남은 핸드');
+    eq(gf.hands[lF].ret, 0, '탈락 핸드 회수 0');
+    ok(gf.hands[lF].bets[0] * oLF1 > 0, '질 핸드 베팅은 있었지만 회수 0');
+    eq(gf.decidedEarly, false, '리버 정산 후 decidedEarly 해제');
+    var sfr = E.snapshot(gf);
+    eq(sfr.stage, 4, '스냅샷 리버');
+    ok(E.render.play(sfr).indexOf('class="result"') >= 0, '리버 정산 패널');
+    ok(E.render.bar(sfr).indexOf('결과 확인 →') >= 0, '리버 뒤 결과 확인 버튼 유지');
+    eq(E.nextGame(gf), 'next', '결과 확인 → 다음 게임');
+    eq(gf.stage, 1, '다음 게임 1차');
+    eq(gf.decidedEarly, false, '다음 게임은 승부 확정 아님');
+  }
+
+  /* 19-3. 턴(3차)에서 승부 확정 — 플랍 2차 베팅까지는 가능, 턴 진입 후 차단·리버 자동 */
+  var tseed = findDecidedSeed('easy', 3, 800, 'v17-turn-', 800);
+  ok(!!tseed, 'v17 턴 승부 확정 시드 준비 (' + tseed + ')');
+  if (tseed) {
+    var probeT = E.createGame({ difficulty: 'easy', seed: tseed, samples: 800 });
+    E.advance(probeT);
+    eq(probeT.stage, 2, '턴 확정 시드: 플랍 단계');
+    eq(probeT.decidedEarly, false, '턴 확정 시드: 플랍에서는 승부 미확정');
+    E.advance(probeT);
+    var wT = probeT.decidedWinner;
+    var lT = wT === 0 ? 1 : 0;
+    eq(probeT.stage, 3, '턴 확정 시드: 턴 단계');
+    eq(probeT.decidedEarly, true, '턴 진입 시 승부 확정');
+    eq(probeT.hands[wT].odds[2], null, '턴 확정: 승리 확정 핸드 배율 null');
+    eq(probeT.hands[lT].odds[2], 0, '턴 확정: 나머지 핸드 배율 0');
+
+    var gt = E.createGame({ difficulty: 'easy', seed: tseed, samples: 800 });
+    var oWT1 = gt.hands[wT].odds[0], oWT2 = 0, oLT2 = 0;
+    eq(E.placeBet(gt, wT, 100), 100, '턴 테스트: 1차 승리 예정 핸드 100 베팅');
+    eq(gt.chips, 900, '1차 베팅 후 900칩');
+    eq(E.advance(gt), 'flop', '턴 테스트: 플랍 공개');
+    eq(gt.decidedEarly, false, '플랍에서는 아직 승부 미확정');
+    var sFlopT = E.snapshot(gt);
+    var hfT = E.render.hands(sFlopT);
+    ok(handChunk(hfT, wT).indexOf('×') >= 0, '플랍 미확정: 살아 있는 핸드에 배율 표시');
+    ok((handChunk(hfT, wT).match(/data-pct|data-bet/g) || []).length === 4, '플랍 미확정: 베팅 버튼 표시');
+    oWT2 = gt.hands[wT].odds[1];
+    oLT2 = gt.hands[lT].odds[1];
+    ok(oWT2 > 1, '플랍 미확정: 승리 예정 핸드 2차 배율 > 1 (' + oWT2 + ')');
+    eq(E.placeRatioBet(gt, wT, 10), 90, '플랍 2차: 900칩 기준 +10% = 90칩');
+    eq(gt.chips, 810, '플랍 베팅 후 810칩');
+    if (oLT2 > 1) eq(E.placeBet(gt, lT, 30), 30, '플랍 2차: 질 핸드에 30 베팅');
+    var chipsT = gt.chips, betsT = JSON.stringify(gt.hands.map(function (h) { return h.bets; }));
+
+    eq(E.advance(gt), 'turn', '턴 공개 → 3차 진입');
+    eq(gt.stage, 3, '3차 턴 단계');
+    eq(gt.decidedEarly, true, '턴 진입 즉시 승부 확정');
+    eq(gt.decidedWinner, wT, '턴 확정 decidedWinner');
+    eq(gt.hands[wT].odds[2], null, '턴 확정 배율 null');
+    eq(E.decidedSteps(gt), ['river'], '턴 확정 자동 공개 = 리버');
+    eq(E.placeBet(gt, wT, 50), 0, '턴 확정: placeBet 거부');
+    eq(E.placeRatioBet(gt, wT, 10), 0, '턴 확정: placeRatioBet 거부');
+    eq(E.allIn(gt, wT), 0, '턴 확정: allIn 거부');
+    eq(E.placeRatioBet(gt, lT, 10), 0, '턴 확정: 탈락 핸드 거부');
+    eq(gt.chips, chipsT, '턴 확정: 칩 변화 없음');
+    eq(JSON.stringify(gt.hands.map(function (h) { return h.bets; })), betsT, '턴 확정: 베팅 내역 그대로');
+
+    var st3 = E.snapshot(gt);
+    var ht3 = E.render.hands(st3);
+    var wtHtml = handChunk(ht3, wT);
+    ok(wtHtml.indexOf('승리 확정') >= 0 && wtHtml.indexOf('×') < 0, '턴 확정 핸드 = 승리 확정 뱃지, 배율 없음');
+    eq((wtHtml.match(/data-pct|data-bet/g) || []).length, 0, '턴 확정 핸드 베팅 버튼 없음');
+    var barT3 = E.render.bar(st3, { showdown: { phase: 'river', kind: 'decided' } });
+    ok(barT3.indexOf('승부 확정') >= 0 && /data-act="advance" disabled/.test(barT3), '턴 확정 바 잠금');
+
+    eq(E.advance(gt), 'river', '턴 확정 → 리버 자동 정산');
+    eq(gt.stage, 4, '리버 정산 단계');
+    var expT = Math.round(gt.hands[wT].bets[0] * oWT1 + gt.hands[wT].bets[1] * oWT2);
+    eq(gt.payout, expT, '정산 = 1·2차 기존 베팅분만');
+    eq(gt.hands[wT].bets[2], 0, '3차 추가 베팅 없음');
+    eq(gt.winners, [wT], '턴 확정 승자 = 살아남은 핸드');
+    eq(gt.hands[lT].ret, 0, '턴 확정 탈락 핸드 회수 0');
+    eq(gt.chips, chipsT + expT, '턴 확정 정산 후 칩');
+    ok(E.render.bar(E.snapshot(gt)).indexOf('결과 확인 →') >= 0, '리버 정산 뒤 기존 결과 확인 흐름');
+  }
+
+  /* 19-4. 미확정 게임은 기존 그대로 — 배율 표시·베팅 가능 */
+  var gc = E.createGame({ difficulty: 'easy', seed: 'v15-ratio-0', samples: 500 });
+  E.advance(gc);
+  eq(gc.decidedEarly, false, '미확정 게임: decidedEarly = false');
+  var sc = E.snapshot(gc);
+  ok(handChunk(E.render.hands(sc), 0).indexOf('×') >= 0, '미확정 게임: 배율 표시 유지');
+  var biC = -1;
+  for (var cI = 0; cI < gc.hands.length; cI++) if (gc.hands[cI].odds[1] > 1) { biC = cI; break; }
+  ok(biC >= 0 && E.placeRatioBet(gc, biC, 10) > 0, '미확정 게임: 2차 비율 베팅 가능');
+  eq(E.decidedSteps(gc), null, '미확정 게임: decidedSteps = null');
 })();
 
 /* ------------------------------------------------------------ 요약 */
