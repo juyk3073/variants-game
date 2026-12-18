@@ -1496,10 +1496,96 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('2').indexOf('♠♣ 검정') >= 0 && E.colorModeDesc('2').indexOf('♥♦ 빨강') >= 0, '2색 설명 = ♠♣ 검정 · ♥♦ 빨강');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
-  /* 17-6. 캐시 쿼리 v=15 */
-  ok(/style\.css\?v=15/.test(htmlFile), 'index.html style.css?v=15');
-  ok(/script\.js\?v=15/.test(htmlFile), 'index.html script.js?v=15');
+  /* 17-6. 캐시 쿼리 v=16 (v16에서 올림) */
+  ok(/style\.css\?v=16/.test(htmlFile), 'index.html style.css?v=16');
+  ok(/script\.js\?v=16/.test(htmlFile), 'index.html script.js?v=16');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
+})();
+
+
+/* ------------------------------------ 18. v16 사운드 — 효과음·BGM·소리 토글 */
+(function () {
+  var fs = require('fs');
+  var dir = path.join(__dirname, '..', 'docs', 'holdem-bettor');
+  var css = fs.readFileSync(path.join(dir, 'style.css'), 'utf8');
+  var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+
+  /* 18-1. 캐시 쿼리 v=16 + BGM 파일 */
+  ok(/style\.css\?v=16/.test(htmlFile), 'index.html style.css?v=16');
+  ok(/script\.js\?v=16/.test(htmlFile), 'index.html script.js?v=16');
+  eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
+  eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
+  eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
+  eq(E.SOUND_MODES, ['on', 'off'], '소리 모드 = on/off');
+  var bgmPath = path.join(dir, 'assets', 'bgm.mp3');
+  ok(fs.existsSync(bgmPath), 'BGM 파일 assets/bgm.mp3 존재');
+  var bgmSize = fs.existsSync(bgmPath) ? fs.statSync(bgmPath).size : 0;
+  ok(bgmSize > 50000 && bgmSize < 1024 * 1024, 'BGM 파일 용량 적정 (' + bgmSize + ' bytes)');
+  var head = fs.existsSync(bgmPath) ? fs.readFileSync(bgmPath).slice(0, 3) : Buffer.alloc(0);
+  ok(head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33, 'BGM 파일이 MP3(ID3) 헤더');
+
+  /* 18-2. 소리 모드 API와 localStorage 저장 */
+  eq(E.normalizeSoundMode('off'), 'off', 'normalize off');
+  eq(E.normalizeSoundMode('on'), 'on', 'normalize on');
+  eq(E.normalizeSoundMode('mute'), 'on', '알 수 없는 값은 on');
+  eq(E.normalizeSoundMode(null), 'on', 'null은 on');
+  eq(E.setSoundMode('off'), 'off', 'setSoundMode off');
+  eq(E.getSoundMode(), 'off', 'getSoundMode off');
+  eq(E.setSoundMode('on'), 'on', 'setSoundMode on 복귀');
+  eq(E.loadSoundMode(), 'on', 'Node(저장소 없음)에서는 on');
+  ok(E.soundModeDesc('off').indexOf('소리 꺼짐') >= 0, '꺼짐 설명');
+  ok(E.soundModeDesc('on').indexOf('소리 켜짐') >= 0, '켜짐 설명');
+  ok(E.soundModeDesc('on').indexOf('배경음악') >= 0, '켜짐 설명에 배경음악 안내');
+
+  /* 18-3. 토글 마크업 — HUD 컴팩트 아이콘 버튼 + 시작 화면 스위치 */
+  var tOn = E.soundToggleHtml('on', { hud: true });
+  var tOff = E.soundToggleHtml('off', { hud: true });
+  ok(/data-sound-toggle="1"/.test(tOn), 'HUD 소리 토글 버튼');
+  ok(/aria-pressed="true"/.test(tOn) && /aria-label="소리 끄기"/.test(tOn), 'HUD 소리 켜짐 상태');
+  ok(/aria-pressed="false"/.test(tOff) && /aria-label="소리 켜기"/.test(tOff), 'HUD 소리 꺼짐 상태');
+  ok(/class="tool sound-btn on"/.test(tOn) && /class="tool sound-btn off"/.test(tOff), 'HUD 소리 버튼 클래스 on/off');
+  ok(/<svg class="snd-ico"/.test(tOn), '스피커 SVG 아이콘');
+  ok(tOn.indexOf('snd-on') >= 0 && tOn.indexOf('snd-off') >= 0, '켜짐/꺼짐 아이콘 경로 포함');
+  ok(tOn.indexOf('snd-txt') < 0, 'HUD 버튼은 글자 없이 아이콘만(한 줄 유지)');
+  var sOn = E.soundToggleHtml('on');
+  ok(/class="sound-switch on"/.test(sOn) && />켜짐</.test(sOn), '시작 화면 스위치: 켜짐');
+  ok(/class="sound-switch off"/.test(E.soundToggleHtml('off')) && />꺼짐</.test(E.soundToggleHtml('off')), '시작 화면 스위치: 꺼짐');
+
+  /* 18-4. HUD 상단에 소리 토글 포함(규칙·나가기와 함께 한 줄 도구 영역) */
+  var g = E.createGame({ difficulty: 'easy', seed: 'v16-sound', samples: 300 });
+  var hud = E.render.hud(E.snapshot(g), null, '2', 'on');
+  ok(/<div class="hud-tools">[\s\S]*data-colors-set="2"[\s\S]*data-sound-toggle="1"[\s\S]*data-act="help"[\s\S]*data-act="quit"[\s\S]*<\/div>/.test(hud),
+    'HUD 도구 영역: 무늬색 → 소리 → 규칙 → 나가기');
+  ok(/data-sound-toggle="1" aria-pressed="true"/.test(hud), 'HUD 소리 토글 켜짐 표시');
+  ok(/data-sound-toggle="1" aria-pressed="false"/.test(E.render.hud(E.snapshot(g), null, '2', 'off')), 'HUD 소리 토글 꺼짐 표시');
+  ok(E.render.hud(E.snapshot(g)).indexOf('data-sound-toggle="1" aria-pressed="true"') >= 0, 'HUD 기본은 소리 켜짐');
+  ok(E.render.soundToggle === E.soundToggleHtml, 'render.soundToggle 노출');
+
+  /* 18-5. 헤드리스(AudioContext 없음)에서도 모든 사운드 호출이 오류 없이 안전 */
+  try {
+    var fns = ['unlock', 'setEnabled', 'bet', 'allIn', 'click', 'card', 'cards', 'showdownStart', 'settle', 'setRepaid', 'cleared', 'bankrupt', 'supported'];
+    var missing = fns.filter(function (k) { return typeof E.sfx[k] !== 'function'; });
+    eq(missing, [], '사운드 모듈 함수 노출');
+    ok(E.sfx.supported() === false, 'Node(AudioContext 없음)에서는 supported=false');
+    E.sfx.unlock();
+    E.sfx.bet(1); E.sfx.bet(10); E.sfx.bet(50); E.sfx.bet(100);
+    E.sfx.allIn(); E.sfx.click(); E.sfx.card(false); E.sfx.card(true); E.sfx.cards(3); E.sfx.cards(3, { tense: true });
+    E.sfx.showdownStart(); E.sfx.settle(true); E.sfx.settle(false);
+    E.sfx.setRepaid(); E.sfx.cleared(); E.sfx.bankrupt();
+    E.sfx.setEnabled(false); E.sfx.setEnabled(true);
+    ok(true, 'AudioContext 없이 모든 효과음 호출이 예외 없이 끝난다');
+  } catch (err) {
+    ok(false, '효과음 호출 중 예외: ' + err.message);
+  }
+
+  /* 18-6. CSS — 사운드 버튼/스위치, HUD 한 줄 유지 */
+  ok(/\.sound-btn\s*\{/.test(css), 'CSS .sound-btn');
+  ok(/\.sound-switch\s*\{/.test(css), 'CSS .sound-switch');
+  ok(/\.sound-btn\s*\.snd-off[^{]*\{[^}]*display:\s*none/.test(css), 'CSS: 소리 켜짐일 때 꺼짐 아이콘 숨김');
+  ok(/\.sound-btn\.off\s*\.snd-off[^{]*\{[^}]*display:\s*block/.test(css), 'CSS: 소리 꺼짐일 때 꺼짐 아이콘 표시');
+  ok(/\.hud-tools\s*\{[^}]*flex-wrap:\s*nowrap/.test(css), 'CSS: HUD 도구 한 줄 고정');
+  ok(/\.brand\s*\{[^}]*white-space:\s*nowrap/.test(css), 'CSS: 브랜드 줄바꿈 없음');
+  ok(/\.sound-btn\s*\{[^}]*display:\s*inline-flex/.test(css), 'CSS: 사운드 버튼 컴팩트 인라인');
 })();
 
 /* ------------------------------------------------------------ 요약 */

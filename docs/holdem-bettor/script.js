@@ -1,4 +1,11 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v15
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v16
+ * v16: 사운드 추가 — Web Audio API 효과음(칩 딸깍·카드 플립/착지·쇼다운 스웰·리버 정산·
+ *     세트 상환/청산/파산 징글·UI 클릭) + assets/bgm.mp3(40초 포커 라운지 재즈 루프,
+ *     HTMLAudio loop, volume 0.22 페이드인). 브라우저 자동재생 정책을 따라 첫 사용자
+ *     조작(테이블에 앉기 등) 때 AudioContext.resume()과 함께 BGM을 시작한다.
+ *     시작 화면과 HUD 상단에 소리 토글(스피커 아이콘)을 두고 설정을 localStorage
+ *     (holdemBettor.sound.v1)에 저장한다. AudioContext가 없는 헤드리스 환경에서도
+ *     모든 사운드 호출이 오류 없이 no-op으로 동작한다.
  * v15: 비율 베팅 기준을 현재 보유 칩이 아니라 각 단계 베팅 전 칩(g.stageStartChips)으로 변경.
  *     게임 시작(1차)과 플랍·턴 진입 시점의 보유 칩을 저장하고, 버튼(+1% · +10% · +50%)은
  *     Math.ceil(단계 시작 칩 × 비율 / 100)만큼씩 남은 칩 한도 내에서 베팅한다.
@@ -174,6 +181,386 @@
           '" aria-pressed="' + (on ? 'true' : 'false') + '">' + v + '색</button>';
       }).join('') + '</div>';
   }
+
+  /* ------------------------------------------------- v16: 사운드 설정 */
+  /* 효과음은 Web Audio API로 즉석 합성(부드러운 필터·엔벨로프)하고, 배경음악은
+   * assets/bgm.mp3(약 40초 포커 라운지 재즈 루프)를 HTMLAudio로 낮은 볼륨(0.22)에
+   * 깔아 준다. 브라우저 자동재생 정책 때문에 AudioContext.resume()과 BGM은 첫 사용자
+   * 조작(테이블에 앉기 등) 때 unlock()으로 시작한다. 소리 설정은 localStorage에
+   * 저장되며, 헤드리스(jsdom·Node, AudioContext 없음) 환경에서는 모든 함수가
+   * 오류 없이 조용히 아무 것도 하지 않는다. */
+  var SOUND_KEY = 'holdemBettor.sound.v1';
+  var SOUND_MODES = ['on', 'off'];
+  var BGM_SRC = 'assets/bgm.mp3';
+  var BGM_VOLUME = 0.22;
+  var soundMode = 'on';
+
+  function normalizeSoundMode(m) { return String(m) === 'off' ? 'off' : 'on'; }
+  function getSoundMode() { return soundMode; }
+  function setSoundMode(m) { soundMode = normalizeSoundMode(m); return soundMode; }
+  function loadSoundMode() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return 'on';
+      return normalizeSoundMode(window.localStorage.getItem(SOUND_KEY));
+    } catch (e) { return 'on'; }
+  }
+  function saveSoundMode(m) {
+    var v = normalizeSoundMode(m);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(SOUND_KEY, v);
+    } catch (e) {}
+    return v;
+  }
+  function soundModeDesc(m) {
+    return normalizeSoundMode(m) === 'off'
+      ? '소리 꺼짐 · 효과음과 배경음악을 재생하지 않습니다'
+      : '소리 켜짐 · 효과음 + 은은한 배경음악';
+  }
+  /* 스피커 아이콘 — HUD에서는 아이콘만(컴팩트), 시작 화면에서는 아이콘+켜짐/꺼짐 글자. */
+  function soundIconSvg() {
+    return '<svg class="snd-ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">' +
+      '<path d="M4 9.4h3.3L12 5.5v13L7.3 14.6H4z" fill="currentColor"/>' +
+      '<path class="snd-on" d="M15.1 8.7c1.5 1.2 1.5 5.4 0 6.6M17.7 6.3c3 2.6 3 8.8 0 11.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+      '<path class="snd-off" d="M15.6 9.4l4.8 5.2M20.4 9.4l-4.8 5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  function soundToggleHtml(m, opts) {
+    var on = normalizeSoundMode(m) !== 'off';
+    opts = opts || {};
+    var label = on ? '소리 끄기' : '소리 켜기';
+    var title = on ? '소리 켜짐 · 누르면 끄기' : '소리 꺼짐 · 누르면 켜기';
+    if (opts.hud) {
+      return '<button type="button" class="tool sound-btn ' + (on ? 'on' : 'off') + '" data-sound-toggle="1"' +
+        ' aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + label + '" title="' + title + '">' +
+        soundIconSvg() + '</button>';
+    }
+    return '<button type="button" class="sound-switch ' + (on ? 'on' : 'off') + '" data-sound-toggle="1"' +
+      ' aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + label + '" title="' + title + '">' +
+      soundIconSvg() + '<span class="snd-txt">' + (on ? '켜짐' : '꺼짐') + '</span></button>';
+  }
+
+  /* ------------------------------------------------- v16: 오디오 엔진 */
+  /* 모든 함수는 AudioContext가 없으면(헤드리스) 안전하게 no-op. */
+  var AudioFx = (function () {
+    var ctx = null;
+    var sfxBus = null;
+    var noiseBuf = null;
+    var bgmEl = null;
+    var bgmTimer = null;
+    var unlocked = false;
+
+    function audioCtor() {
+      if (typeof window === 'undefined') return null;
+      return window.AudioContext || window.webkitAudioContext || null;
+    }
+    function supported() { return !!audioCtor(); }
+    /* 소리가 켜져 있고 AudioContext가 만들어진 뒤에만 소리를 낸다. */
+    function active() { return soundMode === 'on' && !!ctx; }
+
+    function ensureCtx() {
+      if (ctx) return ctx;
+      var C = audioCtor();
+      if (!C) return null;
+      try {
+        ctx = new C();
+        sfxBus = ctx.createGain();
+        sfxBus.gain.value = 0.9;
+        sfxBus.connect(ctx.destination);
+        noiseBuf = null;
+      } catch (e) { ctx = null; sfxBus = null; }
+      return ctx;
+    }
+
+    function getNoise() {
+      if (!ctx) return null;
+      if (noiseBuf) return noiseBuf;
+      try {
+        var len = Math.floor(ctx.sampleRate * 1.0);
+        var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        var d = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        noiseBuf = buf;
+      } catch (e) { noiseBuf = null; }
+      return noiseBuf;
+    }
+
+    /* 단일 톤 — 어택·유지·릴리즈 엔벨로프 + 선택적 로우패스 필터. */
+    function tone(o) {
+      if (!active()) return;
+      try {
+        var t0 = ctx.currentTime + (o.delay || 0);
+        var atk = o.attack != null ? o.attack : 0.006;
+        var hold = o.dur != null ? o.dur : 0.12;
+        var rel = o.release != null ? o.release : 0.08;
+        var peak = o.gain != null ? o.gain : 0.1;
+        var end = o.freqEnd ? Math.max(1, o.freqEnd) : 0;
+        var osc = ctx.createOscillator();
+        osc.type = o.type || 'sine';
+        osc.frequency.setValueAtTime(o.freq, t0);
+        if (end) osc.frequency.exponentialRampToValueAtTime(end, t0 + atk + hold);
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(peak, t0 + atk);
+        g.gain.setValueAtTime(peak, t0 + atk + hold);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + hold + rel);
+        var out = g;
+        if (o.filter) {
+          var f = ctx.createBiquadFilter();
+          f.type = o.filter.type || 'lowpass';
+          f.frequency.setValueAtTime(o.filter.freq || 800, t0);
+          f.Q.value = o.filter.q != null ? o.filter.q : 0.7;
+          g.connect(f);
+          out = f;
+        }
+        osc.connect(g);
+        out.connect(sfxBus);
+        osc.start(t0);
+        osc.stop(t0 + atk + hold + rel + 0.03);
+      } catch (e) {}
+    }
+
+    /* 필터를 씌운 노이즈 버스트 — 칩 딸깍, 카드가 스치는 소리 등. */
+    function noiseHit(o) {
+      if (!active()) return;
+      try {
+        var buf = getNoise();
+        if (!buf) return;
+        var t0 = ctx.currentTime + (o.delay || 0);
+        var atk = o.attack != null ? o.attack : 0.002;
+        var hold = o.dur != null ? o.dur : 0.03;
+        var rel = o.release != null ? o.release : 0.02;
+        var peak = o.gain != null ? o.gain : 0.08;
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        var f = ctx.createBiquadFilter();
+        f.type = o.type || 'bandpass';
+        f.frequency.setValueAtTime(o.freq || 2400, t0);
+        if (o.freqEnd) f.frequency.exponentialRampToValueAtTime(Math.max(20, o.freqEnd), t0 + atk + hold);
+        f.Q.value = o.q != null ? o.q : 1;
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(peak, t0 + atk);
+        g.gain.setValueAtTime(peak, t0 + atk + hold);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + hold + rel);
+        src.connect(f); f.connect(g); g.connect(sfxBus);
+        src.start(t0);
+        src.stop(t0 + atk + hold + rel + 0.03);
+      } catch (e) {}
+    }
+
+    /* --- 효과음 레시피 --- */
+    function chipClink(delay, freq, vol) {
+      noiseHit({ delay: delay, dur: 0.022, gain: 0.075 * vol, type: 'bandpass', freq: freq, q: 6 });
+      tone({ delay: delay, freq: freq * 0.96, type: 'triangle', dur: 0.026, gain: 0.045 * vol, attack: 0.001, release: 0.03 });
+      tone({ delay: delay, freq: 640, type: 'sine', dur: 0.02, gain: 0.04 * vol, attack: 0.001, release: 0.025 });
+    }
+
+    /* 베팅: +1% 1칩, +10% 2칩, +50% 4칩 딸깍 쌓기 / 올인은 묵직한 칩 더미 + 낮은 울림. */
+    function bet(pct) {
+      if (!active()) return;
+      var heavy = pct === 'allin';
+      var n = heavy ? 5 : (pct >= 50 ? 4 : (pct >= 10 ? 2 : 1));
+      var d = 0;
+      if (heavy) {
+        tone({ freq: 155, freqEnd: 60, type: 'sine', dur: 0.16, gain: 0.3, attack: 0.004, release: 0.12 });
+        noiseHit({ dur: 0.1, gain: 0.09, type: 'lowpass', freq: 650, q: 0.8 });
+        d = 0.035;
+      }
+      for (var i = 0; i < n; i++) {
+        var f = 2050 + i * 230 + Math.floor(Math.random() * 260);
+        chipClink(d, f, i === 0 ? 1 : 0.72);
+        d += heavy ? 0.032 : 0.055;
+      }
+      if (heavy) tone({ delay: d + 0.03, freq: 90, freqEnd: 55, type: 'sine', dur: 0.2, gain: 0.18, attack: 0.01, release: 0.14 });
+    }
+    function allIn() { bet('allin'); }
+
+    /* 버튼·초기화: 가벼운 UI 클릭. */
+    function click() {
+      if (!active()) return;
+      noiseHit({ dur: 0.018, gain: 0.04, type: 'highpass', freq: 2600, q: 0.7 });
+      tone({ freq: 720, freqEnd: 430, type: 'sine', dur: 0.035, gain: 0.055, attack: 0.002, release: 0.03 });
+    }
+
+    /* 카드 플립/착지 — 스치는 노이즈 + 낮은 착지음. tense=쇼다운 턴·리버의 긴장감 있는 착지. */
+    function card(tense, base) {
+      if (!active()) return;
+      base = base || 0;
+      noiseHit({ delay: base, dur: 0.075, gain: 0.07, type: 'bandpass', freq: 2400, freqEnd: 900, q: 1.4, attack: 0.02, release: 0.03 });
+      tone({ delay: base + 0.062, freq: 185, freqEnd: 92, type: 'sine', dur: 0.055, gain: tense ? 0.21 : 0.13, attack: 0.004, release: 0.07 });
+      if (tense) {
+        tone({ delay: base + 0.065, freq: 540, freqEnd: 400, type: 'triangle', dur: 0.2, gain: 0.055, attack: 0.02, release: 0.26, filter: { type: 'lowpass', freq: 1400 } });
+        noiseHit({ delay: base + 0.085, dur: 0.03, gain: 0.045, type: 'bandpass', freq: 1700, q: 2 });
+      } else {
+        noiseHit({ delay: base + 0.062, dur: 0.025, gain: 0.035, type: 'bandpass', freq: 1500, q: 2 });
+      }
+    }
+    function cards(n, opts) {
+      opts = opts || {};
+      var count = Math.max(1, Math.min(5, Number(n) || 1));
+      for (var i = 0; i < count; i++) card(!!opts.tense, i * 0.13);
+    }
+
+    /* 쇼다운 시작: 은은하게 부풀었다 잦아드는 긴장감 스웰. */
+    function showdownStart() {
+      if (!active()) return;
+      tone({ freq: 146.83, type: 'triangle', dur: 0.42, gain: 0.1, attack: 0.32, release: 0.5, filter: { type: 'lowpass', freq: 750 } });
+      tone({ freq: 220, type: 'sine', dur: 0.4, gain: 0.07, attack: 0.38, release: 0.5 });
+      noiseHit({ dur: 0.42, gain: 0.05, type: 'bandpass', freq: 380, freqEnd: 1500, q: 0.8, attack: 0.36, release: 0.35 });
+    }
+
+    /* 리버 정산: 적중(회수 > 0)은 밝은 화음, 미적중/패배는 차분한 하강음. */
+    function settle(hit) {
+      if (!active()) return;
+      var base = 0.24;
+      if (hit) {
+        var notes = [523.25, 659.25, 783.99, 1046.5];
+        for (var i = 0; i < notes.length; i++) {
+          tone({ delay: base + i * 0.075, freq: notes[i], type: 'triangle', dur: 0.16, gain: 0.1, attack: 0.012, release: 0.55 });
+          tone({ delay: base + i * 0.075, freq: notes[i] * 2, type: 'sine', dur: 0.1, gain: 0.032, attack: 0.012, release: 0.45 });
+        }
+        tone({ delay: base, freq: 261.63, type: 'sine', dur: 0.45, gain: 0.075, attack: 0.1, release: 0.6 });
+        tone({ delay: base, freq: 392.0, type: 'sine', dur: 0.45, gain: 0.05, attack: 0.12, release: 0.6 });
+      } else {
+        var seq = [[392.0, 0], [311.13, 0.17], [261.63, 0.36]];
+        for (var k = 0; k < seq.length; k++) {
+          tone({ delay: base + seq[k][1], freq: seq[k][0], type: 'triangle', dur: 0.15, gain: 0.085, attack: 0.02, release: 0.36, filter: { type: 'lowpass', freq: 1200 } });
+          tone({ delay: base + seq[k][1], freq: seq[k][0] / 2, type: 'sine', dur: 0.16, gain: 0.055, attack: 0.03, release: 0.36 });
+        }
+      }
+    }
+
+    /* 세트 상환 성공: 밝은 상행 아르페지오(도-미-솔-도). */
+    function setRepaid() {
+      if (!active()) return;
+      var seq = [523.25, 659.25, 783.99, 1046.5];
+      for (var i = 0; i < seq.length; i++) {
+        tone({ delay: i * 0.085, freq: seq[i], type: 'triangle', dur: 0.13, gain: 0.115, attack: 0.006, release: 0.34 });
+        tone({ delay: i * 0.085, freq: seq[i] * 2, type: 'sine', dur: 0.09, gain: 0.035, attack: 0.006, release: 0.3 });
+      }
+      tone({ freq: 130.81, type: 'sine', dur: 0.34, gain: 0.07, attack: 0.03, release: 0.3 });
+    }
+
+    /* 10세트 최종 청산: 더 길고 환한 팡파르 + 메이저 코드 잔향. */
+    function cleared() {
+      if (!active()) return;
+      var seq = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0];
+      for (var i = 0; i < seq.length; i++) {
+        tone({ delay: i * 0.11, freq: seq[i], type: 'triangle', dur: 0.16, gain: 0.115, attack: 0.006, release: 0.5 });
+        tone({ delay: i * 0.11, freq: seq[i] * 2, type: 'sine', dur: 0.12, gain: 0.035, attack: 0.006, release: 0.45 });
+      }
+      var chord = [261.63, 329.63, 392.0];
+      for (var j = 0; j < chord.length; j++) {
+        tone({ delay: 0.72, freq: chord[j], type: 'sine', dur: 0.7, gain: 0.06, attack: 0.08, release: 0.9 });
+        tone({ delay: 0.72, freq: chord[j] * 2, type: 'triangle', dur: 0.6, gain: 0.03, attack: 0.08, release: 0.8 });
+      }
+    }
+
+    /* 파산: 낮게 내려앉는 짧은 멜로디 징글. */
+    function bankrupt() {
+      if (!active()) return;
+      var seq = [[392.0, 0], [329.63, 0.22], [261.63, 0.44], [196.0, 0.68], [130.81, 0.98]];
+      for (var i = 0; i < seq.length; i++) {
+        tone({ delay: seq[i][1], freq: seq[i][0], type: 'triangle', dur: 0.22, gain: 0.105, attack: 0.015, release: 0.4, filter: { type: 'lowpass', freq: 900 } });
+        tone({ delay: seq[i][1], freq: seq[i][0] / 2, type: 'sine', dur: 0.24, gain: 0.07, attack: 0.02, release: 0.42 });
+      }
+      noiseHit({ dur: 0.5, gain: 0.03, type: 'lowpass', freq: 300, q: 0.6, attack: 0.4, release: 0.5 });
+    }
+
+    /* --- 배경음악 (HTMLAudio, loop, volume 0.22 페이드인) --- */
+    function ensureBgm() {
+      if (bgmEl) return bgmEl;
+      if (typeof window === 'undefined' || typeof window.Audio !== 'function') return null;
+      try {
+        bgmEl = new window.Audio(BGM_SRC);
+        bgmEl.loop = true;
+        bgmEl.preload = 'auto';
+        bgmEl.volume = 0;
+      } catch (e) { bgmEl = null; }
+      return bgmEl;
+    }
+    function fadeBgm(target, ms, done) {
+      if (!bgmEl) { if (done) done(); return; }
+      if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
+      var from = Number(bgmEl.volume) || 0;
+      if (!ms) {
+        try { bgmEl.volume = target; } catch (e) {}
+        if (done) done();
+        return;
+      }
+      var t0 = Date.now();
+      bgmTimer = setInterval(function () {
+        var k = Math.min(1, (Date.now() - t0) / ms);
+        var e = 1 - Math.pow(1 - k, 2);
+        try { bgmEl.volume = Math.max(0, Math.min(1, from + (target - from) * e)); } catch (err) {}
+        if (k >= 1) {
+          clearInterval(bgmTimer);
+          bgmTimer = null;
+          if (done) done();
+        }
+      }, 40);
+    }
+    function startBgm() {
+      if (soundMode !== 'on' || !ensureCtx()) return;
+      var el = ensureBgm();
+      if (!el) return;
+      try {
+        if (el.paused) {
+          el.volume = 0;
+          var p = el.play();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        }
+        if (!bgmTimer && Math.abs((Number(el.volume) || 0) - BGM_VOLUME) > 0.005) fadeBgm(BGM_VOLUME, 1600);
+      } catch (e) {}
+    }
+    function stopBgm(ms) {
+      if (!bgmEl) return;
+      fadeBgm(0, ms == null ? 180 : ms, function () {
+        try { if (bgmEl && bgmEl.volume <= 0.001) bgmEl.pause(); } catch (e) {}
+      });
+    }
+
+    /* 첫 사용자 조작(테이블에 앉기 등)에서 AudioContext.resume() + BGM 페이드인. */
+    function unlock() {
+      var c = ensureCtx();
+      if (!c) return false;
+      try { if (c.state === 'suspended' && c.resume) c.resume(); } catch (e) {}
+      unlocked = true;
+      if (soundMode === 'on') startBgm();
+      return true;
+    }
+    /* 소리 토글 — 끄면 BGM을 짧게 페이드아웃하고 멈춘다. 켜면 (이미 조작한 뒤라면) 이어서 재생. */
+    function setEnabled(on) {
+      if (on) {
+        if (!unlocked) return;
+        var c = ensureCtx();
+        if (!c) return;
+        try { if (c.state === 'suspended' && c.resume) c.resume(); } catch (e) {}
+        startBgm();
+      } else {
+        stopBgm(160);
+      }
+    }
+    function isBgmPlaying() { return !!(bgmEl && !bgmEl.paused); }
+
+    return {
+      supported: supported,
+      unlock: unlock,
+      setEnabled: setEnabled,
+      isBgmPlaying: isBgmPlaying,
+      bet: bet,
+      allIn: allIn,
+      click: click,
+      card: card,
+      cards: cards,
+      showdownStart: showdownStart,
+      settle: settle,
+      setRepaid: setRepaid,
+      cleared: cleared,
+      bankrupt: bankrupt
+    };
+  })();
 
   function cardRank(c) { return (c >> 2) + 2; }
   function cardSuit(c) { return c & 3; }
@@ -881,7 +1268,7 @@
   }
 
   /* --------------------------------------------------------------- HUD */
-  function hudHtml(s, diff, colors) {
+  function hudHtml(s, diff, colors, sound) {
     var st = s.stage <= 3 ? STAGES[s.stage] : { name: '리버 · 정산', hint: '커뮤니티 5장 공개' };
     var chipFlash = diff && diff.chips ? ' class="flash"' : '';
     var stageCls = diff && diff.stage ? ' stage-change' : '';
@@ -890,6 +1277,7 @@
       '<span class="brand">HOLDEM<span>DEBT</span></span>',
       '<div class="hud-tools">',
       colorToggleHtml(colors || colorMode, { hud: true }),
+      soundToggleHtml(sound === undefined ? soundMode : sound, { hud: true }),
       '<button type="button" class="tool" data-act="help">규칙</button>',
       '<button type="button" class="tool" data-act="quit">나가기</button>',
       '</div>',
@@ -1269,6 +1657,8 @@
     var S = { game: null, difficulty: 'normal', betting: 10, showdown: null, showdownTimer: null };
     /* v14: 저장된 무늬 색 모드(2색/4색)를 불러와 #holdem-app의 data-suit-colors로 알린다. */
     setColorMode(loadColorMode());
+    /* v16: 저장된 소리 설정(on/off)을 불러온다. BGM은 첫 사용자 조작 때 unlock()으로 시작. */
+    setSoundMode(loadSoundMode());
 
     /* 토글·설명·카드 색을 현재 모드에 바로 맞춘다 — 게임 상태를 건드리지 않으므로
      * 게임 중에 눌러도 베팅·진행 중인 화면 그대로 카드 색만 즉시 바뀐다. */
@@ -1288,6 +1678,42 @@
       setColorMode(m);
       saveColorMode(colorMode);
       applyColorUi();
+    }
+
+    /* v16: 소리 토글 상태를 화면 전체(시작 화면 안내문 + HUD 버튼)에 바로 반영한다. */
+    function applySoundUi() {
+      var on = soundMode === 'on';
+      var btns = app.querySelectorAll('[data-sound-toggle]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('on', on);
+        btns[i].classList.toggle('off', !on);
+        btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+        btns[i].setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기');
+        btns[i].setAttribute('title', on ? '소리 켜짐 · 누르면 끄기' : '소리 꺼짐 · 누르면 켜기');
+        var txt = btns[i].querySelector('.snd-txt');
+        if (txt) txt.textContent = on ? '켜짐' : '꺼짐';
+      }
+      var descs = app.querySelectorAll('[data-sound-desc]');
+      for (var j = 0; j < descs.length; j++) descs[j].textContent = soundModeDesc(soundMode);
+    }
+
+    function toggleSound() {
+      setSoundMode(soundMode === 'on' ? 'off' : 'on');
+      saveSoundMode(soundMode);
+      if (soundMode === 'on') {
+        AudioFx.unlock();
+        AudioFx.click();
+      } else {
+        AudioFx.setEnabled(false);
+      }
+      applySoundUi();
+    }
+
+    /* 리버 정산 효과음 — 카드 착지 뒤 살짝 늦게 울리도록 예약한다. */
+    function playSettle(g) {
+      if (!g || g.stage !== 4) return;
+      if (soundMode !== 'on') return;
+      window.setTimeout(function () { AudioFx.settle(g.payout > 0); }, 300);
     }
 
     /* 화면 조각·렌더 함수는 모듈 스코프(위쪽)에 있다 — 테스트에서 직접 호출한다. */
@@ -1337,6 +1763,13 @@
         '</div>',
         colorToggleHtml(colorMode),
         '</div>',
+        '<div class="color-setting sound-setting">',
+        '<div class="color-info">',
+        '<span class="color-title">사운드</span>',
+        '<small data-sound-desc>' + soundModeDesc(soundMode) + '</small>',
+        '</div>',
+        soundToggleHtml(soundMode),
+        '</div>',
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<ul class="rules">',
         '<li><b>난이도</b> 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍</li>',
@@ -1356,6 +1789,7 @@
         '</section>'
       ].join('');
       applyColorUi();
+      applySoundUi();
     }
 
     /* 직전 스냅샷과 비교해 바뀐 칸을 표시 — 칩·베팅·배당 하이라이트용. */
@@ -1393,6 +1827,7 @@
       });
       bar.innerHTML = barHtml(s, { showdown: show });
       applyColorUi();
+      applySoundUi();
       S.prev = s;
     }
 
@@ -1476,8 +1911,12 @@
     function doBet(i, amount) {
       var g = S.game;
       if (!g || g.status !== 'playing' || S.showdown) return;
-      if (amount === -1) allIn(g, i);
-      else placeBet(g, i, amount);
+      var paid = amount === -1 ? allIn(g, i) : placeBet(g, i, amount);
+      /* v16: 베팅 효과음 — 실제로 칩이 빠졌을 때만. 올인은 묵직한 칩 더미 소리. */
+      if (paid > 0) {
+        if (amount === -1) AudioFx.allIn();
+        else AudioFx.bet(amount);
+      }
       renderPlay();
     }
 
@@ -1485,7 +1924,8 @@
     function doRatioBet(i, pct) {
       var g = S.game;
       if (!g || g.status !== 'playing' || S.showdown) return;
-      placeRatioBet(g, i, pct);
+      var paid = placeRatioBet(g, i, pct);
+      if (paid > 0) AudioFx.bet(pct);
       renderPlay();
     }
 
@@ -1504,7 +1944,12 @@
       var before = g.revealed;
       var step = advance(g);
       if (!step) { cancelShowdown(); renderPlay(); return; }
+      /* v16: 쇼다운 카드 효과음 — 플랍은 착-착-착, 턴·리버는 긴장감 있는 착지음. */
+      if (step === 'flop') AudioFx.cards(3);
+      else if (step === 'turn') AudioFx.card(true);
       if (step === 'river') {
+        AudioFx.card(true);
+        playSettle(g);
         /* 리버 정산 화면에서는 잠금을 풀고 결과 확인 버튼을 기다린다 (v10과 같은 지점).
          * v13: 리버 공개 프레임에 3D 플립·승자 확정 플래시(riverFx)를 넘긴다. */
         S.showdown = null;
@@ -1524,6 +1969,8 @@
     function startShowdown(steps) {
       cancelShowdown();
       S.showdown = { steps: steps.slice(), index: 0, phase: steps[0] };
+      /* v16: 쇼다운 시작 — 은은한 긴장감 스웰. */
+      AudioFx.showdownStart();
       runShowdownStep();
     }
 
@@ -1532,6 +1979,10 @@
       var g = S.game;
       var before = g.revealed;
       var step = advance(g);
+      /* v16: 카드 공개 효과음 — 플랍 3장 착-착-착, 턴·리버는 부드러운 착지음, 리버 뒤 정산음. */
+      if (step === 'flop') AudioFx.cards(3);
+      else if (step === 'turn' || step === 'river') AudioFx.card(false);
+      if (step === 'river') playSettle(g);
       /* 새로 공개된 커뮤니티 카드만 순차 등장(revealFrom). v13: 리버는 플립·승자 플래시 */
       renderPlay({ revealFrom: g.revealed > before ? before : null, riverFx: step === 'river' });
       if (step === 'river') {
@@ -1559,9 +2010,14 @@
       closeModal();
       var r = nextGame(g);
       /* v10: 파산이면 다음 게임을 딜하지 않고 바로 파산 종료 모달로. */
-      if (r === 'bankrupt') { renderPlay(); showBankrupt(); return; }
-      if (r === 'setcleared') { renderPlay(); showSettle(); return; }
-      if (r === 'next') renderPlay({ enterHands: true });
+      if (r === 'bankrupt') { AudioFx.bankrupt(); renderPlay(); showBankrupt(); return; }
+      if (r === 'setcleared') {
+        renderPlay();
+        showSettle();
+        if (g.chips < setNeed(g)) AudioFx.bankrupt();   /* 세트 마지막 판에서 상환액 미달 → 파산 모달 */
+        return;
+      }
+      if (r === 'next') { AudioFx.click(); renderPlay({ enterHands: true }); }
     }
 
     function doRepay() {
@@ -1569,8 +2025,10 @@
       if (!g) return;
       var res = repaySet(g);
       if (!res) return;
-      if (res.status === 'bankrupt') { closeModal(); renderPlay(); showBankrupt(); return; }
-      if (res.status === 'cleared') { closeModal(); renderPlay(); showVictory(); return; }
+      if (res.status === 'bankrupt') { AudioFx.bankrupt(); closeModal(); renderPlay(); showBankrupt(); return; }
+      if (res.status === 'cleared') { AudioFx.cleared(); closeModal(); renderPlay(); showVictory(); return; }
+      /* v16: 세트 상환 성공 — 짧은 상행 징글. */
+      AudioFx.setRepaid();
       closeModal();
       renderPlay({ enterHands: true });
     }
@@ -1586,8 +2044,12 @@
 
     /* ------------------------------------------------------------ 이벤트 */
     view.addEventListener('click', function (e) {
+      /* v16: 첫 사용자 조작에서 AudioContext.resume() + BGM 페이드인 시작. */
+      AudioFx.unlock();
+      var snd = e.target.closest('[data-sound-toggle]');
+      if (snd) { toggleSound(); return; }
       var colorBtn = e.target.closest('[data-colors-set]');
-      if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); return; }
+      if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); AudioFx.click(); return; }
       var pctBtn = e.target.closest('[data-pct]');
       if (pctBtn) { doRatioBet(Number(pctBtn.getAttribute('data-i')), Number(pctBtn.getAttribute('data-pct'))); return; }
       var bet = e.target.closest('[data-bet]');
@@ -1598,47 +2060,53 @@
       if (act) {
         var a = act.getAttribute('data-act');
         if (a === 'start') {
+          AudioFx.click();
           cancelShowdown();
           S.game = createGame({ difficulty: S.difficulty });
           renderPlay({ enterHands: true });
           return;
         }
         if (a === 'diff') S.difficulty = act.getAttribute('data-diff');
-        if (a === 'restart') { closeModal(); renderStart(); }      }
+        if (a === 'restart') { AudioFx.click(); closeModal(); renderStart(); }      }
       var diff = e.target.closest('[data-diff]');
-      if (diff) { S.difficulty = diff.getAttribute('data-diff'); renderStart(); }
+      if (diff) { AudioFx.click(); S.difficulty = diff.getAttribute('data-diff'); renderStart(); }
     });
 
     hud.addEventListener('click', function (e) {
+      AudioFx.unlock();
+      var snd = e.target.closest('[data-sound-toggle]');
+      if (snd) { toggleSound(); return; }
       var colorBtn = e.target.closest('[data-colors-set]');
-      if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); return; }
+      if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); AudioFx.click(); return; }
       var act = e.target.closest('[data-act]');
       if (!act) return;
       var a = act.getAttribute('data-act');
-      if (a === 'help') showHelp();
-      if (a === 'quit') askQuit();
+      if (a === 'help') { AudioFx.click(); showHelp(); }
+      if (a === 'quit') { AudioFx.click(); askQuit(); }
     });
 
     bar.addEventListener('click', function (e) {
+      AudioFx.unlock();
       var act = e.target.closest('[data-act]');
       if (!act) return;
       var a = act.getAttribute('data-act');
       if (a === 'advance') doAdvance();
-      if (a === 'clear') { if (S.showdown) return; clearStageBets(S.game); renderPlay(); }
-      if (a === 'next') doNext();
-      if (a === 'restart') renderStart();
+      if (a === 'clear') { if (S.showdown) return; AudioFx.click(); clearStageBets(S.game); renderPlay(); }
+      if (a === 'next') { AudioFx.click(); doNext(); }
+      if (a === 'restart') { AudioFx.click(); renderStart(); }
     });
 
     modal.addEventListener('click', function (e) {
+      AudioFx.unlock();
       var act = e.target.closest('[data-act]');
       if (!act) return;
       var a = act.getAttribute('data-act');
-      if (a === 'next') doNext();
+      if (a === 'next') { AudioFx.click(); doNext(); }
       else if (a === 'repay') doRepay();
       else if (a === 'bankrupt') { closeModal(); renderPlay(); showBankrupt(); }
-      else if (a === 'restart') { closeModal(); renderStart(); }
-      else if (a === 'close') closeModal();
-      else if (a === 'quit-yes') { closeModal(); renderStart(); }
+      else if (a === 'restart') { AudioFx.click(); closeModal(); renderStart(); }
+      else if (a === 'close') { AudioFx.click(); closeModal(); }
+      else if (a === 'quit-yes') { AudioFx.click(); closeModal(); renderStart(); }
     });
 
     renderStart();
@@ -1679,6 +2147,21 @@
     colorModeDesc: colorModeDesc,
     colorToggleHtml: colorToggleHtml,
 
+    /* v16: 사운드 설정·효과음 API */
+    SOUND_KEY: SOUND_KEY,
+    SOUND_MODES: SOUND_MODES,
+    BGM_SRC: BGM_SRC,
+    BGM_VOLUME: BGM_VOLUME,
+    normalizeSoundMode: normalizeSoundMode,
+    getSoundMode: getSoundMode,
+    setSoundMode: setSoundMode,
+    loadSoundMode: loadSoundMode,
+    saveSoundMode: saveSoundMode,
+    soundModeDesc: soundModeDesc,
+    soundIconSvg: soundIconSvg,
+    soundToggleHtml: soundToggleHtml,
+    sfx: AudioFx,
+
     evaluate: evaluate,
     catOf: catOf,
     handLabel: handLabel,
@@ -1714,6 +2197,7 @@
     render: {
       hud: hudHtml,
       colorToggle: colorToggleHtml,
+      soundToggle: soundToggleHtml,
       board: boardHtml,
       hand: handHtml,
       hands: handsHtml,
