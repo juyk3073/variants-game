@@ -6,6 +6,9 @@
  *     곧바로 리버 정산 화면으로 넘어가고, 이후 흐름은 기존 '결과 확인 →' 그대로다.
  *     ② 4쌍 난이도 추가 — 쉬움 2쌍 · 일반 4쌍 · 보통 6쌍 · 지옥 9쌍. 4쌍은 2열×2줄
  *     그리드(.hands.n-4)로 배치한다.
+ *     ③ 카드별 베팅 버튼 제거 — 카드를 눌러 선택(g.selectedHandIndex)하고 하단 공통
+ *     베팅 바(.bet-row: H# 선택됨 + +1%·+10%·+50%·올인·초기화)로 베팅한다.
+ *     탈락한 핸드는 선택할 수 없고, 선택한 핸드가 탈락하면 살아 있는 첫 핸드로 자동 이동.
  * v16: 사운드 추가 — Web Audio API 효과음(칩 딸깍·카드 플립/착지·쇼다운 스웰·리버 정산·
  *     세트 상환/청산/파산 징글·UI 클릭) + assets/bgm.mp3(40초 포커 라운지 재즈 루프,
  *     HTMLAudio loop, volume 0.22 페이드인). 브라우저 자동재생 정책을 따라 첫 사용자
@@ -911,6 +914,7 @@
       bankruptReason: null,   /* null | 'repay' (세트 상환 실패) | 'broke' (칩 0, 다음 게임 베팅 불가) */
       decidedEarly: false,    /* v17: 플랍·턴에서 살아 있는 핸드가 1개뿐인 승부 확정 상태 */
       decidedWinner: -1,      /* v17: 승부 확정 시 살아남은 핸드 인덱스 */
+      selectedHandIndex: 0,   /* v17: 하단 공통 베팅 바가 베팅할 선택된 핸드 */
       log: [],
       setLog: []
     };
@@ -944,6 +948,7 @@
     g.status = 'playing';
     g.bankruptReason = null;
     g.bestStake = 0;
+    g.selectedHandIndex = 0;
     updateStage(g);
   }
 
@@ -999,6 +1004,33 @@
       }
       hand.odds[stage - 1] = o;
     }
+
+    /* v17: 선택한 핸드가 이번 단계에서 탈락했으면 살아 있는 첫 번째 핸드로 옮긴다. */
+    if (stage >= 1 && stage <= 3 && !handSelectable(g, g.selectedHandIndex)) {
+      for (var s2 = 0; s2 < g.hands.length; s2++) {
+        if (handSelectable(g, s2)) { g.selectedHandIndex = s2; break; }
+      }
+    }
+  }
+
+  /* v17: 베팅할 핸드를 고를 수 있는지 — 살아 있는(배율 > 0) 핸드만 선택 가능하다.
+   * 승부 확정 상태에서는 살아남은 1개 핸드만 선택 대상이다. 리버 정산 뒤에는 선택 없음. */
+  function handSelectable(g, index) {
+    if (!g || g.stage < 1 || g.stage > 3) return false;
+    var h = g.hands[index];
+    if (!h) return false;
+    if (g.decidedEarly) return index === g.decidedWinner;
+    return (h.odds[g.stage - 1] || 0) > 0;
+  }
+
+  /* v17: 카드/탭 선택 — 탈락한 핸드·리버 정산·범위 밖 인덱스는 거부한다. */
+  function selectHand(g, index) {
+    if (!g || g.status !== 'playing' || g.stage < 1 || g.stage > 3) return false;
+    index = Number(index);
+    if (!(index >= 0) || index % 1 !== 0 || index >= g.hands.length) return false;
+    if (!handSelectable(g, index)) return false;
+    g.selectedHandIndex = index;
+    return true;
   }
 
   /* v17: 승부가 확정된 단계에서는 추가 베팅·초기화·쇼다운 예약을 모두 막는다. */
@@ -1257,6 +1289,7 @@
       bankruptReason: g.bankruptReason || null,
       decidedEarly: !!g.decidedEarly,
       decidedWinner: g.decidedEarly ? g.decidedWinner : null,
+      selectedHandIndex: g.selectedHandIndex | 0,
       paidTotal: g.paidTotal,
       totalDebt: totalDebt(),
       /* 방금 끝난 마지막 판 요약 — 파산 모달의 맥락 표시용. */
@@ -1404,11 +1437,14 @@
     var rawOdds = h.odds[cur - 1];
     var odds = rawOdds || 0;
     /* v17: 승부 확정 상태 — 살아남은 1개 핸드는 '승리 확정' 뱃지(배율 없음),
-     * 나머지는 탈락. 승부 확정 중에는 어떤 핸드에도 추가 베팅 버튼을 두지 않는다. */
+     * 나머지는 탈락. 카드 안에는 베팅 버튼을 두지 않고(하단 공통 바에서 베팅),
+     * 살아 있는 핸드는 탭해서 선택한다(금빛 테두리·선택 표시). */
     var decidedGame = open && !!s.decidedEarly;
     var decidedWinner = decidedGame && s.decidedWinner === i;
     var dead = open && !decidedWinner && odds <= 0;
     var sealed = open && !decidedWinner && odds > 0 && odds <= 1;
+    var selectable = open && !decidedGame && !dead && !sealed;
+    var selected = selectable && s.selectedHandIndex === i;
     var locked = h.bets[0] * (h.odds[0] || 0) + h.bets[1] * (h.odds[1] || 0) + h.bets[2] * (h.odds[2] || 0);
     var staked = h.bets[0] + h.bets[1] + h.bets[2] > 0;
     var d = diff && diff.hands ? diff.hands[i] : null;
@@ -1418,6 +1454,8 @@
     var cls = 'hand';
     if (dead || sealed) cls += ' dead';
     if (decidedWinner) cls += ' decided-win';
+    if (selectable) cls += ' selectable';
+    if (selected) cls += ' selected';
     if (s.stage === 4) cls += h.winner ? ' won' : (staked ? ' lost' : '');
     if (staked) cls += ' staked';
     if (betChanged) cls += ' did-bet';
@@ -1472,29 +1510,12 @@
       var betLine = betParts.length ? betParts.join('') : '<span class="bp none">베팅 없음</span>';
       var retPrefix = decidedWinner ? '확정 회수' : '적중 시';
       var sub = '<div class="hret' + (betChanged ? ' flash' : '') + '">' + (locked > 0 ? retPrefix + ' <b>' + fmt(locked) + '</b>' : retPrefix + ' <b>—</b>') + '</div>';
-
-      var quick = '';
-      /* v13: 보유 칩이 없으면(올인·파산) 비율 버튼도 비활성화한다. */
-      var noChips = !(s.chips > 0);
-      var dis = (lock || noChips) ? ' disabled' : '';
-      if (decidedWinner) {
-        quick = '<div class="quick"><span class="dead-t decided-t">승리 확정 · 추가 베팅 없음</span></div>';
-      } else if (open && !decidedGame && !dead && !sealed) {
-        quick = '<div class="quick">' +
-          '<button type="button" class="q" data-pct="1" data-i="' + i + '"' + dis + '>+1%</button>' +
-          '<button type="button" class="q" data-pct="10" data-i="' + i + '"' + dis + '>+10%</button>' +
-          '<button type="button" class="q" data-pct="50" data-i="' + i + '"' + dis + '>+50%</button>' +
-          '<button type="button" class="q all" data-bet="-1" data-i="' + i + '"' + dis + '>올인</button>' +
-          '</div>';
-      } else if (dead) {
-        quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
-      } else if (sealed) {
-        quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
-      }
-      body = sub + '<div class="hbets">' + betLine + '</div>' + quick;
+      /* v17: 카드별 베팅 버튼 제거 — 카드는 선택·표시만 하고 베팅은 하단 공통 바에서 한다. */
+      body = sub + '<div class="hbets">' + betLine + '</div>';
     }
 
-    return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '" style="--i:' + i + '">' +
+    return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '"' +
+      (selected ? ' data-selected="1"' : '') + ' style="--i:' + i + '">' +
       '<div class="hand-top"><span class="hid">H' + (i + 1) + '</span>' + top + '</div>' +
       '<div class="pcards">' + cardHtml(h.cards[0]) + cardHtml(h.cards[1]) + '</div>' +
       body +
@@ -1664,12 +1685,28 @@
       info = '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
         '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>';
     }
-    var dis = (show || s.decidedEarly) ? ' disabled' : '';
-    var clearBtn = stageStakeVal > 0
-      ? '<button type="button" class="btn ghost" data-act="clear"' + dis + '>초기화</button>'
-      : '';
-    return info +
-      '<div class="bar-btns">' + clearBtn +
+    var locked = !!(show || s.decidedEarly);
+    var dis = locked ? ' disabled' : '';
+    /* v17: 하단 공통 베팅 바 — 카드를 눌러 고른 핸드(selectedHandIndex)에
+     * +1% · +10% · +50% · 올인으로 베팅하고 초기화로 이번 단계 베팅을 되돌린다.
+     * 승부 확정·쇼다운 자동 공개 중에는 숨기고, 보유 칩이 0이면 비율·올인 버튼을
+     * 비활성화한다(이번 단계에 건 베팅이 있으면 초기화로 되돌릴 수 있게 남긴다). */
+    var betRow = '';
+    if (!locked && (!noChips || stageStakeVal > 0)) {
+      var sel = s.selectedHandIndex == null ? 0 : s.selectedHandIndex;
+      var betDis = noChips ? ' disabled' : '';
+      var clearDis = stageStakeVal > 0 ? '' : ' disabled';
+      betRow = '<div class="bet-row">' +
+        '<span class="bet-target" aria-live="polite"><i>H' + (sel + 1) + '</i> 선택됨</span>' +
+        '<button type="button" class="btn bet-btn" data-pct="1"' + betDis + '>+1%</button>' +
+        '<button type="button" class="btn bet-btn" data-pct="10"' + betDis + '>+10%</button>' +
+        '<button type="button" class="btn bet-btn" data-pct="50"' + betDis + '>+50%</button>' +
+        '<button type="button" class="btn bet-btn all" data-bet="-1"' + betDis + '>올인</button>' +
+        '<button type="button" class="btn ghost bet-clear" data-act="clear"' + clearDis + '>초기화</button>' +
+        '</div>';
+    }
+    return betRow + info +
+      '<div class="bar-btns">' +
       '<button type="button" class="btn primary" data-act="advance"' + dis + '>' + label + ' →</button>' +
       '</div>';
   }
@@ -1854,7 +1891,7 @@
         '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝(2쌍 ~1.4배)</li>',
         '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
-        '<li><b>베팅 버튼</b> +1% · +10% · +50% · 올인 — 각 단계 베팅 전 칩 기준(최소 1칩, 1000칩이면 10·100·500칩 · +10% 10번이면 전액). 핸드 탭은 +1%</li>',
+        '<li><b>베팅 버튼</b> 카드 쌍을 눌러 <b>선택</b>한 뒤(금빛 테두리) 하단 공통 버튼 +1% · +10% · +50% · 올인으로 베팅합니다 — 각 단계 베팅 전 칩 기준(최소 1칩, 1000칩이면 10·100·500칩 · +10% 10번이면 전액). 초기화는 이번 단계 베팅을 되돌립니다</li>',
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 배율 없이 <b>승리 확정</b>으로 표시하고 추가 베팅 없이 남은 카드를 자동 공개해 리버 정산으로 넘어갑니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
@@ -1975,7 +2012,7 @@
         '<li>한 덱을 섞어 <b>2쌍(쉬움) · 4쌍(일반) · 6쌍(보통) · 9쌍(지옥)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
         '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배).</li>' +
-        '<li><b>베팅 버튼</b> — +1% · +10% · +50% · 올인은 각 단계 베팅 전 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. +10%는 10번 누르면 전액(100%)이 투자됩니다. 보유 칩이 0이면 비활성. 핸드를 탭하면 +1%.</li>' +
+        '<li><b>베팅 버튼</b> — 카드 쌍을 눌러 베팅할 핸드를 고른 뒤(금빛 테두리) 하단 공통 바의 +1% · +10% · +50% · 올인으로 베팅합니다. 금액은 각 단계 베팅 전 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. +10%는 10번 누르면 전액(100%)이 투자됩니다. 보유 칩이 0이면 비활성. 초기화는 이번 단계에 건 베팅을 되돌립니다. 탈락한 핸드는 선택할 수 없고, 선택한 핸드가 탈락하면 살아 있는 첫 핸드로 자동 이동합니다.</li>' +
         '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 9배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
         '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 된 상태에서 진행 버튼을 누르면 플랍·턴·리버가 자동으로 이어서 열리고 바로 리버 정산까지 갑니다. 진행 중에는 버튼이 잠깁니다.</li>' +
@@ -2000,12 +2037,22 @@
       renderPlay();
     }
 
-    /* v15: 비율 버튼(+1% · +10% · +50%) — 각 단계 베팅 전 칩(stageStartChips) 기준으로 베팅한다. */
+    /* v15: 비율 버튼(+1% · +10% · +50%) — 각 단계 베팅 전 칩(stageStartChips) 기준으로 베팅한다.
+     * v17: 하단 공통 베팅 바가 현재 선택된 핸드(g.selectedHandIndex)에 건다. */
     function doRatioBet(i, pct) {
       var g = S.game;
       if (!g || g.status !== 'playing' || S.showdown || g.decidedEarly) return;
       var paid = placeRatioBet(g, i, pct);
       if (paid > 0) AudioFx.bet(pct);
+      renderPlay();
+    }
+
+    /* v17: 카드/탭 선택 — 탈락한 핸드·승부 확정·진행 중에는 무시한다. */
+    function doSelect(i) {
+      var g = S.game;
+      if (!g || g.status !== 'playing' || S.showdown || g.decidedEarly || g.stage > 3) return;
+      if (!selectHand(g, i)) return;
+      AudioFx.click();
       renderPlay();
     }
 
@@ -2161,12 +2208,9 @@
       if (snd) { toggleSound(); return; }
       var colorBtn = e.target.closest('[data-colors-set]');
       if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); AudioFx.click(); return; }
-      var pctBtn = e.target.closest('[data-pct]');
-      if (pctBtn) { doRatioBet(Number(pctBtn.getAttribute('data-i')), Number(pctBtn.getAttribute('data-pct'))); return; }
-      var bet = e.target.closest('[data-bet]');
-      if (bet) { doBet(Number(bet.getAttribute('data-i')), Number(bet.getAttribute('data-bet'))); return; }
+      /* v17: 핸드 카드를 누르면 베팅할 핸드를 선택한다(이전의 +1% 베팅 아님). */
       var hand = e.target.closest('.hand[data-i]');
-      if (hand) { doRatioBet(Number(hand.getAttribute('data-i')), 1); return; }
+      if (hand) { doSelect(Number(hand.getAttribute('data-i'))); return; }
       var act = e.target.closest('[data-act]');
       if (act) {
         var a = act.getAttribute('data-act');
@@ -2198,11 +2242,25 @@
 
     bar.addEventListener('click', function (e) {
       AudioFx.unlock();
+      /* v17: 하단 공통 베팅 바 — 선택된 핸드(g.selectedHandIndex)에 베팅한다. */
+      var pctBtn = e.target.closest('[data-pct]');
+      if (pctBtn) {
+        doRatioBet(S.game ? S.game.selectedHandIndex : 0, Number(pctBtn.getAttribute('data-pct')));
+        return;
+      }
+      var betBtn = e.target.closest('[data-bet]');
+      if (betBtn) {
+        doBet(S.game ? S.game.selectedHandIndex : 0, Number(betBtn.getAttribute('data-bet')));
+        return;
+      }
       var act = e.target.closest('[data-act]');
       if (!act) return;
       var a = act.getAttribute('data-act');
       if (a === 'advance') doAdvance();
-      if (a === 'clear') { if (S.showdown) return; AudioFx.click(); clearStageBets(S.game); renderPlay(); }
+      if (a === 'clear') {
+        if (S.showdown || !S.game || S.game.decidedEarly) return;
+        AudioFx.click(); clearStageBets(S.game); renderPlay();
+      }
       if (a === 'next') { AudioFx.click(); doNext(); }
       if (a === 'restart') { AudioFx.click(); renderStart(); }
     });
@@ -2299,6 +2357,8 @@
     showdownSteps: showdownSteps,
     decidedSteps: decidedSteps,
     isDecided: isDecided,
+    handSelectable: handSelectable,
+    selectHand: selectHand,
     refresh: updateStage,
     nextGame: nextGame,
     repaySet: repaySet,

@@ -534,11 +534,19 @@ body {
   background: linear-gradient(180deg, rgba(22, 46, 38, 0.95), rgba(9, 26, 20, 0.95));
   border: 1px solid rgba(214, 178, 106, 0.16);
   box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.9);
-  cursor: pointer;
+  cursor: default;
   transition: border-color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
   min-width: 0;
 }
-.hand:active { transform: scale(0.994); }
+.hand.selectable { cursor: pointer; }
+.hand.selectable:active { transform: scale(0.994); }
+/* v17: 선택된 핸드 — 금빛 강조 테두리 + H# 앞 체크 표시 */
+.hand.selected {
+  border-color: rgba(240, 215, 159, 0.95);
+  box-shadow: 0 0 0 2px rgba(240, 215, 159, 0.34), 0 0 18px -4px rgba(240, 200, 110, 0.55);
+}
+.hand.selected .hid { color: var(--gold-soft); }
+.hand.selected .hid::before { content: "✓ "; font-weight: 900; color: var(--gold-soft); }
 .hand.staked {
   border-color: rgba(217, 180, 107, 0.5);
   box-shadow: inset 0 0 0 1px rgba(217, 180, 107, 0.18);
@@ -819,6 +827,48 @@ body {
   background: linear-gradient(0deg, #06130f 0%, rgba(8, 26, 20, 0.97) 100%);
   border-top: 1px solid var(--line);
   backdrop-filter: blur(10px);
+}
+/* v17: 하단 공통 베팅 바 — [H1 선택됨] [+1%] [+10%] [+50%] [올인] [초기화] */
+.bet-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+.bet-target {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 7px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #f0d9a4, #c9a45c);
+  color: #10231c;
+  font: 800 10.5px/1 var(--font);
+  white-space: nowrap;
+}
+.bet-target i { font: 700 11px/1 var(--mono); font-style: normal; }
+.bet-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 2px;
+  font: 700 11.5px/1 var(--mono);
+  letter-spacing: -0.03em;
+  border-radius: 9px;
+  color: var(--gold-soft);
+  background: rgba(217, 180, 107, 0.09);
+  border: 1px solid rgba(217, 180, 107, 0.3);
+}
+.bet-btn.all {
+  color: #10231c;
+  background: linear-gradient(180deg, #eed9a8, #c8a25a);
+  border-color: transparent;
+}
+.bet-clear {
+  flex: none;
+  padding: 9px 9px;
+  font-size: 11.5px;
+  border-radius: 9px;
 }
 .bar-info {
   display: flex;
@@ -1275,6 +1325,10 @@ body {
   .stat b { font-size: 13.5px; }
   .title { font-size: 26px; }
   .q { font-size: 9.5px; padding: 6px 0 5px; }
+  .bet-row { gap: 3px; }
+  .bet-target { padding: 6px 5px; font-size: 10px; }
+  .bet-btn { font-size: 10.5px; padding: 8px 1px; }
+  .bet-clear { padding: 8px 6px; font-size: 10.5px; }
   .pcards { gap: 4px; }
 }
 

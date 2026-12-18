@@ -1034,7 +1034,7 @@ group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유
   var bar0 = E.render.bar(s0);
   ok(bar0.indexOf('쇼다운 · 리버까지 공개 →') >= 0, '1차 올인 버튼 문구 = 쇼다운 · 리버까지 공개 →');
   ok(bar0.indexOf('보유 칩 없음') >= 0 && bar0.indexOf('쇼다운으로 리버까지 자동 공개') >= 0, '1차 올인 안내 문구');
-  ok(/data-act="advance"[^>]*>/.test(bar0) && bar0.indexOf('disabled') < 0, '쇼다운 시작 전에는 버튼 활성');
+  ok(/data-act="advance"[^>]*>/.test(bar0) && !/data-act="advance"[^>]*disabled/.test(bar0), '쇼다운 시작 전에는 진행 버튼 활성');
   ok(E.render.play(s0).indexOf('showdown-banner') < 0, '쇼다운 시작 전에는 배너 없음');
 
   /* 진행 중(플랍 공개 후) UI 잠금 상태 */
@@ -1046,8 +1046,8 @@ group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유
   ok(playRun.indexOf('class="showdown-banner"') >= 0, '쇼다운 배너');
   ok(playRun.indexOf('쇼다운 진행 중') >= 0 && playRun.indexOf('플랍 공개 · 턴 · 리버 자동 공개') >= 0, '쇼다운 배너 문구 (플랍)');
   ok(/class="hands[^"]*locked/.test(playRun), '진행 중 핸드 영역 잠금');
-  eq((playRun.match(/<button type="button" class="q[^"]*"[^>]* disabled>/g) || []).length, s0.hands.length * 4,
-    '진행 중 베팅 버튼 모두 비활성화 (' + (s0.hands.length * 4) + '개)');
+  eq((playRun.match(/data-pct|data-bet/g) || []).length, 0, 'v17: 핸드 카드 안에는 베팅 버튼이 없다');
+  ok(barRun.indexOf('bet-row') < 0 && barRun.indexOf('data-pct') < 0, 'v17: 쇼다운 진행 중에는 공통 베팅 줄 숨김');
   var playTurn = E.render.play(s0, { showdown: { phase: 'turn' } });
   ok(playTurn.indexOf('턴 공개 · 리버 자동 공개') >= 0, '쇼다운 배너 문구 (턴)');
   ok(E.render.bar(s0, { showdown: { phase: 'turn' } }).indexOf('턴 공개 · 리버 자동 공개') >= 0, '턴 진행 바 문구');
@@ -1292,27 +1292,40 @@ group('16. v15 비율 베팅 — 각 단계 베팅 전 칩(stageStartChips) 기�
   var gs2 = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
   eq(E.snapshot(gs2).stageStartChips, 1000, '스냅샷에 stageStartChips 노출');
 
-  /* 16-4. 핸드 카드 버튼 = +1% · +10% · +50% · 올인 (기존 +10/+50/+100 칩 버튼 없음) */
+  /* 16-4. v17 하단 공통 베팅 바 — 선택된 핸드에 +1% · +10% · +50% · 올인 · 초기화.
+   * 핸드 카드 안에는 베팅 버튼이 없다(카드는 선택·표시만). */
   var gb = E.createGame({ difficulty: 'easy', seed: 'v13-buttons', samples: 800 });
   var sb = E.snapshot(gb);
   var hh = E.render.hands(sb);
-  ok(hh.indexOf('>+1%</button>') >= 0, '+1% 버튼');
-  ok(hh.indexOf('>+10%</button>') >= 0, '+10% 버튼');
-  ok(hh.indexOf('>+50%</button>') >= 0, '+50% 버튼');
-  ok(hh.indexOf('>올인</button>') >= 0, '올인 버튼');
-  ok(hh.indexOf('>+10</button>') < 0 && hh.indexOf('>+50</button>') < 0 && hh.indexOf('>+100</button>') < 0, '옛 칩 단위 버튼 없음');
-  eq((hh.match(/data-pct="1"/g) || []).length, sb.hands.length, '핸드마다 +1% 버튼 1개');
-  eq((hh.match(/data-pct="10"/g) || []).length, sb.hands.length, '핸드마다 +10% 버튼 1개');
-  eq((hh.match(/data-pct="50"/g) || []).length, sb.hands.length, '핸드마다 +50% 버튼 1개');
-  eq((hh.match(/data-bet="-1"/g) || []).length, sb.hands.length, '핸드마다 올인 버튼 1개');
-  ok(hh.indexOf(' disabled') < 0, '칩이 있으면 버튼 활성');
+  var bb = E.render.bar(sb);
+  ok(hh.indexOf('data-pct') < 0 && hh.indexOf('data-bet') < 0, '핸드 카드 안에 베팅 버튼 없음');
+  ok(bb.indexOf('bet-row') >= 0, '하단 공통 베팅 줄(.bet-row)');
+  ok(bb.indexOf('>+1%</button>') >= 0, '+1% 버튼');
+  ok(bb.indexOf('>+10%</button>') >= 0, '+10% 버튼');
+  ok(bb.indexOf('>+50%</button>') >= 0, '+50% 버튼');
+  ok(bb.indexOf('>올인</button>') >= 0, '올인 버튼');
+  ok(bb.indexOf('>초기화</button>') >= 0 && bb.indexOf('data-act="clear"') >= 0, '초기화 버튼');
+  ok(bb.indexOf('H1') >= 0 && bb.indexOf('선택됨') >= 0, '선택된 대상 표시(H1 선택됨)');
+  ok(bb.indexOf('>+10</button>') < 0 && bb.indexOf('>+50</button>') < 0 && bb.indexOf('>+100</button>') < 0, '옛 칩 단위 버튼 없음');
+  eq((bb.match(/data-pct="/g) || []).length, 3, '공통 바에 비율 버튼 3개(+1 · +10 · +50)');
+  eq((bb.match(/data-bet="-1"/g) || []).length, 1, '공통 바에 올인 버튼 1개');
+  ok(/data-pct="1"[^>]*>/.test(bb) && !/data-pct="1"[^>]*disabled/.test(bb), '칩이 있으면 비율 버튼 활성');
+  ok(/data-act="clear"[^>]*disabled/.test(bb), '이번 단계 베팅이 없으면 초기화 비활성');
 
-  /* 보유 칩 0이면 4버튼 모두 비활성화 */
+  /* 보유 칩 0이면: 이번 단계 베팅이 없을 때는 공통 베팅 줄을 숨기고,
+   * 올인으로 이번 단계 베팅이 있으면 비율·올인 버튼만 비활성(초기화로 되돌림 가능) */
   gb.chips = 0;
-  var hz = E.render.hands(E.snapshot(gb));
-  eq((hz.match(/<button type="button" class="q[^"]*"[^>]* disabled>/g) || []).length, sb.hands.length * 4,
-    '보유 0칩이면 비율·올인 버튼 모두 비활성화');
-  ok(/data-pct="1" data-i="0" disabled>\+1%<\/button>/.test(hz), '+1% 버튼에 disabled');
+  var bz = E.render.bar(E.snapshot(gb));
+  ok(bz.indexOf('bet-row') < 0 && bz.indexOf('data-pct') < 0, '보유 0칩 · 이번 단계 베팅 없음 → 공통 베팅 줄 숨김');
+  var gall = E.createGame({ difficulty: 'easy', seed: 'v13-buttons', samples: 800 });
+  eq(E.allIn(gall, 0), E.START_CHIPS, '올인으로 보유 0칩');
+  var bz2 = E.render.bar(E.snapshot(gall));
+  eq((bz2.match(/<button type="button" class="btn bet-btn[^"]*"[^>]* disabled>/g) || []).length, 4,
+    '보유 0칩이면 비율·올인 버튼 4개 모두 비활성화');
+  ok(/data-pct="1" disabled>\+1%<\/button>/.test(bz2), '+1% 버튼에 disabled');
+  ok(/data-act="clear"[^>]*>초기화/.test(bz2) && !/data-act="clear"[^>]*disabled/.test(bz2), '올인 직후에는 초기화 버튼 활성');
+  eq(E.clearStageBets(gall), E.START_CHIPS, '올인 뒤 초기화로 전액 되돌림');
+  eq(gall.chips, E.START_CHIPS, '초기화 후 칩 복구');
 
   /* 15-4. 쇼다운 연출: 보드 스포트라이트 + 플랍 3장 순차 3D 플립 */
   function findLoseSeed() {
@@ -1342,7 +1355,7 @@ group('16. v15 비율 베팅 — 각 단계 베팅 전 칩(stageStartChips) 기�
   ok(flPlay.indexOf('flip-back') >= 0 && flPlay.indexOf('flip-front') >= 0, '앞면/뒷면 3D 플립 구조');
   ok(flPlay.indexOf('class="showdown-banner"') >= 0, '쇼다운 배너');
   eq((flPlay.match(/class="hand[^"]*tension/g) || []).length, 1, '베팅한 핸드 1개에 tension 글로우');
-  ok(flPlay.indexOf('class="hand staked tension"') >= 0, '베팅 핸드 = staked tension');
+  ok(flPlay.indexOf('staked') >= 0 && flPlay.indexOf('tension') >= 0, '베팅 핸드 = staked tension');
 
   /* 턴: 4번째 카드 sd-turn + 골드 스파크 */
   eq(E.advance(gs), 'turn', '턴 공개');
@@ -1604,11 +1617,13 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
   var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
 
   function handChunk(html, i) {
-    var key = 'style="--i:' + i + '"';
-    var start = html.indexOf(key);
-    if (start < 0) return '';
-    var next = html.indexOf('style="--i:', start + key.length);
-    return html.slice(start, next < 0 ? html.length : next);
+    var key = 'data-i="' + i + '"';
+    var at = html.indexOf(key);
+    if (at < 0) return '';
+    var start = html.lastIndexOf('<div', at);
+    var nextAt = html.indexOf('data-i="', at + key.length);
+    var end = nextAt < 0 ? html.length : html.lastIndexOf('<div', nextAt);
+    return html.slice(start < 0 ? at : start, end);
   }
   function findDecidedSeed(diff, wantStage, samples, base, max) {
     for (var n = 0; n < (max || 600); n++) {
@@ -1738,9 +1753,9 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
     ok(wfHtml.indexOf('승리 확정') >= 0, '살아남은 핸드에 승리 확정 뱃지');
     ok(wfHtml.indexOf('×') < 0, '살아남은 핸드에 배율(×) 없음');
     eq((wfHtml.match(/data-pct|data-bet/g) || []).length, 0, '살아남은 핸드에 베팅 버튼 없음');
-    ok(wfHtml.indexOf('추가 베팅 없음') >= 0, '살아남은 핸드에 추가 베팅 없음 안내');
+    ok(!/class="[^"]*selectable/.test(wfHtml), '승부 확정 핸드는 선택 대상 아님(decided-win)');
     ok(lfHtml.indexOf('탈락') >= 0, '나머지 핸드 = 탈락');
-    ok(lfHtml.indexOf('죽은 핸드') >= 0, '나머지 핸드 = 죽은 핸드');
+    ok(/class="hand[^"]*dead/.test(lfHtml), '나머지 핸드 = dead 스타일');
     eq((lfHtml.match(/data-pct|data-bet/g) || []).length, 0, '탈락 핸드에도 베팅 버튼 없음');
 
     var playDec = E.render.play(sf, { showdown: { phase: 'turn', kind: 'decided' } });
@@ -1749,10 +1764,11 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
     var barDec = E.render.bar(sf, { showdown: { phase: 'turn', kind: 'decided' } });
     ok(/data-act="advance" disabled/.test(barDec), '승부 확정 중 진행 버튼 비활성');
     ok(barDec.indexOf('리버 정산으로 이동') >= 0, '승부 확정 바 안내');
+    ok(barDec.indexOf('bet-row') < 0 && barDec.indexOf('data-pct') < 0, '승부 확정 중 공통 베팅 줄 숨김');
     var barPlain = E.render.bar(sf);
     ok(/data-act="advance" disabled/.test(barPlain), '배너 옵션이 없어도 진행 버튼 비활성');
-    eq((E.render.hands(sf, { showdown: { phase: 'turn', kind: 'decided' } }).match(/data-pct/g) || []).length, 0,
-      '승부 확정 중 모든 핸드 베팅 버튼 0개');
+    ok(barPlain.indexOf('bet-row') < 0, '승부 확정 중에는 공통 베팅 버튼 없음');
+    eq((E.render.play(sf).match(/data-pct|data-bet/g) || []).length, 0, '승부 확정 화면 전체에 베팅 버튼 0개');
 
     /* 남은 커뮤니티 자동 공개 → 리버 정산 (기존 1차 베팅분만 정상 정산) */
     eq(E.advance(gf), 'turn', '플랍 확정 → 턴 자동 공개');
@@ -1805,7 +1821,11 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
     var sFlopT = E.snapshot(gt);
     var hfT = E.render.hands(sFlopT);
     ok(handChunk(hfT, wT).indexOf('×') >= 0, '플랍 미확정: 살아 있는 핸드에 배율 표시');
-    ok((handChunk(hfT, wT).match(/data-pct|data-bet/g) || []).length === 4, '플랍 미확정: 베팅 버튼 표시');
+    eq((handChunk(hfT, wT).match(/data-pct|data-bet/g) || []).length, 0, '플랍 미확정: 핸드 카드에는 베팅 버튼 없음');
+    var barFT = E.render.bar(sFlopT);
+    ok(barFT.indexOf('bet-row') >= 0 && /data-pct="10"/.test(barFT) && /data-bet="-1"/.test(barFT), '플랍 미확정: 하단 공통 베팅 버튼 표시');
+    ok(sFlopT.selectedHandIndex === 0 || sFlopT.selectedHandIndex === 1, '플랍 미확정: 선택된 핸드 인덱스 유효');
+    ok(handChunk(hfT, sFlopT.selectedHandIndex).indexOf(' selected') >= 0, '플랍 미확정: 선택된 핸드에 selected 강조');
     oWT2 = gt.hands[wT].odds[1];
     oLT2 = gt.hands[lT].odds[1];
     ok(oWT2 > 1, '플랍 미확정: 승리 예정 핸드 2차 배율 > 1 (' + oWT2 + ')');
@@ -1856,6 +1876,75 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
   for (var cI = 0; cI < gc.hands.length; cI++) if (gc.hands[cI].odds[1] > 1) { biC = cI; break; }
   ok(biC >= 0 && E.placeRatioBet(gc, biC, 10) > 0, '미확정 게임: 2차 비율 베팅 가능');
   eq(E.decidedSteps(gc), null, '미확정 게임: decidedSteps = null');
+
+  /* 19-5. v17 선택 + 하단 공통 베팅 바 — selectedHandIndex · selectHand · .bet-row */
+  var gs0 = E.createGame({ difficulty: 'normal4', seed: 'v17-normal4', samples: 800 });
+  eq(gs0.selectedHandIndex, 0, '새 게임 기본 선택 인덱스 0');
+  eq(E.snapshot(gs0).selectedHandIndex, 0, '스냅샷에 selectedHandIndex 노출');
+  ok(E.handSelectable(gs0, 0), '1차: 살아 있는 핸드는 선택 가능');
+  ok(E.selectHand(gs0, 2), '살아 있는 핸드(2) 선택');
+  eq(gs0.selectedHandIndex, 2, '선택 인덱스 2로 변경');
+  eq(E.selectHand(gs0, 99), false, '범위 밖 선택 거부');
+  eq(E.selectHand(gs0, -1), false, '음수 선택 거부');
+  eq(E.selectHand(gs0, 1.5), false, '정수가 아닌 선택 거부');
+  eq(gs0.selectedHandIndex, 2, '거부된 선택은 기존 선택 유지');
+  var selSnap = E.snapshot(gs0);
+  var selHands = E.render.hands(selSnap);
+  ok(handChunk(selHands, 2).indexOf(' selected') >= 0 && handChunk(selHands, 2).indexOf('data-selected="1"') >= 0,
+    '선택된 핸드에 selected 강조 + data-selected');
+  ok(handChunk(selHands, 0).indexOf(' selected') < 0, '선택되지 않은 핸드에는 selected 없음');
+  ok(/selected/.test(css) && /\.hand\.selected\s*\{[^}]*var\(--gold|rgba\(240,\s*215,\s*159/.test(css), 'CSS: .hand.selected 금빛 강조');
+  var barSel = E.render.bar(selSnap);
+  ok(barSel.indexOf('class="bet-target"') >= 0 && /<i>H3<\/i>/.test(barSel), '하단 공통 바 대상 표시 = H3 선택됨');
+  ok(/\.bet-row\s*\{[^}]*display:\s*flex/.test(css), 'CSS: .bet-row 공통 베팅 줄');
+  ok(/\.bet-btn\s*\{/.test(css) && /\.bet-target\s*\{/.test(css), 'CSS: .bet-btn · .bet-target');
+  eq(E.placeRatioBet(gs0, gs0.selectedHandIndex, 10), 100, '선택된 핸드에 1000칩 기준 +10% = 100칩');
+  eq(gs0.hands[2].bets[0], 100, '선택된 H3에 1차 베팅 100');
+  eq(gs0.chips, 900, '선택된 핸드 베팅 후 900칩');
+  ok(/data-act="clear"[^>]*>초기화/.test(E.render.bar(E.snapshot(gs0))), '이번 단계 베팅 후 초기화 버튼 활성');
+  eq(E.clearStageBets(gs0), 100, '초기화로 이번 단계 베팅 되돌림');
+  eq(gs0.chips, 1000, '초기화 후 1000칩 복구');
+
+  /* 플랍에서 선택 핸드가 탈락하면 살아 있는 첫 번째 핸드로 자동 이동 */
+  var gsel = null;
+  for (var sn = 0; sn < 200; sn++) {
+    var cs = E.createGame({ difficulty: 'normal', seed: 'v17-sel-' + sn, samples: 500 });
+    E.advance(cs);
+    if (!cs.decidedEarly && cs.hands[0].odds[1] === 0) {
+      var aliveN = 0;
+      for (var si = 0; si < cs.hands.length; si++) if (cs.hands[si].odds[1] > 0) aliveN++;
+      if (aliveN >= 2) { gsel = cs; break; }
+    }
+  }
+  ok(!!gsel, '자동 선택 이동 테스트 시드 준비 (플랍에서 H1 탈락)');
+  if (gsel) {
+    eq(gsel.selectedHandIndex, 1, '탈락한 선택 핸드(0) → 살아 있는 첫 핸드(1)로 자동 이동');
+    eq(E.selectHand(gsel, 0), false, '탈락한 핸드(0) 선택 거부');
+    eq(gsel.selectedHandIndex, 1, '탈락 핸드 선택 시도 후에도 선택 유지');
+    ok(E.selectHand(gsel, 2), '살아 있는 다른 핸드(2) 선택 가능');
+    ok(/<i>H3<\/i>/.test(E.render.bar(E.snapshot(gsel))), '선택 변경 후 바 대상 표시 = H3');
+    ok(handChunk(E.render.hands(E.snapshot(gsel)), 0).indexOf(' selected') < 0 && handChunk(E.render.hands(E.snapshot(gsel)), 0).indexOf('selectable') < 0,
+      '탈락한 핸드는 selected·selectable 없음');
+  }
+
+  /* 승부 확정·리버에서는 선택·공통 베팅 줄 없음, 선택은 살아남은 핸드로 자동 이동 */
+  var gdec = E.createGame({ difficulty: 'easy', seed: 273, samples: 800 });
+  eq(gdec.selectedHandIndex, 0, '273 1차 기본 선택 H1');
+  eq(E.selectHand(gdec, 1), true, '1차에서 H2 선택');
+  E.advance(gdec);
+  eq(gdec.decidedEarly, true, '플랍 승부 확정');
+  eq(gdec.decidedWinner, 0, '승부 확정 승자 H1');
+  eq(gdec.selectedHandIndex, 0, '탈락한 H2 선택 → 살아남은 H1로 자동 이동');
+  var sdec = E.snapshot(gdec);
+  ok(handChunk(E.render.hands(sdec), 0).indexOf(' selected') < 0, '승부 확정 상태에서는 selected 강조 없음');
+  ok(E.render.bar(sdec).indexOf('bet-row') < 0, '승부 확정 바에는 공통 베팅 줄 없음');
+  E.advance(gdec); E.advance(gdec);
+  eq(gdec.stage, 4, '리버 정산 단계');
+  eq(E.selectHand(gdec, 0), false, '리버 정산에서는 선택 불가');
+  eq(E.handSelectable(gdec, 0), false, '리버 정산 handSelectable = false');
+  ok(E.render.bar(E.snapshot(gdec)).indexOf('bet-row') < 0, '리버 정산 바에는 공통 베팅 줄 없음');
+  var s4b = E.snapshot(gdec);
+  ok(handChunk(E.render.hands(s4b), 0).indexOf(' selected') < 0, '리버 정산에서는 selected 강조 없음');
 })();
 
 /* ------------------------------------------------------------ 요약 */
