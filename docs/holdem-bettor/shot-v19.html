@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>홀덤 다중 핸드 · 빚 상환 10세트 (v19 shot wrapper · temporary)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=19&shot=1">
+<script>
+/* 임시 캡처용 래퍼(v19): 검증 후 삭제.
+ *  - seed=N: Math.random/Date.now를 고정해 createGame 시드를 N으로 고정한다. */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.get('seed') != null) {
+    var sd = Number(q.get('seed')) || 0;
+    Date.now = function () { return 0; };
+    Math.random = function () { return (sd + 0.5) / 0x7fffffff; };
+  }
+})();
+</script>
+</head>
+<body>
+<div class="app" id="holdem-app">
+  <header class="hud" id="hud" hidden></header>
+  <main class="view" id="view" aria-live="polite"></main>
+  <footer class="bar bottom-bar" id="bar" hidden></footer>
+  <div class="modal-root" id="modal" hidden></div>
+</div>
+<script src="script.js?v=19&shot=1"></script>
+</body>
+</html>
