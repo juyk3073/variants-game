@@ -1,4 +1,18 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v18
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v19
+ * v19: 양방(전 핸드 더치) 필승법 차단 2종 + 밸런스 재튜닝.
+ *     ① 방법 A — 1차 반환 계수 ODDS_RETURN[1] = 0.95 (< 1.0). 2차 0.68 · 3차 0.44.
+ *     같은 승률에 비례해 여러 핸드에 나눠 거는 더치(분산) 베팅의 기대수익이 1차부터
+ *     항상 음수(원금 미만)가 된다. 하한 1.50·1.38·1.22, 상한 32·9·4.5, 간격 0.75·0.80.
+ *     ② 방법 B — 한 판(1·2·3차 전체)에 베팅할 수 있는 서로 다른 핸드 수를
+ *     maxBetHands(n) = floor(n/2)로 제한(2쌍 1 · 4쌍 2 · 6쌍 3 · 9쌍 4 = 9쌍의 44.4%).
+ *     이미 이번 판에 베팅한 핸드는 추가 베팅 가능, 베팅이 0인 새 핸드는 상한 도달 시
+ *     placeBet·placeRatioBet·allIn 모두 엔진에서 차단한다. 초기화로 판 베팅 합계가
+ *     0이 된 핸드는 슬롯이 비워져 다른 핸드를 다시 고를 수 있다.
+ *     ③ 10세트 빚 상환 밸런스 재튜닝 — REPAY_BASE 70 · GROWTH 1.15
+ *     (70→80→95→105→120→140→160→185→215→245 · 총 1,415).
+ *     ④ UI — HUD에 '베팅 핸드 N/M' 카운터, 상한 도달 뒤 아직 베팅하지 않은 핸드를
+ *     고르면 하단 비율·올인 버튼을 비활성화하고 '이번 판 최대 N핸드까지 베팅 가능' 안내.
+ *     시작 화면 규칙·도움말에 50% 한도와 새 배당 구조(0.95/0.68/0.44) 반영.
  * v18: 난이도 표시 이름 변경 — 2쌍 쉬움 · 4쌍 보통 · 6쌍 어려움 · 9쌍 매우 어려움.
  *     내부 키(easy · normal4 · normal · hell)와 쌍 수·밸런스는 그대로 유지한다.
  * v17: ① 승부 확정 조기 종료 — 플랍(2차)·턴(3차)에서 승률이 살아 있는 핸드가 정확히
@@ -79,12 +93,14 @@
   var GAMES_PER_SET = 5;      // 한 세트 = 5게임
 
   var START_CHIPS = 1000;     // 시작 칩
-  /* 1차 배당이 커진 만큼 상환표도 키웠다(1세트가 시작 칩의 30%).
-   * 1차에서 크게 벌지 못하면 2·3세트에서 바로 몰린다.
-   *  300 → 450 → 675 → … → 11,545 (총 32,030) — tests/holdem-balance-sim.js로
-   *  승률비례 배분(Dutch) 10세트 완주, 70% 배분도 대부분 완주하는 수준. */
-  var REPAY_BASE = 300;       // 1세트 상환액
-  var REPAY_GROWTH = 1.5;     // 세트마다 상환액 증가율
+  /* v19: 1차 반환 계수가 1 미만(0.95)이고 한 판 베팅 핸드도 전체의 50%로 묶여
+   * 더치(분산)로 안정적으로 불리지 못하므로 상환표를 낮춰 다시 맞췄다.
+   *  70 → 80 → 95 → 105 → 120 → 140 → 160 → 185 → 215 → 245 (총 1,415).
+   * tests/holdem-balance-sim.js(상한 규칙 반영)로 단순 더치·분산 봇은 0~8%만 완주하고,
+   * 상황을 보고 승률 상위 핸드에 2·3차 추격하는 전략은 4개 난이도 모두에서
+   * 완주 가능한 선(쉬움~매우 어려움 35~83%)이 된다. */
+  var REPAY_BASE = 70;        // 1세트 상환액
+  var REPAY_GROWTH = 1.15;    // 세트마다 상환액 증가율
 
   /* v17: 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍 (normal 키는 기존 6쌍 호환 유지) */
   var DIFFICULTIES = {
@@ -102,22 +118,21 @@
     { key: 'turn',    no: 3, short: '3차', name: '3차 · 턴',      hint: '커뮤니티 4장 공개 · 가장 낮은 배율' }
   ];
 
-  /* 단계별 배당 계수
+  /* 단계별 배당 계수 (v19)
    *  - odds = clamp(ODDS_RETURN[stage] / 승률, 하한, 상한)
-   *  - ODDS_RETURN 과 상·하한이 모두 단계별로 크게 내려가므로
-   *    같은 핸드·같은 승률에서 항상 1차 ≫ 2차 ≫ 3차 가 성립한다.
-   *  - 1차 반환율 1.18 — 크게 벌 수 있는 대신 상한 32배(9쌍의 약한 핸드까지 변별).
-   *    2차 0.70(상한 9배), 3차 0.45(상한 4.5배) — 늦게 타면 확실히 적게 먹는다.
-   *  - 하한은 1.20 > 1.10 > 1.05 로 단계마다 내려가 1차>2차>3차를 항상 유지한다.
-   *    2쌍(승률 ~1/2)에서는 1차 2.36 · 2차 1.40 · 3차 1.05 로 격차가 보인다.
+   *  - 1차 반환 계수 0.95 (< 1.0) — 같은 승률에 비례해 여러 핸드에 나눠 거는
+   *    더치(분산) 베팅의 기대수익이 1차부터 항상 음수(원금 미만)가 된다.
+   *    2차 0.68 · 3차 0.44 — 1차 ≫ 2차 ≫ 3차 격차가 뚜렷하다.
+   *  - 하한 1.50 > 1.38 > 1.22, 상한 32 > 9 > 4.5 로 단계 순서를 유지한다.
+   *    2쌍(승률 ~1/2)에서는 1차 ~1.9 · 2차 ~1.4 · 3차 ~1.2 로 격차가 보인다.
    *  - 승률(%)은 화면에 절대 노출하지 않는다. 배당률만 보고 판단한다. */
-  var ODDS_RETURN = [0, 1.18, 0.70, 0.45];
-  var ODDS_FLOOR  = [0, 1.20, 1.10, 1.05];
+  var ODDS_RETURN = [0, 0.95, 0.68, 0.44];
+  var ODDS_FLOOR  = [0, 1.50, 1.38, 1.22];
   var ODDS_CAP    = [0, 32, 9, 4.5];
-  /* 앞 단계 대비 최대 배당 비율. 승률이 같으면 0.70/1.18 = 0.59, 0.45/0.70 = 0.64
+  /* 앞 단계 대비 최대 배당 비율. 승률이 같으면 0.68/0.95 = 0.72, 0.44/0.68 = 0.65
    * 로 이미 크게 깎이지만, 플랍·턴에서 핸드가 살아나 승률이 올라간 경우에도
-   * 배당이 '앞 단계 × 0.62' 를 넘지 못하게 막아 단계 격차를 항상 눈에 보이게 한다. */
-  var ODDS_GAP    = [0, 1, 0.62, 0.66];
+   * 배당이 '앞 단계 × 간격'을 넘지 못하게 막아 단계 격차를 항상 눈에 보이게 한다. */
+  var ODDS_GAP    = [0, 1, 0.75, 0.80];
 
   var PREFLOP_SAMPLES = 9000;   // 프리플랍 승률은 몬테카를로
   var MAX_EXACT = 20000;        // 이 조합 수 이하면 전수 조사(플랍·턴)
@@ -879,9 +894,10 @@
     if (o.oddsReturn) { for (var i = 1; i <= 3; i++) if (o.oddsReturn[i] != null) ODDS_RETURN[i] = o.oddsReturn[i]; }
     if (o.oddsFloor) { for (var j = 1; j <= 3; j++) if (o.oddsFloor[j] != null) ODDS_FLOOR[j] = o.oddsFloor[j]; }
     if (o.oddsCap) { for (var k = 1; k <= 3; k++) if (o.oddsCap[k] != null) ODDS_CAP[k] = o.oddsCap[k]; }
+    if (o.oddsGap) { for (var g = 1; g <= 3; g++) if (o.oddsGap[g] != null) ODDS_GAP[g] = o.oddsGap[g]; }
     return {
       base: REPAY_BASE, growth: REPAY_GROWTH,
-      oddsReturn: ODDS_RETURN.slice(), oddsFloor: ODDS_FLOOR.slice(), oddsCap: ODDS_CAP.slice()
+      oddsReturn: ODDS_RETURN.slice(), oddsFloor: ODDS_FLOOR.slice(), oddsCap: ODDS_CAP.slice(), oddsGap: ODDS_GAP.slice()
     };
   }
 
@@ -997,7 +1013,7 @@
           if (gapHi < hi) hi = gapHi;
         }
         /* 2쌍처럼 배당이 낮은 구간에서는 단계 격차 상한이 하한 아래로 내려간다.
-         * 이때는 하한을 지킨다 — 하한이 1.20 > 1.10 > 1.05 로 내려가므로
+         * 이때는 하한을 지킨다 — v19 하한이 1.50 > 1.38 > 1.22 로 내려가므로
          * 1차 > 2차 > 3차 격차는 그대로 유지된다. */
         if (hi < lo) hi = lo;
         if (o > hi) o = hi;
@@ -1038,6 +1054,41 @@
   /* v17: 승부가 확정된 단계에서는 추가 베팅·초기화·쇼다운 예약을 모두 막는다. */
   function stageOpen(g) { return g.status === 'playing' && g.stage >= 1 && g.stage <= 3 && !g.decidedEarly; }
 
+  /* v19: 한 판(1·2·3차 전체)에 베팅할 수 있는 핸드 수 상한 = 전체 핸드 수의 50% 이하.
+   *   2쌍→1 · 4쌍→2 · 6쌍→3 · 9쌍→4 (4/9 = 44.4%). 전 핸드 더치(분산) 베팅을 막는다. */
+  function maxBetHands(n) {
+    n = Number(n) || 0;
+    return Math.floor(n / 2);
+  }
+
+  /* 이번 판(모든 단계 합산)에 베팅이 1칩 이상 들어간 서로 다른 핸드 수. */
+  function betHandCount(g) {
+    var c = 0;
+    if (!g || !g.hands) return 0;
+    for (var i = 0; i < g.hands.length; i++) {
+      var b = g.hands[i].bets;
+      if ((b[0] + b[1] + b[2]) > 0) c++;
+    }
+    return c;
+  }
+
+  function handHasBet(h) {
+    return !!h && (h.bets[0] + h.bets[1] + h.bets[2]) > 0;
+  }
+
+  /* v19: 이 핸드에 지금 베팅할 수 있는지.
+   *  - 이미 이번 판에 베팅이 있는 핸드는 상한과 무관하게 추가 베팅 허용.
+   *  - 베팅이 0인 새 핸드는 베팅 중인 핸드 수가 maxBetHands 미만일 때만 허용.
+   *    (초기화로 판 베팅 합계가 0이 된 핸드는 슬롯이 비워져 다시 선택 가능) */
+  function canBetHand(g, index) {
+    if (!stageOpen(g) || g.decidedEarly) return false;
+    var h = g.hands[index];
+    if (!h) return false;
+    if (!(h.odds[g.stage - 1] > 1)) return false;
+    if (handHasBet(h)) return true;
+    return betHandCount(g) < maxBetHands(g.hands.length);
+  }
+
   function totalStake(g) {
     var s = 0;
     for (var i = 0; i < g.hands.length; i++) {
@@ -1057,6 +1108,8 @@
     var hand = g.hands[index];
     if (!hand) return 0;
     if (!(hand.odds[g.stage - 1] > 1)) return 0;   /* 승률 0%·확정(1.00배·null) 핸드는 베팅 불가 */
+    /* v19: 이번 판 베팅 핸드 상한(maxBetHands) — 새 핸드 차단, 기존 핸드 추가 베팅 허용 */
+    if (!canBetHand(g, index)) return 0;
     amount = Math.floor(Number(amount) || 0);
     if (amount <= 0) return 0;
     if (amount > g.chips) amount = g.chips;
@@ -1292,6 +1345,9 @@
       decidedEarly: !!g.decidedEarly,
       decidedWinner: g.decidedEarly ? g.decidedWinner : null,
       selectedHandIndex: g.selectedHandIndex | 0,
+      /* v19: 이번 판 베팅 핸드 수와 상한(전체 핸드의 50%) */
+      betHands: betHandCount(g),
+      maxBetHands: maxBetHands(g.hands.length),
       paidTotal: g.paidTotal,
       totalDebt: totalDebt(),
       /* 방금 끝난 마지막 판 요약 — 파산 모달의 맥락 표시용. */
@@ -1353,6 +1409,18 @@
     var st = s.stage <= 3 ? STAGES[s.stage] : { name: '리버 · 정산', hint: '커뮤니티 5장 공개' };
     var chipFlash = diff && diff.chips ? ' class="flash"' : '';
     var stageCls = diff && diff.stage ? ' stage-change' : '';
+    /* v19: 이번 판 베팅 핸드 수 현황 — 베팅 단계(1·2·3차)에만 표시 */
+    var capHands = s.maxBetHands != null ? s.maxBetHands : maxBetHands(s.hands.length);
+    var count = 0;
+    for (var bi = 0; bi < s.hands.length; bi++) {
+      var bb = s.hands[bi].bets;
+      if ((bb[0] + bb[1] + bb[2]) > 0) count++;
+    }
+    var countHtml = '';
+    if (s.stage >= 1 && s.stage <= 3) {
+      countHtml = '<span class="bet-count' + (count >= capHands ? ' full' : '') + '" data-bet-count="' +
+        count + '/' + capHands + '"><i>베팅 핸드</i> <b>' + count + '</b>/' + capHands + '</span>';
+    }
     return [
       '<div class="hud-top">',
       '<span class="brand">HOLDEM<span>DEBT</span></span>',
@@ -1370,7 +1438,7 @@
       '<div class="stat gold"><span>보유 칩</span><b' + chipFlash + '>' + fmt(s.chips) + '</b></div>',
       '</div>',
       '<div class="hud-stage' + stageCls + '"><span class="stage-badge">' + st.name + '</span>' +
-      '<span class="stage-hint">' + st.hint + '</span></div>'
+      '<span class="stage-hint">' + st.hint + '</span>' + countHtml + '</div>'
     ].join('');
   }
 
@@ -1696,9 +1764,20 @@
     var betRow = '';
     if (!locked && (!noChips || stageStakeVal > 0)) {
       var sel = s.selectedHandIndex == null ? 0 : s.selectedHandIndex;
-      var betDis = noChips ? ' disabled' : '';
+      var capHands = s.maxBetHands != null ? s.maxBetHands : maxBetHands(s.hands.length);
+      var usedHands = 0;
+      for (var uh = 0; uh < s.hands.length; uh++) {
+        var ub = s.hands[uh].bets;
+        if ((ub[0] + ub[1] + ub[2]) > 0) usedHands++;
+      }
+      var selBets = s.hands[sel] ? (s.hands[sel].bets[0] + s.hands[sel].bets[1] + s.hands[sel].bets[2]) : 0;
+      /* v19: 상한 도달 상태에서 아직 이번 판에 베팅하지 않은 핸드를 고르면
+       * 비율·올인 버튼을 비활성화하고 한도 안내를 띄운다.
+       * 이미 베팅한 핸드를 고르면 상한과 무관하게 추가 베팅할 수 있다. */
+      var capBlocked = usedHands >= capHands && selBets <= 0;
+      var betDis = (noChips || capBlocked) ? ' disabled' : '';
       var clearDis = stageStakeVal > 0 ? '' : ' disabled';
-      betRow = '<div class="bet-row">' +
+      betRow = '<div class="bet-row' + (capBlocked ? ' capped' : '') + '">' +
         '<span class="bet-target" aria-live="polite"><i>H' + (sel + 1) + '</i> 선택됨</span>' +
         '<button type="button" class="btn bet-btn" data-pct="1"' + betDis + '>+1%</button>' +
         '<button type="button" class="btn bet-btn" data-pct="10"' + betDis + '>+10%</button>' +
@@ -1706,6 +1785,9 @@
         '<button type="button" class="btn bet-btn all" data-bet="-1"' + betDis + '>올인</button>' +
         '<button type="button" class="btn ghost bet-clear" data-act="clear"' + clearDis + '>초기화</button>' +
         '</div>';
+      if (capBlocked) {
+        betRow += '<div class="bet-cap-note" role="status">이번 판 최대 ' + capHands + '핸드까지 베팅 가능</div>';
+      }
     }
     return betRow + info +
       '<div class="bar-btns">' +
@@ -1867,7 +1949,7 @@
         '<p class="kicker">52-CARD · MULTI-HAND BETTING</p>',
         '<h1 class="title">홀덤 다중 핸드<em>빚 상환 10세트</em></h1>',
         '<p class="lead">한 덱에서 고른 난이도의 핸드를 나눠 받습니다 — <b>쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</b>. ' +
-        '이길 것 같은 쌍에 배팅하고, 커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
+        '이길 것 같은 쌍에 배팅하고(한 판에 <b>전체 핸드의 50% 이하</b>), 커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
         '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
         '<div class="color-setting">',
@@ -1889,18 +1971,21 @@
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<ul class="rules">',
         '<li><b>난이도</b> 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</li>',
-        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 배당 최대 32배(2쌍 ~2.3배)</li>',
-        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝(2쌍 ~1.4배)</li>',
-        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
+        '<li><b>배당 구조</b> 배당 = 단계 반환 계수 ÷ 승률 — 1차 <b>0.95</b>(1 미만) · 2차 <b>0.68</b> · 3차 <b>0.44</b>. 상한 32 · 9 · 4.5배, 하한 1.50 · 1.38 · 1.22배. 1차 계수가 1 미만이라 여러 핸드에 승률 비례로 나눠 걸어도 기대 회수는 원금보다 작습니다</li>',
+        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 배당 최대 32배, 하한 1.50배(2쌍 ~1.9배)</li>',
+        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝, 하한 1.38배(2쌍 ~1.4배)</li>',
+        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배, 하한 1.22배(2쌍 ~1.2배)</li>',
+        '<li><b>베팅 핸드 한도</b> 한 판(1·2·3차 전체)에서 전체 핸드의 <b>50% 이하</b>까지만 베팅할 수 있습니다 — 쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4개 핸드. 이미 이번 판에 베팅한 핸드에는 추가 베팅할 수 있고, 초기화로 그 핸드의 판 베팅 합계가 0이 되면 다른 핸드를 고를 수 있습니다</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
-        '<li><b>베팅 버튼</b> 카드 쌍을 눌러 <b>선택</b>한 뒤(금빛 테두리) 하단 공통 버튼 +1% · +10% · +50% · 올인으로 베팅합니다 — 각 단계 베팅 전 칩 기준(최소 1칩, 1000칩이면 10·100·500칩 · +10% 10번이면 전액). 초기화는 이번 단계 베팅을 되돌립니다</li>',
+        '<li><b>베팅 버튼</b> 카드 쌍을 눌러 <b>선택</b>한 뒤(금빛 테두리) 하단 공통 버튼 +1% · +10% · +50% · 올인으로 베팅합니다 — 각 단계 베팅 전 칩 기준(최소 1칩, 1000칩이면 10·100·500칩 · +10% 10번이면 전액). 초기화는 이번 단계 베팅을 되돌립니다. 상한에 도달한 채 아직 베팅하지 않은 핸드를 고르면 버튼이 비활성화되고 <b>이번 판 최대 N핸드까지 베팅 가능</b> 안내가 뜨며, 상단에 <b>베팅 핸드 N/M</b>이 표시됩니다</li>',
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 배율 없이 <b>승리 확정</b>으로 표시하고 추가 베팅 없이 남은 카드를 자동 공개해 리버 정산으로 넘어갑니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
         '</ul>',
         '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·배당률만 보고 직접 판단하세요. ' +
-        '배당이 높은 핸드에 조금씩, 낮은 핸드에 많이 나눠 걸면 어느 핸드가 이겨도 회수가 비슷해집니다.</p>',
+        '1차 계수가 0.95로 1 미만이라 여러 핸드에 나눠 걸면 조금씩 손해가 쌓이고, 한 판에 전체 핸드의 50%까지만 걸 수 있습니다. ' +
+        '배당이 하한까지 내려온 단계에서 이길 가능성이 높은 상위 핸드에 집중해 보세요.</p>',
         '<div class="lb-wrap"><h2>이 기기 최고 기록</h2>' + boardRowsHtml() + '</div>',
         '<p class="foot">오프라인 솔로 · 기록은 이 브라우저에만 저장됩니다</p>',
         '</section>'
@@ -2013,14 +2098,15 @@
         '<ol class="m-list">' +
         '<li>한 덱을 섞어 <b>2쌍(쉬움) · 4쌍(보통) · 6쌍(어려움) · 9쌍(매우 어려움)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
-        '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배).</li>' +
+        '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배, 하한 1.50배). 1차 반환 계수는 0.95로 1 미만이라 승률 비례로 여러 핸드에 나눠 걸면 기대 회수가 원금보다 작습니다.</li>' +
+        '<li><b>베팅 핸드 한도</b> — 한 판(1·2·3차 전체)에서 서로 다른 핸드 <b>전체의 50% 이하</b>까지만 베팅할 수 있습니다(쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4개). 이미 이번 판에 베팅한 핸드에는 추가 베팅할 수 있고, 베팅이 0인 새 핸드는 상한에 도달하면 베팅이 거절됩니다. 상한에 도달한 채 아직 베팅하지 않은 핸드를 고르면 하단 비율·올인 버튼이 비활성화되고 <b>이번 판 최대 N핸드까지 베팅 가능</b> 안내가 뜹니다. 초기화로 그 핸드의 판 베팅 합계가 0이 되면 다른 핸드를 고를 수 있습니다. 상단 HUD에 <b>베팅 핸드 N/M</b>이 표시됩니다.</li>' +
         '<li><b>베팅 버튼</b> — 카드 쌍을 눌러 베팅할 핸드를 고른 뒤(금빛 테두리) 하단 공통 바의 +1% · +10% · +50% · 올인으로 베팅합니다. 금액은 각 단계 베팅 전 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. +10%는 10번 누르면 전액(100%)이 투자됩니다. 보유 칩이 0이면 비활성. 초기화는 이번 단계에 건 베팅을 되돌립니다. 탈락한 핸드는 선택할 수 없고, 선택한 핸드가 탈락하면 살아 있는 첫 핸드로 자동 이동합니다.</li>' +
-        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 9배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
-        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
+        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 반환 계수 0.68, 배당 상한 9배·하한 1.38배. 이미 건 칩은 1차 배당으로 고정.</li>' +
+        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 반환 계수 0.44, 배당 상한 4.5배·하한 1.22배, 늦게 타면 조금만 먹습니다.</li>' +
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 된 상태에서 진행 버튼을 누르면 플랍·턴·리버가 자동으로 이어서 열리고 바로 리버 정산까지 갑니다. 진행 중에는 버튼이 잠깁니다.</li>' +
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 이미 승부가 끝난 상태입니다. 그 핸드는 배율 없이 <b>승리 확정</b>으로 표시되고 추가 베팅이 막히며, 남은 커뮤니티 카드를 자동으로 공개한 뒤 리버 정산으로 넘어갑니다.</li>' +
         '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
-        '<li>회수 = Σ(단계별 베팅 × 그 단계에 고정된 배당).</li>' +
+        '<li>회수 = Σ(단계별 베팅 × 그 단계에 고정된 배당). 배당 = 단계 반환 계수(1차 0.95 · 2차 0.68 · 3차 0.44) ÷ 승률을 하한 1.50 · 1.38 · 1.22배 ~ 상한 32 · 9 · 4.5배로 제한한 값입니다.</li>' +
         '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산 모달에는 방금 끝난 마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)과 <b>다시 시작</b> 버튼만 있습니다. 10세트를 넘기면 청산.</li>' +
         '</ol>' +
         '<button type="button" class="btn ghost big" data-act="close">닫기</button>');
@@ -2347,6 +2433,10 @@
     repaymentSchedule: repaymentSchedule,
     totalDebt: totalDebt,
     configure: configure,
+
+    maxBetHands: maxBetHands,
+    betHandCount: betHandCount,
+    canBetHand: canBetHand,
 
     createGame: createGame,
     deal: deal,
