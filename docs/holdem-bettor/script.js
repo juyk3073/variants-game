@@ -925,6 +925,7 @@
    * 각 핸드 2장·최종 족보·단계별 베팅/배당/회수/손익을 한 번에 보여준다. */
   function resultRowsHtml(s) {
     var split = s.winners.length > 1;
+    var splitN = s.winners.length;
     return s.hands.map(function (h, i) {
       var rs = stageReturns(h);
       var cells = '';
@@ -938,7 +939,7 @@
         var hit = h.winner;
         cells += '<span class="rs ' + (hit ? 'hit' : 'miss') + '">' +
           '<i>' + short + '</i>' +
-          '<span class="rbet">' + fmt(r.bet) + ' ' + oddsText(r.odds) + '</span>' +
+          '<span class="rbet">' + fmt(r.bet) + ' ' + oddsText(r.odds) + (split && hit ? ' ÷' + splitN : '') + '</span>' +
           '<b>→ ' + (hit ? fmt(r.ret) : '0') + '</b>' +
           '<em>손익 ' + (hit ? signed(r.ret - r.bet) : signed(-r.bet)) + '</em>' +
           '</span>';
@@ -949,7 +950,7 @@
         '<span class="rh">H' + (i + 1) + '</span>' +
         '<span class="rcards">' + miniCards(h.cards) + '</span>' +
         '<span class="rlabel">' + handLabelFull(h.score) +
-        (h.winner ? '<b class="tag">' + (split ? '적중 · 나눔' : '적중') + '</b>' : '') + '</span>' +
+        (h.winner ? '<b class="tag">' + (split ? '적중 · ÷' + splitN + ' 나눔' : '적중') + '</b>' : '') + '</span>' +
         '<span class="rret">' + (h.ret > 0 ? '회수 ' + fmt(h.ret) : (staked > 0 ? '회수 0' : '—')) + '</span>' +
         '</div>' +
         (staked > 0

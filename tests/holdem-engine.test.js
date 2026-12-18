@@ -650,6 +650,53 @@ group('10. 리버 결과 화면');
   ok(E.render.bar(s).indexOf('다음 게임') < 0, '바에서 다음 게임으로 저절로 넘어가지 않는다');
   ok(E.render.bar(s).indexOf('data-act="next"') >= 0, '결과 확인 버튼이 next 동작을 갖는다');
   ok(E.render.bar(s).indexOf('결과') >= 0, '바에 결과 요약');
+  ok(html.indexOf('÷') < 0, '단독 승리에는 ÷ 표기 없음');
+})();
+
+/* --------------------------------------------- 15. v12 스플릿 ÷N 표기 */
+group('15. v12 스플릿 ÷N 표기');
+(function () {
+  /* 2인 스플릿: 보드 2·3·4·5·9, H1·H2 모두 3~7 스트레이트로 동률, H3는 하이카드로 패배 */
+  var g = E.createGame({ difficulty: 'normal', seed: 'split-v12', samples: 200 });
+  g.community = hand('2c 3d 4h 5s 9c');
+  g.revealed = 5;
+  g.hands = [
+    { cards: hand('6h 7h'), prob: 0, odds: [7.5, 2, 1.05], bets: [50, 0, 900], ret: 0, score: 0, label: '', winner: false },
+    { cards: hand('6d 7d'), prob: 0, odds: [7.5, 2, 1.05], bets: [20, 0, 0], ret: 0, score: 0, label: '', winner: false },
+    { cards: hand('Ah Kh'), prob: 0, odds: [7.5, 2, 1.05], bets: [100, 0, 0], ret: 0, score: 0, label: '', winner: false }
+  ];
+  g.stage = 3;
+  g.chips = 1000;
+  eq(E.advance(g), 'river', '3차 → 리버 정산');
+  eq(g.winners, [0, 1], '2인 스플릿 (H1·H2 동률)');
+  var s = E.snapshot(g);
+  var html = E.render.result(s);
+
+  eq(s.hands[0].ret, 660, 'H1 회수 660 (1,320 ÷ 2)');
+  eq(s.hands[1].ret, 75, 'H2 회수 75 (150 ÷ 2)');
+  eq(s.hands[2].ret, 0, 'H3 미적중 회수 0');
+
+  /* 단계 칸: 베팅 × 배당 ÷2 → 절반 회수 */
+  ok(html.indexOf('50 ×7.50 ÷2') >= 0, 'H1 1차 칸 표기 = 50 ×7.50 ÷2');
+  ok(html.indexOf('900 ×1.05 ÷2') >= 0, 'H1 3차 칸 표기 = 900 ×1.05 ÷2');
+  ok(html.indexOf('→ 188') >= 0, 'H1 1차 ÷2 회수 188');
+  ok(html.indexOf('→ 472') >= 0, 'H1 3차 ÷2 회수 472');
+  ok(html.indexOf('20 ×7.50 ÷2') >= 0, 'H2 1차 칸 표기 = 20 ×7.50 ÷2');
+  ok(html.indexOf('→ 75') >= 0, 'H2 1차 ÷2 회수 75');
+  eq(s.hands.map(function (h) { return E.render.stageReturns(h).reduce(function (a, r) { return a + r.ret; }, 0); }), [660, 75, 0], '단계별 회수 합 = 핸드 회수');
+
+  /* 뱃지: 적중 · ÷2 나눔 (두 승자 모두) */
+  eq((html.match(/적중 · ÷2 나눔/g) || []).length, 2, '승자 두 핸드 뱃지 = 적중 · ÷2 나눔');
+  ok(html.indexOf('적중 · 나눔') < 0, '구 뱃지 문구(적중 · 나눔) 없음');
+  /* ÷2는 승자 두 핸드의 베팅 칸(3개) + 뱃지(2개) = 5곳 */
+  eq((html.match(/÷2/g) || []).length, 5, '÷2 표기는 승자 칸·뱃지에만 (5곳)');
+
+  /* 패자 H3 행: ÷ 표기 없이 원래 배당만, 회수 0 */
+  var h3Row = html.slice(html.indexOf('style="--i:2"'));
+  ok(h3Row.indexOf('÷') < 0, '미적중 핸드 칸에는 ÷ 표기 없음');
+  ok(h3Row.indexOf('100 ×7.50</span>') >= 0, '미적중 칸은 100 ×7.50 그대로');
+  ok(h3Row.indexOf('회수 0') >= 0, '미적중 핸드 행 회수 0');
+  ok(html.indexOf('회수 660') >= 0 && html.indexOf('회수 75') >= 0, '승자 행 회수 = 회수 660 · 회수 75');
 })();
 
 /* ------------------------------------------------- 11. 파산 전 리버 확인 흐름 */
