@@ -31,11 +31,11 @@ function hand(str) { return str.split(' ').map(C); }
 group('1. 덱과 딜');
 (function () {
   eq(E.DIFFICULTIES.easy.hands, 2, '쉬움 = 2쌍');
-  eq(E.DIFFICULTIES.normal.hands, 6, '보통 = 6쌍');
-  eq(E.DIFFICULTIES.hell.hands, 9, '지옥 = 9쌍');
+  eq(E.DIFFICULTIES.normal.hands, 6, '어려움 = 6쌍');
+  eq(E.DIFFICULTIES.hell.hands, 9, '매우 어려움 = 9쌍');
   ok(E.DIFFICULTIES.easy.note.indexOf('2쌍') >= 0, '쉬움 설명에 2쌍 표기');
-  ok(E.DIFFICULTIES.normal.note.indexOf('6쌍') >= 0, '보통 설명에 6쌍 표기');
-  ok(E.DIFFICULTIES.hell.note.indexOf('9쌍') >= 0, '지옥 설명에 9쌍 표기');
+  ok(E.DIFFICULTIES.normal.note.indexOf('6쌍') >= 0, '어려움 설명에 6쌍 표기');
+  ok(E.DIFFICULTIES.hell.note.indexOf('9쌍') >= 0, '매우 어려움 설명에 9쌍 표기');
 
   var deck = E.newDeck();
   eq(deck.length, 52, '덱은 52장');
@@ -1386,7 +1386,7 @@ group('16. v15 비율 베팅 — 각 단계 베팅 전 칩(stageStartChips) 기�
   /* 15-5. v13.1: 6쌍(보통)은 3열×2줄(n-6) — 9쌍과 같은 3열 컴팩트 그리드 */
   var gn6 = E.createGame({ difficulty: 'normal', seed: 'v13-n6', samples: 800 });
   var h6 = E.render.hands(E.snapshot(gn6));
-  ok(h6.indexOf('class="hands n-6') >= 0, '보통 6쌍 = hands n-6 (3열×2줄)');
+  ok(h6.indexOf('class="hands n-6') >= 0, '어려움 6쌍 = hands n-6 (3열×2줄)');
   eq((h6.match(/class="hand[ "']/g) || []).length, 6, '6쌍 핸드 6개');
   var css = require('fs').readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'style.css'), 'utf8');
   ok(/\.hands\.n-9,\s*\.hands\.n-6\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: n-6도 3열 그리드');
@@ -1517,9 +1517,9 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('2').indexOf('♠♣ 검정') >= 0 && E.colorModeDesc('2').indexOf('♥♦ 빨강') >= 0, '2색 설명 = ♠♣ 검정 · ♥♦ 빨강');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
-  /* 17-6. 캐시 쿼리 v=17 (v17에서 올림) */
-  ok(/style\.css\?v=17/.test(htmlFile), 'index.html style.css?v=17');
-  ok(/script\.js\?v=17/.test(htmlFile), 'index.html script.js?v=17');
+  /* 17-6. 캐시 쿼리 v=18 (v18에서 올림) */
+  ok(/style\.css\?v=18/.test(htmlFile), 'index.html style.css?v=18');
+  ok(/script\.js\?v=18/.test(htmlFile), 'index.html script.js?v=18');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1531,9 +1531,9 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var css = fs.readFileSync(path.join(dir, 'style.css'), 'utf8');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
-  /* 18-1. 캐시 쿼리 v=17 + BGM 파일 */
-  ok(/style\.css\?v=17/.test(htmlFile), 'index.html style.css?v=17');
-  ok(/script\.js\?v=17/.test(htmlFile), 'index.html script.js?v=17');
+  /* 18-1. 캐시 쿼리 v=18 + BGM 파일 */
+  ok(/style\.css\?v=18/.test(htmlFile), 'index.html style.css?v=18');
+  ok(/script\.js\?v=18/.test(htmlFile), 'index.html script.js?v=18');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1610,7 +1610,7 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
 })();
 
 /* ---------------------------------- 19. v17 승부 확정 · 4쌍 난이도 */
-group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난이도');
+group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난이도');
 (function () {
   var fs = require('fs');
   var css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'style.css'), 'utf8');
@@ -1640,14 +1640,14 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
     return null;
   }
 
-  /* 19-1. 4쌍 난이도 — 쉬움 2 · 일반 4 · 보통 6 · 지옥 9 */
+  /* 19-1. 4쌍 난이도 — 쉬움 2 · 보통 4 · 어려움 6 · 매우 어려움 9 */
   eq(E.DIFFICULTY_KEYS, ['easy', 'normal4', 'normal', 'hell'], '난이도 순서 = 2·4·6·9쌍');
   eq(E.DIFFICULTIES.easy.hands, 2, '쉬움 2쌍 유지');
-  eq(E.DIFFICULTIES.normal4.hands, 4, '일반 4쌍');
-  eq(E.DIFFICULTIES.normal4.label, '일반', '4쌍 라벨 = 일반');
+  eq(E.DIFFICULTIES.normal4.hands, 4, '보통 4쌍');
+  eq(E.DIFFICULTIES.normal4.label, '보통', '4쌍 라벨 = 보통');
   ok(E.DIFFICULTIES.normal4.note.indexOf('4쌍') >= 0, '4쌍 설명에 4쌍 표기');
-  eq(E.DIFFICULTIES.normal.hands, 6, '보통 6쌍 유지 (normal 키 호환)');
-  eq(E.DIFFICULTIES.hell.hands, 9, '지옥 9쌍 유지');
+  eq(E.DIFFICULTIES.normal.hands, 6, '어려움 6쌍 유지 (normal 키 호환)');
+  eq(E.DIFFICULTIES.hell.hands, 9, '매우 어려움 9쌍 유지');
 
   var g4 = E.createGame({ difficulty: 'normal4', seed: 'v17-normal4', samples: 800 });
   eq(g4.hands.length, 4, '4쌍 게임의 핸드 4개');
@@ -1667,8 +1667,8 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=17/.test(htmlFile) && /script\.js\?v=17/.test(htmlFile), 'index.html 캐시 쿼리 v=17');
-  eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 보통 6쌍');
+  ok(/style\.css\?v=18/.test(htmlFile) && /script\.js\?v=18/.test(htmlFile), 'index.html 캐시 쿼리 v=18');
+  eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
   var sum4 = probs4.reduce(function (a, b) { return a + b; }, 0);
@@ -1945,6 +1945,34 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(일반) 난�
   ok(E.render.bar(E.snapshot(gdec)).indexOf('bet-row') < 0, '리버 정산 바에는 공통 베팅 줄 없음');
   var s4b = E.snapshot(gdec);
   ok(handChunk(E.render.hands(s4b), 0).indexOf(' selected') < 0, '리버 정산에서는 selected 강조 없음');
+})();
+
+/* ------------------------------------ 20. v18 난이도 표시 이름 변경 */
+group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매우 어려움');
+(function () {
+  var fs = require('fs');
+  var dir = path.join(__dirname, '..', 'docs', 'holdem-bettor');
+  var scriptSrc = fs.readFileSync(path.join(dir, 'script.js'), 'utf8');
+  var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+
+  /* 20-1. 내부 키·쌍 수 호환 유지 + 표시 라벨만 새 이름 */
+  eq(E.DIFFICULTY_KEYS, ['easy', 'normal4', 'normal', 'hell'], 'v18: 내부 키 순서 유지 (easy·normal4·normal·hell)');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].key; }), ['easy', 'normal4', 'normal', 'hell'], 'v18: 각 정의의 key 값 유지');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].hands; }), [2, 4, 6, 9], 'v18: 쌍 수 2·4·6·9 유지');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].label; }), ['쉬움', '보통', '어려움', '매우 어려움'], 'v18: 표시 라벨 = 쉬움·보통·어려움·매우 어려움');
+  eq(E.DIFFICULTIES.easy.label, '쉬움', 'v18: 2쌍 = 쉬움');
+  eq(E.DIFFICULTIES.normal4.label, '보통', 'v18: 4쌍 = 보통');
+  eq(E.DIFFICULTIES.normal.label, '어려움', 'v18: 6쌍 = 어려움');
+  eq(E.DIFFICULTIES.hell.label, '매우 어려움', 'v18: 9쌍 = 매우 어려움');
+
+  /* 20-2. 시작 화면·도움말의 난이도 문구가 새 이름으로 통일 */
+  ok(scriptSrc.indexOf('쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍') >= 0, 'v18: 시작 화면 안내·규칙 문구 새 이름');
+  ok(scriptSrc.indexOf('2쌍(쉬움) · 4쌍(보통) · 6쌍(어려움) · 9쌍(매우 어려움)') >= 0, 'v18: 게임 방법 도움말 문구 새 이름');
+  ok(htmlFile.indexOf('쉬움 2쌍·보통 4쌍·어려움 6쌍·매우 어려움 9쌍') >= 0, 'v18: index.html 메타 설명 새 이름');
+  ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
+    'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
+  ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
+  ok(/style\.css\?v=18/.test(htmlFile) && /script\.js\?v=18/.test(htmlFile), 'v18: 캐시 쿼리 v=18');
 })();
 
 /* ------------------------------------------------------------ 요약 */
