@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>홀덤 다중 핸드 · 빚 상환 10세트 (v13 shot wrapper · temporary)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=13&shot=1">
+<script>
+/* 임시 캡처용 래퍼(v13): GitHub Pages 캐시(600s)를 우회해 최신 script.js 를 받고,
+ * 필요하면 slow(쇼다운 간격 배율)·anim(연출 애니메이션 배율)으로 화면을 잡는다. */
+(function () {
+  var q = new URLSearchParams(location.search);
+  var slow = parseFloat(q.get('slow') || '1');
+  if (slow > 1) {
+    var orig = window.setTimeout;
+    window.setTimeout = function (fn, ms) {
+      if (typeof ms === 'number' && ms >= 1000 && ms <= 2000) ms = ms * slow;
+      return orig.call(window, fn, ms);
+    };
+  }
+  var anim = parseFloat(q.get('anim') || '1');
+  if (anim > 1) {
+    var st = document.createElement('style');
+    st.textContent =
+      '.slot .flip3d{animation-duration:' + (0.56 * anim) + 's !important}' +
+      '.slot.sd-turn .flip3d{animation-duration:' + (0.62 * anim) + 's !important}' +
+      '.slot.sd-river .flip3d{animation-duration:' + (0.68 * anim) + 's !important}' +
+      '.slot.sd .flip-front::after{animation-duration:' + (0.6 * anim) + 's !important}' +
+      '.slot.sd-turn .spark,.slot.sd-river .spark{animation-duration:' + (0.85 * anim) + 's !important}' +
+      '.slot.sd-turn .flip-front,.slot.sd-river .flip-front{animation-duration:' + (0.78 * anim) + 's !important}' +
+      '.board.river-reveal::before{animation-duration:' + (0.95 * anim) + 's !important}' +
+      '.hand.won.win-flash{animation-duration:' + (0.78 * anim) + 's !important}' +
+      '.hand.win-flash .pcards .pcard{animation-duration:' + (0.8 * anim) + 's !important}' +
+      '.hand.win-flash .hs.hit{animation-duration:' + (0.7 * anim) + 's !important}';
+    document.head.appendChild(st);
+  }
+})();
+</script>
+</head>
+<body>
+<div class="app" id="holdem-app">
+  <header class="hud" id="hud" hidden></header>
+  <main class="view" id="view" aria-live="polite"></main>
+  <footer class="bar" id="bar" hidden></footer>
+  <div class="modal-root" id="modal" hidden></div>
+</div>
+<script src="script.js?v=13&shot=1"></script>
+</body>
+</html>
