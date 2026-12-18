@@ -562,33 +562,37 @@ group('10. 리버 결과 화면');
   eq(s.revealed, 5, '커뮤니티 5장 공개');
 
   var html = E.render.result(s);
+  var handsHtml = E.render.hands(s);
   var play = E.render.play(s);
 
   ok(html.indexOf('리버 정산') >= 0, '결과 패널 제목');
   ok(html.indexOf('오프라인') < 0, '군더더기 문구 없음');
 
-  /* 커뮤니티 5장이 결과 패널에도 그려진다 */
-  var commCount = (html.match(/class="pcard mini/g) || []).length;
-  ok(commCount >= 5, '결과 패널에 커뮤니티 5장 + 핸드 카드 (' + commCount + '장)');
+  /* v13.2: 리버 정산 화면 통합 — 상단 요약에는 중복 미니 커뮤니티·핸드 행이 없다 */
+  eq((html.match(/class="pcard mini/g) || []).length, 0, '결과 요약에 중복 미니 커뮤니티 카드 없음');
+  ok(html.indexOf('rrow') < 0 && html.indexOf('result-cards') < 0, '중복 핸드 행·미니 커뮤니티 제거');
+  ok(html.indexOf('class="result-money"') >= 0 && html.indexOf('베팅') >= 0 && html.indexOf('회수') >= 0 && html.indexOf('손익') >= 0,
+    '상단 3칸 요약(베팅 · 회수 · 손익)');
 
-  /* 모든 핸드의 2장 + 최종 족보 이름 */
+  /* 모든 핸드의 2장 + 최종 족보 이름은 핸드 그리드 카드 안에 있다 */
   var missing = [];
   s.hands.forEach(function (h, i) {
     var label = E.handLabelFull(h.score);
-    if (html.indexOf(label) < 0) missing.push('H' + (i + 1) + ' ' + label);
+    if (handsHtml.indexOf(label) < 0) missing.push('H' + (i + 1) + ' ' + label);
   });
-  eq(missing, [], '모든 핸드의 최종 족보 이름이 결과에 있다');
+  eq(missing, [], '모든 핸드의 최종 족보 이름이 핸드 카드에 있다');
 
   /* 커뮤니티 카드가 실제로 렌더된 카드와 일치 */
   var cardSet = s.community.map(function (c) { return E.cardText(c).suit; }).length;
   eq(cardSet, 5, '커뮤니티 5장 준비');
+  eq((play.match(/class="slot on/g) || []).length, 5, '플레이 화면 보드에 공개된 커뮤니티 5장');
 
   /* 단계별 베팅·배당·회수 */
   var h0 = s.hands[0];
   var rs = E.render.stageReturns(h0);
   eq(rs.map(function (r) { return r.bet; }), [60, 0, 0], 'H1 단계별 베팅 금액');
   eq(rs[0].odds, h0.odds[0], 'H1 1차 배당 유지');
-  ok(html.indexOf('60 ×' + h0.odds[0].toFixed(2)) >= 0, '결과 패널에 \'60 ×배당\' 표기');
+  ok(handsHtml.indexOf('60 ×' + h0.odds[0].toFixed(2)) >= 0, '핸드 카드에 \'60 ×배당\' 표기');
 
   /* 회수 합은 핸드 회수와 정확히 같다(반올림 보정 포함) */
   var sumOk = true, sumMiss = [];
@@ -599,14 +603,14 @@ group('10. 리버 결과 화면');
   ok(sumOk, '단계별 회수 합 = 핸드 회수' + (sumMiss.length ? ' (' + sumMiss.join(', ') + ')' : ''));
 
   /* 승자 표시 */
-  ok(html.indexOf('적중') >= 0, '승자 핸드에 적중 표시');
+  ok(handsHtml.indexOf('적중') >= 0, '승자 핸드 카드에 적중 표시');
   ok(html.indexOf('손익') >= 0, '손익 표시');
   var winLabel = E.handLabelFull(s.hands[s.winners[0]].score);
-  ok(html.indexOf(winLabel) >= 0, '승자 족보 이름 표시 (' + winLabel + ')');
+  ok(play.indexOf(winLabel) >= 0, '승자 족보 이름 표시 (' + winLabel + ')');
 
-  /* v12: 핸드 행 오른쪽은 부호 없는 회수 기준 (적중 '회수 N' · 미적중 '회수 0' · 베팅 없음 '—') */
-  function rretTexts(resultHtml) {
-    return (resultHtml.match(/<span class="rret">[^<]*<\/span>/g) || []).map(function (x) {
+  /* v12/v13.2: 핸드 카드의 회수 표기는 부호 없는 회수 기준 (적중 '회수 N' · 미적중 '회수 0' · 베팅 없음 '—') */
+  function rretTexts(hh) {
+    return (hh.match(/<span class="rret">[^<]*<\/span>/g) || []).map(function (x) {
       return x.replace(/<[^>]+>/g, '');
     });
   }
@@ -614,13 +618,13 @@ group('10. 리버 결과 화면');
     var staked = h.bets[0] + h.bets[1] + h.bets[2];
     return h.ret > 0 ? '회수 ' + E.fmt(h.ret) : (staked > 0 ? '회수 0' : '—');
   }
-  var rret = rretTexts(html);
-  eq(rret.length, s.hands.length, '모든 핸드 행에 회수 표기');
-  eq(rret, s.hands.map(expectedRret), '핸드 오른쪽 = 회수 기준 (적중 회수 N · 미적중 회수 0 · 베팅 없음 —)');
+  var rret = rretTexts(handsHtml);
+  eq(rret.length, s.hands.length, '모든 핸드 카드에 회수 표기');
+  eq(rret, s.hands.map(expectedRret), '핸드 카드 회수 = 회수 기준 (적중 회수 N · 미적중 회수 0 · 베팅 없음 —)');
   ok(rret.every(function (t) { return !/[+\-]/.test(t); }), '핸드 회수 표기에 +/− 부호 없음');
   ok(rret.some(function (t) { return /^회수 0$/.test(t); }), '미적중 핸드 표기 = 회수 0');
   ok(rret.some(function (t) { return t === '—'; }), '베팅 없는 핸드 표기 = —');
-  ok(html.indexOf('→ ' + E.fmt(h0.ret)) >= 0 || h0.ret === 0, '단계 칸의 회수는 그대로 유지');
+  ok(handsHtml.indexOf('→ ' + E.fmt(h0.ret)) >= 0 || h0.ret === 0, '단계 칸의 회수 표기 유지');
 
   /* 적중·미적중 핸드 양쪽에 베팅한 판에서 두 표기가 함께 나온다 */
   var probe = E.createGame({ difficulty: 'normal', seed: 'result-ui', samples: 2500 });
@@ -636,12 +640,15 @@ group('10. 리버 결과 화면');
   E.placeBet(gl, li, 50);
   E.advance(gl); E.advance(gl); E.advance(gl);
   var sl = E.snapshot(gl);
-  var hitTxt = rretTexts(E.render.result(sl))[wi];
-  var missTxt = rretTexts(E.render.result(sl))[li];
-  eq(hitTxt, '회수 ' + E.fmt(sl.hands[wi].ret), '적중 핸드 행 = 회수 ' + E.fmt(sl.hands[wi].ret));
-  eq(missTxt, '회수 0', '미적중 핸드 행 = 회수 0');
-  ok(hitTxt.indexOf('+') < 0 && hitTxt.indexOf('-') < 0, '적중 행에 부호 없음');
-  ok(E.render.result(sl).indexOf('회수 ' + E.fmt(sl.hands[wi].ret)) >= 0, '상단 요약·행 표기가 같은 회수 기준');
+  var slHands = E.render.hands(sl);
+  var hitTxt = rretTexts(slHands)[wi];
+  var missTxt = rretTexts(slHands)[li];
+  eq(hitTxt, '회수 ' + E.fmt(sl.hands[wi].ret), '적중 핸드 카드 = 회수 ' + E.fmt(sl.hands[wi].ret));
+  eq(missTxt, '회수 0', '미적중 핸드 카드 = 회수 0');
+  ok(hitTxt.indexOf('+') < 0 && hitTxt.indexOf('-') < 0, '적중 회수에 부호 없음');
+  ok(E.render.result(sl).indexOf('회수') >= 0 && E.render.result(sl).indexOf(E.fmt(sl.payout)) >= 0 &&
+     slHands.indexOf('회수 ' + E.fmt(sl.hands[wi].ret)) >= 0,
+    '상단 요약(총 회수)과 핸드 카드 회수(적중 핸드)가 함께 표시된다');
 
   /* 테이블 전체(보드+결과+핸드)에도 결과가 남는다 */
   eq((play.match(/class="slot on"/g) || []).length, 5, '플레이 화면에 공개된 커뮤니티 5장');
@@ -649,11 +656,12 @@ group('10. 리버 결과 화면');
   ok(play.indexOf('class="hands') >= 0, '결과 패널 아래에 핸드 카드가 그대로 남는다');
   ok(play.indexOf('class="hand won"') >= 0 || play.indexOf('hand won') >= 0, '승자 핸드가 하이라이트된다');
   ok(play.indexOf('hodds final') >= 0, '모든 핸드에 최종 족보 배지');
+  ok(play.indexOf('class="hstages"') >= 0, '핸드 카드 안에 단계별 정산 내역');
   ok(E.render.bar(s).indexOf('결과 확인') >= 0, '리버 결과 바에는 결과 확인 버튼');
   ok(E.render.bar(s).indexOf('다음 게임') < 0, '바에서 다음 게임으로 저절로 넘어가지 않는다');
   ok(E.render.bar(s).indexOf('data-act="next"') >= 0, '결과 확인 버튼이 next 동작을 갖는다');
   ok(E.render.bar(s).indexOf('결과') >= 0, '바에 결과 요약');
-  ok(html.indexOf('÷') < 0, '단독 승리에는 ÷ 표기 없음');
+  ok(play.indexOf('÷') < 0, '단독 승리에는 ÷ 표기 없음');
 })();
 
 /* --------------------------------------------- 15. v12 스플릿 ÷N 표기 */
@@ -673,18 +681,19 @@ group('15. v12 스플릿 ÷N 표기');
   eq(E.advance(g), 'river', '3차 → 리버 정산');
   eq(g.winners, [0, 1], '2인 스플릿 (H1·H2 동률)');
   var s = E.snapshot(g);
-  var html = E.render.result(s);
+  /* v13.2: 정산 화면 통합 — 상단 요약 + 핸드 카드 안 단계별 내역 */
+  var html = E.render.result(s) + E.render.hands(s);
 
   eq(s.hands[0].ret, 660, 'H1 회수 660 (1,320 ÷ 2)');
   eq(s.hands[1].ret, 75, 'H2 회수 75 (150 ÷ 2)');
   eq(s.hands[2].ret, 0, 'H3 미적중 회수 0');
 
-  /* 단계 칸: 베팅 × 배당 ÷2 → 절반 회수 */
-  ok(html.indexOf('50 ×7.50 ÷2') >= 0, 'H1 1차 칸 표기 = 50 ×7.50 ÷2');
-  ok(html.indexOf('900 ×1.05 ÷2') >= 0, 'H1 3차 칸 표기 = 900 ×1.05 ÷2');
+  /* 단계 칸: 베팅 × 배당 (÷2) → 절반 회수 */
+  ok(html.indexOf('50 ×7.50 (÷2)') >= 0, 'H1 1차 칸 표기 = 50 ×7.50 (÷2)');
+  ok(html.indexOf('900 ×1.05 (÷2)') >= 0, 'H1 3차 칸 표기 = 900 ×1.05 (÷2)');
   ok(html.indexOf('→ 188') >= 0, 'H1 1차 ÷2 회수 188');
   ok(html.indexOf('→ 472') >= 0, 'H1 3차 ÷2 회수 472');
-  ok(html.indexOf('20 ×7.50 ÷2') >= 0, 'H2 1차 칸 표기 = 20 ×7.50 ÷2');
+  ok(html.indexOf('20 ×7.50 (÷2)') >= 0, 'H2 1차 칸 표기 = 20 ×7.50 (÷2)');
   ok(html.indexOf('→ 75') >= 0, 'H2 1차 ÷2 회수 75');
   eq(s.hands.map(function (h) { return E.render.stageReturns(h).reduce(function (a, r) { return a + r.ret; }, 0); }), [660, 75, 0], '단계별 회수 합 = 핸드 회수');
 
@@ -698,8 +707,9 @@ group('15. v12 스플릿 ÷N 표기');
   var h3Row = html.slice(html.indexOf('style="--i:2"'));
   ok(h3Row.indexOf('÷') < 0, '미적중 핸드 칸에는 ÷ 표기 없음');
   ok(h3Row.indexOf('100 ×7.50</span>') >= 0, '미적중 칸은 100 ×7.50 그대로');
-  ok(h3Row.indexOf('회수 0') >= 0, '미적중 핸드 행 회수 0');
-  ok(html.indexOf('회수 660') >= 0 && html.indexOf('회수 75') >= 0, '승자 행 회수 = 회수 660 · 회수 75');
+  ok(h3Row.indexOf('회수 0') >= 0, '미적중 핸드 카드 회수 0');
+  ok(html.indexOf('회수 660') >= 0 && html.indexOf('회수 75') >= 0, '승자 카드 회수 = 회수 660 · 회수 75');
+  ok(E.render.result(s).indexOf('스플릿 · 7-하이 스트레이트') >= 0, '상단 요약 = 스플릿 · 7-하이 스트레이트');
 })();
 
 /* ------------------------------------------------- 11. 파산 전 리버 확인 흐름 */

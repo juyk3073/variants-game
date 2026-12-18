@@ -431,6 +431,13 @@ body {
   .hands.n-9 .quick, .hands.n-6 .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
   .hands.n-9 .q, .hands.n-6 .q { font-size: 9.5px; padding: 5px 0 4px; border-radius: 6px; }
   .hands.n-9 .dead-t, .hands.n-6 .dead-t { font-size: 8.5px; padding: 4px 0; }
+  .hands.n-9 .hres, .hands.n-6 .hres { gap: 2px 3px; min-height: 16px; }
+  .hands.n-9 .hres .tag, .hands.n-6 .hres .tag { font-size: 8px; padding: 2px 4px; }
+  .hands.n-9 .hres .rret, .hands.n-6 .hres .rret { font-size: 10px; }
+  .hands.n-9 .hs, .hands.n-6 .hs { font-size: 8.5px; padding: 2px 3px 3px; gap: 0 2px; }
+  .hands.n-9 .hs i, .hands.n-6 .hs i { font-size: 8px; }
+  .hands.n-9 .hs b, .hands.n-6 .hs b { font-size: 9px; }
+  .hands.n-9 .hbet.none, .hands.n-6 .hbet.none { font-size: 8.5px; }
 }
 
 .hand {
@@ -482,7 +489,7 @@ body {
   30% { box-shadow: 0 0 0 2px rgba(170, 250, 200, 0.95), 0 0 20px 4px rgba(84, 208, 138, 0.7); }
   100% { box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
 }
-.hand.win-flash .bp.hit { animation: hit-flash 0.7s ease-out both; }
+.hand.win-flash .hs.hit { animation: hit-flash 0.7s ease-out both; }
 @keyframes hit-flash {
   0% { background-color: rgba(84, 208, 138, 0.6); }
   100% { background-color: rgba(84, 208, 138, 0.16); }
@@ -869,10 +876,12 @@ body {
   line-height: 1.6;
 }
 
-/* ---------------------------------------------------- 리버 결과 패널 */
+/* ------------------------------------------------ 리버 정산 요약 (v13.2 통합) */
+/* 보드 커뮤니티 5장 바로 아래에는 제목 + 3칸 요약만 컴팩트하게. 핸드별 정산은
+ * 아래 핸드 그리드 카드 안(.hres/.hstages)에 통합되어 중복 리스트가 없다. */
 .result {
-  margin: 0 12px 12px;
-  padding: 12px 12px 11px;
+  margin: 0 12px 10px;
+  padding: 10px 12px 11px;
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(30, 64, 51, 0.96), rgba(9, 27, 21, 0.97));
   border: 1px solid rgba(217, 180, 107, 0.4);
@@ -885,26 +894,16 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.result-head { padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
+.result-head { padding-bottom: 0; border-bottom: 0; }
 
 .result-title {
-  margin: 0;
-  font-size: 21px;
+  margin: 0 0 8px;
+  font-size: 18px;
   line-height: 1.15;
   font-weight: 900;
   letter-spacing: -0.01em;
   color: var(--gold-soft);
 }
-
-.result-cards {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin: 9px 0 10px;
-}
-.result-cards .pcard.mini { width: 30px; }
-.result-cards .pcard.mini b { font-size: 9px; }
-.result-cards .pcard.mini i { font-size: 14px; }
 
 .result-money {
   display: grid;
@@ -912,7 +911,7 @@ body {
   gap: 6px;
 }
 .result-money > div {
-  padding: 7px 9px;
+  padding: 6px 9px 7px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.07);
@@ -927,61 +926,17 @@ body {
   color: var(--ink);
 }
 
-.result .rrows { margin: 8px 0 0; }
-
-.rrow {
-  display: block;
-  padding: 7px 8px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.035);
-  font-size: 11px;
-  color: var(--muted);
-  animation: row-in 0.26s ease both;
-  animation-delay: calc(var(--i, 0) * 35ms);
-}
-
-@keyframes row-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.rrow.win {
-  background: rgba(84, 208, 138, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(84, 208, 138, 0.26);
-}
-.rrow + .rrow { margin-top: 5px; }
-.rrow .rtop {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-}
-.rrow .rh {
-  font: 600 9.5px/1 var(--mono);
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-.rrow.win .rh { color: var(--gold); }
-.rnone {
-  margin-top: 4px;
-  font-size: 9.5px;
-  color: rgba(143, 166, 154, 0.65);
-}
-.rrow .rcards { display: flex; gap: 2px; }
-.rrow .rcards .pcard.mini { width: 24px; }
-.rrow .rlabel {
+/* v13.2: 핸드 카드 안에 통합된 리버 정산 — 뱃지 + 회수 + 단계별 내역 */
+.hres {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  justify-content: space-between;
+  gap: 2px 5px;
+  min-height: 18px;
+  margin-top: 1px;
 }
-.rrow.win .rlabel { color: var(--ink); }
-.rlabel .tag {
+.hres .tag {
   flex: none;
   font-size: 9px;
   font-weight: 700;
@@ -989,52 +944,48 @@ body {
   background: linear-gradient(180deg, #8ce7b4, #4bc07e);
   border-radius: 999px;
   padding: 2px 6px;
+  white-space: nowrap;
 }
-.rrow .rret { font-family: var(--mono); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-.rrow.win .rret { color: var(--green); }
+.hres .rret {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.hres.win .rret { color: var(--green); }
 
-.rstages {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 5px;
-}
-.rs {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+.hstages { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
+.hs {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 4px;
-  padding: 4px 6px 5px;
-  border-radius: 7px;
+  gap: 0 3px;
+  padding: 3px 5px 4px;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid transparent;
   font-family: var(--mono);
   font-size: 10px;
+  line-height: 1.3;
   color: var(--muted);
   min-width: 0;
 }
-.rs i {
+.hs i {
   font-style: normal;
   font-family: var(--font);
   font-size: 9px;
   color: var(--muted);
+  flex: none;
 }
-.rs .rbet { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rs b { grid-column: 1 / -1; font-size: 11px; font-weight: 600; color: var(--ink); }
-.rs em { grid-column: 1 / -1; font-style: normal; font-size: 9.5px; color: var(--muted); }
-.rs.hit { background: rgba(84, 208, 138, 0.12); border-color: rgba(84, 208, 138, 0.3); }
-.rs.hit b, .rs.hit em { color: var(--green); }
-.rs.miss { background: rgba(217, 79, 69, 0.1); border-color: rgba(217, 79, 69, 0.24); }
-.rs.miss b { color: #c9807a; }
-.rs.miss em { color: #e79a93; }
-.rs.none { opacity: 0.45; }
-
-.result-note {
-  margin: 9px 0 0;
-  font-size: 10px;
-  line-height: 1.55;
-  color: rgba(143, 166, 154, 0.8);
-}
+.hs .hbet { min-width: 0; overflow-wrap: anywhere; }
+.hs b { margin-left: auto; font-size: 10.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.hs.hit { background: rgba(84, 208, 138, 0.12); border-color: rgba(84, 208, 138, 0.3); }
+.hs.hit b { color: var(--green); }
+.hs.miss { background: rgba(217, 79, 69, 0.1); border-color: rgba(217, 79, 69, 0.24); }
+.hs.miss b { color: #c9807a; }
+.hbet.none { font-size: 9.5px; color: rgba(143, 166, 154, 0.65); font-family: var(--font); }
 
 /* --------------------------------------------------------------- 모달 */
 .modal-root {

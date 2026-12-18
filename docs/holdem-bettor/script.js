@@ -7,6 +7,10 @@
  *     배너 빛 스윕, 카드 3D 플립+쉬머+착지 팝(플랍 순차, 턴·리버는 골드 스파크),
  *     베팅한 핸드 긴장감 글로우(.tension), 리버 승자 확정 플래시(.win-flash).
  *     템포: 1차 올인 2.6초(2×1.3초), 2차 올인 1.3초.
+ * v13.2: 리버 정산 화면 통합 — 상단엔 '리버 정산 · 승자 족보' 제목과 베팅/회수/손익 3칸
+ *     요약만 두고(중복 미니 커뮤니티·핸드 행 제거), 핸드별 최종 족보·적중 뱃지·회수·
+ *     단계별 정산(1차 50 ×2.12 (÷2) → 106)은 핸드 그리드 카드 안에 바로 보여 준다.
+ *     보통 6쌍은 모바일에서도 3열×2줄(n-6) 컴팩트 그리드.
  * v11: 올인 쇼다운 — 베팅으로 보유 칩이 0이 된 상태(올인)에서 진행 버튼을 누르면
  *     플랍 → 턴 → 리버를 쇼다운 배너와 함께 자동으로 이어서 공개한다(1차·2차 올인
  *     모두). 진행 중에는 버튼을 비활성화해 중복 클릭을 막고, 리버 정산 뒤에는
@@ -781,10 +785,6 @@
     return '<span class="pcard back' + (cls ? ' ' + cls : '') + '"></span>';
   }
 
-  function miniCards(cards) {
-    return cards.map(function (c) { return cardHtml(c, 'mini'); }).join('');
-  }
-
   function oddsText(o) {
     o = Math.round((Number(o) || 0) * 100) / 100;
     return '×' + o.toFixed(2);
@@ -920,56 +920,71 @@
       else if (staked) cls += ' lose-flash';
     }
 
-    var betParts = [];
-    for (var st = 0; st < 3; st++) {
-      if (h.bets[st] > 0) {
-        var mark = '';
-        if (s.stage === 4) mark = h.winner ? ' hit' : ' miss';
-        betParts.push('<span class="bp' + mark + (betChanged ? ' flash' : '') + '"><i>' + STAGES[st + 1].short + '</i>' + fmt(h.bets[st]) + '</span>');
-      }
-    }
-    var betLine = betParts.length ? betParts.join('') : '<span class="bp none">베팅 없음</span>';
-
     var top;
-    var sub;
+    var body;
+
     if (s.stage === 4) {
+      /* v13.2: 리버 정산을 핸드 카드 안에 통합 — 최종 족보 배지(위) + 적중 뱃지·회수 + 단계별 정산.
+       * 예: [적중 · ÷2 나눔] 회수 106 / 1차 50 ×2.12 (÷2) → 106 */
       top = '<span class="hodds final' + (h.winner ? ' win' : '') + '">' + handLabelFull(h.score) + '</span>';
       var rs = stageReturns(h), used = 0;
       for (var k = 0; k < 3; k++) if (rs[k].bet > 0) used += rs[k].bet;
-      sub = '<div class="hret ' + (h.winner ? 'ok' : '') + '">' +
-        (h.winner
-          ? (used > 0
-            ? (s.winners.length > 1 ? '나눔 ' : '') + fmt(h.ret) + ' 회수 · ' + signed(h.ret - used)
-            : '적중 · 베팅 없음')
-          : '회수 없음') + '</div>';
+      var splitN = s.winners.length;
+      var split = splitN > 1;
+      var tag = h.winner
+        ? '<span class="tag">' + (split ? '적중 · ÷' + splitN + ' 나눔' : '적중') + '</span>'
+        : '';
+      var retTxt = h.ret > 0 ? '회수 ' + fmt(h.ret) : (used > 0 ? '회수 0' : '—');
+      body = '<div class="hres' + (h.winner ? ' win' : '') + '">' + (tag ? tag + ' ' : '') +
+        '<span class="rret">' + retTxt + '</span></div>';
+      if (used > 0) {
+        var stageLines = '';
+        for (var s4 = 0; s4 < 3; s4++) {
+          var r4 = rs[s4];
+          if (r4.bet <= 0) continue;
+          stageLines += '<div class="hs ' + (h.winner ? 'hit' : 'miss') + '"><i>' + STAGES[s4 + 1].short + '</i> ' +
+            '<span class="hbet">' + fmt(r4.bet) + ' ' + oddsText(r4.odds) +
+            (split && h.winner ? ' (÷' + splitN + ')' : '') + '</span> ' +
+            '<b>→ ' + (h.winner ? fmt(r4.ret) : '0') + '</b></div>';
+        }
+        body += '<div class="hstages">' + stageLines + '</div>';
+      } else {
+        body += '<div class="hstages"><span class="hbet none">베팅 없음</span></div>';
+      }
     } else {
       top = '<span class="hodds' + (open ? '' : ' dim') + (oddsChanged ? ' flash' : '') + '">' + (dead ? '탈락' : oddsText(odds)) + '</span>';
-      sub = '<div class="hret' + (betChanged ? ' flash' : '') + '">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
-    }
+      var betParts = [];
+      for (var st = 0; st < 3; st++) {
+        if (h.bets[st] > 0) {
+          betParts.push('<span class="bp' + (betChanged ? ' flash' : '') + '"><i>' + STAGES[st + 1].short + '</i>' + fmt(h.bets[st]) + '</span>');
+        }
+      }
+      var betLine = betParts.length ? betParts.join('') : '<span class="bp none">베팅 없음</span>';
+      var sub = '<div class="hret' + (betChanged ? ' flash' : '') + '">' + (locked > 0 ? '적중 시 <b>' + fmt(locked) + '</b>' : '적중 시 <b>—</b>') + '</div>';
 
-    var quick = '';
-    /* v13: 보유 칩이 없으면(올인·파산) 비율 버튼도 비활성화한다. */
-    var noChips = !(s.chips > 0);
-    var dis = (lock || noChips) ? ' disabled' : '';
-    if (open && !dead && !sealed) {
-      quick = '<div class="quick">' +
-        '<button type="button" class="q" data-pct="1" data-i="' + i + '"' + dis + '>+1%</button>' +
-        '<button type="button" class="q" data-pct="10" data-i="' + i + '"' + dis + '>+10%</button>' +
-        '<button type="button" class="q" data-pct="50" data-i="' + i + '"' + dis + '>+50%</button>' +
-        '<button type="button" class="q all" data-bet="-1" data-i="' + i + '"' + dis + '>올인</button>' +
-        '</div>';
-    } else if (dead) {
-      quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
-    } else if (sealed) {
-      quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
+      var quick = '';
+      /* v13: 보유 칩이 없으면(올인·파산) 비율 버튼도 비활성화한다. */
+      var noChips = !(s.chips > 0);
+      var dis = (lock || noChips) ? ' disabled' : '';
+      if (open && !dead && !sealed) {
+        quick = '<div class="quick">' +
+          '<button type="button" class="q" data-pct="1" data-i="' + i + '"' + dis + '>+1%</button>' +
+          '<button type="button" class="q" data-pct="10" data-i="' + i + '"' + dis + '>+10%</button>' +
+          '<button type="button" class="q" data-pct="50" data-i="' + i + '"' + dis + '>+50%</button>' +
+          '<button type="button" class="q all" data-bet="-1" data-i="' + i + '"' + dis + '>올인</button>' +
+          '</div>';
+      } else if (dead) {
+        quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
+      } else if (sealed) {
+        quick = '<div class="quick"><span class="dead-t">확정 승리 · 배당 없음</span></div>';
+      }
+      body = sub + '<div class="hbets">' + betLine + '</div>' + quick;
     }
 
     return '<div class="' + cls + '" data-i="' + i + '" data-tap="' + i + '" style="--i:' + i + '">' +
       '<div class="hand-top"><span class="hid">H' + (i + 1) + '</span>' + top + '</div>' +
       '<div class="pcards">' + cardHtml(h.cards[0]) + cardHtml(h.cards[1]) + '</div>' +
-      sub +
-      '<div class="hbets">' + betLine + '</div>' +
-      quick +
+      body +
       '</div>';
   }
 
@@ -988,46 +1003,10 @@
     return '<section class="' + cls + '">' + out + '</section>';
   }
 
-  /* ------------------------------------------------------ 리버 결과 패널 */
-  /* 테이블 위에 그대로 남는 정산 패널. 모달로 가리지 않고, 커뮤니티 5장과
-   * 각 핸드 2장·최종 족보·단계별 베팅/배당/회수/손익을 한 번에 보여준다. */
-  function resultRowsHtml(s) {
-    var split = s.winners.length > 1;
-    var splitN = s.winners.length;
-    return s.hands.map(function (h, i) {
-      var rs = stageReturns(h);
-      var cells = '';
-      for (var st = 0; st < 3; st++) {
-        var r = rs[st];
-        var short = STAGES[st + 1].short;
-        if (r.bet <= 0) {
-          cells += '<span class="rs none"><i>' + short + '</i><span class="rbet">—</span></span>';
-          continue;
-        }
-        var hit = h.winner;
-        cells += '<span class="rs ' + (hit ? 'hit' : 'miss') + '">' +
-          '<i>' + short + '</i>' +
-          '<span class="rbet">' + fmt(r.bet) + ' ' + oddsText(r.odds) + (split && hit ? ' ÷' + splitN : '') + '</span>' +
-          '<b>→ ' + (hit ? fmt(r.ret) : '0') + '</b>' +
-          '<em>손익 ' + (hit ? signed(r.ret - r.bet) : signed(-r.bet)) + '</em>' +
-          '</span>';
-      }
-      var staked = h.bets[0] + h.bets[1] + h.bets[2];
-      return '<div class="rrow' + (h.winner ? ' win' : '') + '" style="--i:' + i + '">' +
-        '<div class="rtop">' +
-        '<span class="rh">H' + (i + 1) + '</span>' +
-        '<span class="rcards">' + miniCards(h.cards) + '</span>' +
-        '<span class="rlabel">' + handLabelFull(h.score) +
-        (h.winner ? '<b class="tag">' + (split ? '적중 · ÷' + splitN + ' 나눔' : '적중') + '</b>' : '') + '</span>' +
-        '<span class="rret">' + (h.ret > 0 ? '회수 ' + fmt(h.ret) : (staked > 0 ? '회수 0' : '—')) + '</span>' +
-        '</div>' +
-        (staked > 0
-          ? '<div class="rstages">' + cells + '</div>'
-          : '<div class="rnone">베팅 없음</div>') +
-        '</div>';
-    }).join('');
-  }
-
+  /* ------------------------------------------------------ 리버 정산 요약 */
+  /* v13.2: 정산 화면 통합. 보드 커뮤니티 5장 바로 아래에는 '리버 정산 + 승자 족보'
+   * 제목과 3칸 요약(베팅/회수/손익)만 컴팩트하게 둔다. 핸드별 최종 족보·적중·회수·
+   * 단계별 정산은 아래 핸드 그리드 카드 안에 통합되어 중복이 없다. */
   function resultHtml(s) {
     var winLabel = s.winners.length ? handLabelFull(s.hands[s.winners[0]].score) : '—';
     var profit = s.payout - s.stake;
@@ -1035,15 +1014,12 @@
       '<div class="result-head">' +
       '<p class="m-kicker">리버 정산</p>' +
       '<h2 class="result-title">' + (s.winners.length > 1 ? '스플릿 · ' : '') + winLabel + '</h2>' +
-      '<div class="result-cards">' + miniCards(s.community) + '</div>' +
       '<div class="result-money">' +
       '<div><span>베팅</span><b>' + fmt(s.stake) + '</b></div>' +
       '<div><span>회수</span><b class="gold-t">' + fmt(s.payout) + '</b></div>' +
       '<div><span>손익</span><b class="' + (profit >= 0 ? 'ok' : 'bad') + '">' + signed(profit) + '</b></div>' +
       '</div>' +
       '</div>' +
-      '<div class="rrows">' + resultRowsHtml(s) + '</div>' +
-      '<p class="result-note">커뮤니티 5장과 핸드 2장을 겹쳐 최종 족보를 확인하세요. 핸드 오른쪽은 그 핸드의 <b>회수</b>(미적중은 0), 칸은 <b>단계 · 건 칩 × 그때 배당 → 회수</b>, 아래는 그 단계 손익입니다.</p>' +
       '</section>';
   }
 
