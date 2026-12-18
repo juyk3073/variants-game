@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>holdem v17 mobile shot wrapper (temporary)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #06110d; display: flex; justify-content: center; }
+  #fr { display: block; width: 390px; height: 900px; border: 0; }
+</style>
+</head>
+<body>
+<iframe id="fr" title="holdem mobile 390"></iframe>
+<script>
+/* 임시 390px 모바일 캡처 래퍼(v17): 검증 후 삭제.
+ * 쿼리는 그대로 shot-v17.html로 넘긴다(seed·slow 등). w/h로 프레임 크기 조절. */
+(function () {
+  var q = new URLSearchParams(location.search);
+  var w = parseInt(q.get('w') || '390', 10);
+  var h = parseInt(q.get('h') || '900', 10);
+  var fr = document.getElementById('fr');
+  fr.style.width = w + 'px';
+  fr.style.height = h + 'px';
+  q.delete('w'); q.delete('h');
+  fr.src = './shot-v17.html' + (q.toString() ? '?' + q.toString() : '');
+})();
+</script>
+</body>
+</html>
