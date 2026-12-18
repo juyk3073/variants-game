@@ -1139,36 +1139,152 @@ group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유
   eq(g3.stage, 4, '리버 결과 화면');
 })();
 
-/* -------------------------------------------- 15. v13 비율 베팅 · 쇼다운 연출 */
-group('16. v13 비율 베팅 버튼(+1%/+10%/+50%/올인)과 쇼다운 연출');
+/* -------------------------------------------- 15. v15 비율 베팅 · 쇼다운 연출 */
+group('16. v15 비율 베팅 — 각 단계 베팅 전 칩(stageStartChips) 기준 + 쇼다운 연출');
 (function () {
-  /* 15-1. 비율 금액 계산 — 보유 칩 기준, 최소 1칩, 0칩이면 0 */
+  /* 16-1. 비율 금액 계산 — 단계 베팅 전 칩 × 비율을 올림, 남은 칩 한도 */
   eq(E.BET_RATIOS, [1, 10, 50], '비율 버튼 비율 = 1% · 10% · 50%');
-  eq(E.ratioBetAmount(1000, 1), 10, '1000칩 +1% = 10칩');
-  eq(E.ratioBetAmount(990, 10), 99, '990칩 +10% = 99칩');
-  eq(E.ratioBetAmount(1000, 50), 500, '1000칩 +50% = 500칩');
-  eq(E.ratioBetAmount(891, 50), 446, '891칩 +50% = 446칩 (반올림)');
-  eq(E.ratioBetAmount(1, 1), 1, '1칩 +1%도 최소 1칩');
-  eq(E.ratioBetAmount(5, 1), 1, '5칩 +1% 최소 1칩');
-  eq(E.ratioBetAmount(4, 10), 1, '4칩 +10% 최소 1칩');
-  eq(E.ratioBetAmount(1, 50), 1, '1칩 +50%도 1칩');
-  eq(E.ratioBetAmount(0, 10), 0, '0칩이면 0');
-  eq(E.ratioBetAmount(-5, 50), 0, '음수 칩이면 0');
+  eq(E.ratioBetAmount(1000, 1000, 1), 10, '기준 1000칩 +1% = 10칩');
+  eq(E.ratioBetAmount(1000, 1000, 10), 100, '기준 1000칩 +10% = 100칩');
+  eq(E.ratioBetAmount(1000, 1000, 50), 500, '기준 1000칩 +50% = 500칩');
+  eq(E.ratioBetAmount(1000, 900, 10), 100, '남은 칩이 900칩이어도 기준 1000칩 → +10%는 그대로 100칩');
+  eq(E.ratioBetAmount(1000, 30, 10), 30, '남은 칩이 단위 금액보다 적으면 남은 칩만큼');
+  eq(E.ratioBetAmount(104, 104, 10), 11, '기준 104칩 +10% = ceil(10.4) = 11칩');
+  eq(E.ratioBetAmount(104, 5, 10), 5, '기준 104칩 +10% 마지막 남은 5칩은 5칩');
+  eq(E.ratioBetAmount(104, 104, 1), 2, '기준 104칩 +1% = ceil(1.04) = 2칩');
+  eq(E.ratioBetAmount(600, 600, 10), 60, '2차 플랍 기준 600칩 +10% = 60칩');
+  eq(E.ratioBetAmount(600, 600, 1), 6, '기준 600칩 +1% = 6칩');
+  eq(E.ratioBetAmount(1, 1, 1), 1, '1칩 +1%도 최소 1칩');
+  eq(E.ratioBetAmount(50, 1, 10), 1, '남은 1칩이면 1칩만');
+  eq(E.ratioBetAmount(1000, 0, 10), 0, '남은 칩 0이면 0');
+  eq(E.ratioBetAmount(1000, -5, 50), 0, '음수 칩이면 0');
+  eq(E.ratioBetAmount(0, 100, 10), 0, '기준 칩 0이면 0');
+  eq(E.ratioBetAmount(1000, 300, 100), 300, '100%면 남은 칩 전액');
 
-  /* 15-2. 클릭 시점의 보유 칩으로 차례로 베팅 */
-  var g = E.createGame({ difficulty: 'easy', seed: 'v13-ratio', samples: 800 });
-  eq(E.placeRatioBet(g, 0, 1), 10, '1000칩에서 +1% → 10칩');
-  eq(g.chips, 990, '베팅 후 990칩');
-  eq(E.placeRatioBet(g, 0, 10), 99, '990칩에서 +10% → 99칩');
-  eq(g.chips, 891, '베팅 후 891칩');
-  eq(E.placeRatioBet(g, 0, 50), 446, '891칩에서 +50% → 446칩');
-  eq(g.chips, 445, '베팅 후 445칩');
-  eq(E.allIn(g, 0), 445, '올인은 남은 칩 전액 445칩');
-  eq(g.chips, 0, '올인 후 0칩');
-  eq(E.placeRatioBet(g, 0, 10), 0, '0칩에서는 비율 베팅 불가');
-  eq(g.hands[0].bets[0], 10 + 99 + 446 + 445, '같은 단계(1차) 누적 베팅');
+  /* 비율 베팅 테스트용 시드 — 1·2·3차 모두 베팅 가능한 핸드가 있는 게임을 찾는다 */
+  function findBettableGame(seedBase) {
+    for (var n = 0; n < 300; n++) {
+      var seed = seedBase + '-' + n;
+      var probe = E.createGame({ difficulty: 'easy', seed: seed, samples: 500 });
+      if (!probe.hands.some(function (h) { return h.odds[0] > 1; })) continue;
+      var p2 = E.createGame({ difficulty: 'easy', seed: seed, samples: 500 });
+      E.advance(p2);
+      if (!p2.hands.some(function (h) { return h.odds[1] > 1; })) continue;
+      E.advance(p2);
+      if (!p2.hands.some(function (h) { return h.odds[2] > 1; })) continue;
+      return seed;
+    }
+    return null;
+  }
+  function bettableIndex(g) {
+    for (var i = 0; i < g.hands.length; i++) if (g.hands[i].odds[g.stage - 1] > 1) return i;
+    return -1;
+  }
+  var seedOk = findBettableGame('v15-ratio');
+  ok(!!seedOk, 'v15 비율 테스트 시드 준비');
 
-  /* 15-3. 핸드 카드 버튼 = +1% · +10% · +50% · 올인 (기존 +10/+50/+100 칩 버튼 없음) */
+  /* 16-2. 1000칩 +10%를 10번 누르면 100칩씩 → 정확히 전액 투자(보유 0칩) */
+  var g = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  eq(g.stageStartChips, 1000, '게임 시작 stageStartChips = 1000');
+  var bi = bettableIndex(g);
+  var paid10 = [];
+  for (var k10 = 0; k10 < 10; k10++) paid10.push(E.placeRatioBet(g, bi, 10));
+  eq(paid10, [100, 100, 100, 100, 100, 100, 100, 100, 100, 100], '1000칩 +10% → 매번 100칩씩');
+  eq(g.chips, 0, '1000칩에서 +10% 10번 → 보유 칩 정확히 0');
+  eq(g.hands[bi].bets[0], 1000, '1차 총 베팅 1,000칩');
+  eq(E.totalStake(g), 1000, '총 베팅 1,000칩');
+  eq(g.stageStartChips, 1000, '단계 시작 칩 기준은 그대로 1,000');
+  eq(E.placeRatioBet(g, bi, 10), 0, '0칩에서는 비율 베팅 불가');
+
+  /* +50%는 2번이면 전액 */
+  var g50 = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  var bi50 = bettableIndex(g50);
+  eq(E.placeRatioBet(g50, bi50, 50), 500, '1000칩 +50% 첫 번째 → 500칩');
+  eq(g50.chips, 500, '500칩 남음');
+  eq(E.placeRatioBet(g50, bi50, 50), 500, '1000칩 기준 +50% 두 번째도 500칩');
+  eq(g50.chips, 0, '1000칩 +50% 2번 → 0칩');
+  eq(g50.hands[bi50].bets[0], 1000, '+50% 2번 총 베팅 1,000칩');
+
+  /* +1%는 10칩씩 100번이면 전액 */
+  var g1 = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  var bi1 = bettableIndex(g1);
+  var ones = 0, allTen = true;
+  for (var k1 = 0; k1 < 100; k1++) {
+    var amt1 = E.placeRatioBet(g1, bi1, 1);
+    if (amt1 !== 10) allTen = false;
+    if (amt1 > 0) ones += amt1;
+  }
+  ok(allTen, '1000칩 +1% → 100번 모두 10칩씩');
+  eq(ones, 1000, '1000칩 +1% 100번 총 베팅 1,000칩');
+  eq(g1.chips, 0, '1000칩 +1% 100번 → 0칩');
+
+  /* 딱 떨어지지 않는 104칩도 ceil(10.4)=11칩씩 → 10번 이내 전액 (9×11 + 5 = 104) */
+  var g104 = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  var bi104 = bettableIndex(g104);
+  g104.chips = 104; g104.stageStartChips = 104;
+  var paid104 = [];
+  for (var k104 = 0; k104 < 10; k104++) paid104.push(E.placeRatioBet(g104, bi104, 10));
+  eq(paid104, [11, 11, 11, 11, 11, 11, 11, 11, 11, 5], '104칩 +10% → 9번 11칩 + 마지막 5칩');
+  eq(g104.chips, 0, '104칩도 10번 이내 전액 투자(0칩)');
+  eq(g104.hands[bi104].bets[0], 104, '104칩 총 베팅 104칩');
+
+  /* 104칩 +1% → 2칩씩, 52번이면 전액 */
+  var g104b = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  var bi104b = bettableIndex(g104b);
+  g104b.chips = 104; g104b.stageStartChips = 104;
+  eq(E.placeRatioBet(g104b, bi104b, 1), 2, '104칩 +1% = 2칩');
+  var steps104 = 1;
+  while (g104b.chips > 0 && steps104 < 200) { E.placeRatioBet(g104b, bi104b, 1); steps104++; }
+  eq(g104b.chips, 0, '104칩 +1% 반복 → 0칩');
+  ok(steps104 <= 52, '104칩 +1%는 52번 이내 전액 (' + steps104 + '번)');
+
+  /* 16-3. 단계가 넘어가면 그 단계 베팅 전 칩이 새 기준 — 2차 플랍 600칩이면 +10% = 60칩씩 */
+  var gf = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  var b1 = bettableIndex(gf);
+  eq(E.placeBet(gf, b1, 400), 400, '1차에 400칩 베팅');
+  eq(gf.chips, 600, '1차 베팅 후 600칩');
+  eq(gf.stageStartChips, 1000, '1차 stageStartChips는 1000 그대로');
+  eq(E.advance(gf), 'flop', '2차 플랍 진입');
+  eq(gf.stage, 2, '단계 2');
+  eq(gf.stageStartChips, 600, '2차 진입 시 stageStartChips = 600');
+  var b2 = bettableIndex(gf);
+  ok(b2 >= 0, '2차 베팅 가능 핸드 존재');
+  eq(E.placeRatioBet(gf, b2, 10), 60, '2차 600칩 기준 +10% = 60칩');
+  eq(gf.chips, 540, '2차 첫 +10% 후 540칩');
+  eq(E.placeRatioBet(gf, b2, 10), 60, '2차 두 번째 +10%도 60칩 (남은 칩이 줄어도 기준 고정)');
+  eq(gf.chips, 480, '2차 두 번째 후 480칩');
+  eq(E.placeRatioBet(gf, b2, 1), 6, '2차 +1% = 6칩 (600 기준)');
+  eq(gf.chips, 474, '2차 +1% 후 474칩');
+  eq(E.advance(gf), 'turn', '3차 턴 진입');
+  eq(gf.stageStartChips, 474, '3차 진입 시 stageStartChips = 474');
+  var b3 = bettableIndex(gf);
+  ok(b3 >= 0, '3차 베팅 가능 핸드 존재');
+  eq(E.placeRatioBet(gf, b3, 10), 48, '3차 474칩 기준 +10% = ceil(47.4) = 48칩');
+  eq(gf.chips, 426, '3차 +10% 후 426칩');
+
+  /* 2차 플랍 600칩에서 +10% 10번 → 60칩씩 정확히 전액 */
+  var gfr = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  var bf1 = bettableIndex(gfr);
+  E.placeBet(gfr, bf1, 400);
+  E.advance(gfr);
+  eq(gfr.stageStartChips, 600, '2차 600칩 기준 준비');
+  var bfr = bettableIndex(gfr);
+  var paidFlop = [];
+  for (var kf = 0; kf < 10; kf++) paidFlop.push(E.placeRatioBet(gfr, bfr, 10));
+  eq(paidFlop, [60, 60, 60, 60, 60, 60, 60, 60, 60, 60], '2차 600칩 +10% → 매번 60칩');
+  eq(gfr.chips, 0, '2차 600칩 +10% 10번 → 0칩');
+
+  /* 새 게임(nextGame→deal)을 딜하면 그 시점 보유 칩이 1차 기준이 된다 */
+  var gn = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  gn.chips = 777;
+  E.deal(gn);
+  eq(gn.stageStartChips, 777, '새 게임 딜 시 stageStartChips = 그 시점 보유 칩');
+
+  /* 스냅샷에 stageStartChips 포함 */
+  var gs2 = E.createGame({ difficulty: 'easy', seed: seedOk, samples: 500 });
+  eq(E.snapshot(gs2).stageStartChips, 1000, '스냅샷에 stageStartChips 노출');
+
+  /* 16-4. 핸드 카드 버튼 = +1% · +10% · +50% · 올인 (기존 +10/+50/+100 칩 버튼 없음) */
   var gb = E.createGame({ difficulty: 'easy', seed: 'v13-buttons', samples: 800 });
   var sb = E.snapshot(gb);
   var hh = E.render.hands(sb);
@@ -1380,9 +1496,9 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('2').indexOf('♠♣ 검정') >= 0 && E.colorModeDesc('2').indexOf('♥♦ 빨강') >= 0, '2색 설명 = ♠♣ 검정 · ♥♦ 빨강');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
-  /* 17-6. 캐시 쿼리 v=14 */
-  ok(/style\.css\?v=14/.test(htmlFile), 'index.html style.css?v=14');
-  ok(/script\.js\?v=14/.test(htmlFile), 'index.html script.js?v=14');
+  /* 17-6. 캐시 쿼리 v=15 */
+  ok(/style\.css\?v=15/.test(htmlFile), 'index.html style.css?v=15');
+  ok(/script\.js\?v=15/.test(htmlFile), 'index.html script.js?v=15');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 

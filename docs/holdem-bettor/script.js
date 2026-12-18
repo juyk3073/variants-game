@@ -1,12 +1,17 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v14
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v15
+ * v15: 비율 베팅 기준을 현재 보유 칩이 아니라 각 단계 베팅 전 칩(g.stageStartChips)으로 변경.
+ *     게임 시작(1차)과 플랍·턴 진입 시점의 보유 칩을 저장하고, 버튼(+1% · +10% · +50%)은
+ *     Math.ceil(단계 시작 칩 × 비율 / 100)만큼씩 남은 칩 한도 내에서 베팅한다.
+ *     예) 1000칩에서 +10%는 100칩씩 10번 → 전액, +50%는 2번 → 전액, 104칩 +10%는 11칩씩
+ *     (10번째에 5칩) → 전액. 핸드 탭(+1%)도 같은 기준.
  * v14: 카드 무늬 색 2색/4색 설정 — 시작 화면과 게임 중 HUD에서 전환, localStorage에 저장.
  *     2색(기본) ♠♣ 검정 · ♥♦ 빨강 / 4색 ♠ 검정 · ♥ 빨강 · ♦ 노랑 · ♣ 파랑(초록색 금지).
  *     카드마다 무늬 클래스 suit-s/suit-h/suit-d/suit-c를 붙이고, 색은
  *     #holdem-app[data-suit-colors="2|4"] 아래 CSS가 정한다.
  * 표준 52장 덱, 2·6·9쌍 핸드 + 커뮤니티 5장.
  * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
- * v13: 베팅 버튼을 보유 칩 비율(+1% · +10% · +50%)과 올인으로 교체 — 클릭 시점의
- *     보유 칩(g.chips) 기준으로 계산하고 최소 1칩을 보장한다(보유 0칩이면 비활성).
+ * v13: 베팅 버튼을 비율(+1% · +10% · +50%)과 올인으로 교체 — 최소 1칩을 보장하고
+ *     보유 0칩이면 비활성. (v15부터 기준은 클릭 시점 보유 칩이 아니라 단계 시작 칩.)
  *     올인 쇼다운에 연출을 더했다 — 보드 골드 스포트라이트(.board.showdown-active),
  *     배너 빛 스윕, 카드 3D 플립+쉬머+착지 팝(플랍 순차, 턴·리버는 골드 스파크),
  *     베팅한 핸드 긴장감 글로우(.tension), 리버 승자 확정 플래시(.win-flash).
@@ -495,6 +500,7 @@
       rng: mulberry32(hashSeed(String(seed))),
       chips: START_CHIPS,
       startChips: START_CHIPS,
+      stageStartChips: START_CHIPS,   /* v15: 이번 단계 베팅 전 보유 칩(비율 기준) */
       setIndex: 1,
       gameIndex: 1,
       paidTotal: 0,
@@ -534,6 +540,7 @@
     g.remaining = deck.slice(i);
     g.revealed = 0;
     g.stage = 1;
+    g.stageStartChips = g.chips;   /* v15: 1차(프리플랍) 베팅 전 칩 */
     g.payout = 0;
     g.winners = [];
     g.status = 'playing';
@@ -628,36 +635,42 @@
     return placeBet(g, index, g.chips);
   }
 
-  /* v13: 보유 칩 기준 비율 베팅 금액. 1칩 이상 보유 시 최소 1칩을 보장하고,
-   * 보유 칩을 넘지 않는다(1000칩에서 1% → 10, 990칩에서 10% → 99, 50% → 495).
-   * 보유 칩이 0 이하면 0(버튼 비활성). */
-  function ratioBetAmount(chips, pct) {
-    chips = Math.floor(Number(chips) || 0);
+  /* v15: 단계 베팅 전 칩(baseChips) 기준 비율 베팅 금액.
+   *  - 단위 금액 = Math.ceil(baseChips × pct / 100) (최소 1칩)
+   *  - 실제 베팅액 = Math.min(남은 칩(remainingChips), 단위 금액)
+   *  예) base 1000 +10% → 100칩씩 10번이면 전액(0칩), +50% → 2번이면 전액,
+   *      base 104 +10% → ceil(10.4)=11칩씩 9번 + 마지막 5칩 = 10번이면 전액.
+   * 남은 칩이 0 이하면 0(버튼 비활성). */
+  function ratioBetAmount(baseChips, remainingChips, pct) {
+    baseChips = Math.floor(Number(baseChips) || 0);
+    remainingChips = Math.floor(Number(remainingChips) || 0);
     pct = Number(pct) || 0;
-    if (chips <= 0) return 0;
-    if (pct >= 100) return chips;
-    if (pct <= 0) return 0;
-    var amt = Math.round(chips * pct / 100);
-    if (amt < 1) amt = 1;
-    if (amt > chips) amt = chips;
-    return amt;
+    if (remainingChips <= 0) return 0;
+    if (baseChips <= 0 || pct <= 0) return 0;
+    if (pct >= 100) return remainingChips;
+    var unit = Math.ceil(baseChips * pct / 100);
+    if (unit < 1) unit = 1;
+    if (unit > remainingChips) unit = remainingChips;
+    return unit;
   }
 
-  /* 클릭 시점의 현재 보유 칩 기준으로 비율 베팅을 건다. */
+  /* v15: 이번 단계 베팅 전 칩(stageStartChips) 기준으로 비율 베팅을 건다. */
   function placeRatioBet(g, index, pct) {
     if (!stageOpen(g)) return 0;
-    return placeBet(g, index, ratioBetAmount(g.chips, pct));
+    return placeBet(g, index, ratioBetAmount(g.stageStartChips, g.chips, pct));
   }
 
   /* 단계 진행: 1차 → 플랍 → 2차 → 턴 → 3차 → 리버 정산 */
   function advance(g) {
     if (g.status !== 'playing') return null;
     if (g.stage === 1) {
+      g.stageStartChips = g.chips;   /* v15: 2차(플랍) 베팅 전 칩 */
       g.stage = 2;
       updateStage(g);
       return 'flop';
     }
     if (g.stage === 2) {
+      g.stageStartChips = g.chips;   /* v15: 3차(턴) 베팅 전 칩 */
       g.stage = 3;
       updateStage(g);
       return 'turn';
@@ -798,6 +811,7 @@
       difficulty: g.difficulty,
       handsCount: g.handsCount,
       chips: g.chips,
+      stageStartChips: g.stageStartChips,
       setIndex: g.setIndex,
       gameIndex: g.gameIndex,
       gamesPerSet: GAMES_PER_SET,
@@ -1330,7 +1344,7 @@
         '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝(2쌍 ~1.4배)</li>',
         '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
-        '<li><b>베팅 버튼</b> +1% · +10% · +50% · 올인 — 누를 때 보유 칩 기준(최소 1칩, 1000칩이면 10·100·500칩). 핸드 탭은 +1%</li>',
+        '<li><b>베팅 버튼</b> +1% · +10% · +50% · 올인 — 각 단계 베팅 전 칩 기준(최소 1칩, 1000칩이면 10·100·500칩 · +10% 10번이면 전액). 핸드 탭은 +1%</li>',
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
@@ -1447,7 +1461,7 @@
         '<li>한 덱을 섞어 <b>2쌍(쉬움) · 6쌍(보통) · 9쌍(지옥)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
         '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배).</li>' +
-        '<li><b>베팅 버튼</b> — +1% · +10% · +50% · 올인은 누르는 순간의 보유 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. 보유 칩이 0이면 비활성. 핸드를 탭하면 +1%.</li>' +
+        '<li><b>베팅 버튼</b> — +1% · +10% · +50% · 올인은 각 단계 베팅 전 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. +10%는 10번 누르면 전액(100%)이 투자됩니다. 보유 칩이 0이면 비활성. 핸드를 탭하면 +1%.</li>' +
         '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 9배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
         '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 된 상태에서 진행 버튼을 누르면 플랍·턴·리버가 자동으로 이어서 열리고 바로 리버 정산까지 갑니다. 진행 중에는 버튼이 잠깁니다.</li>' +
@@ -1467,7 +1481,7 @@
       renderPlay();
     }
 
-    /* v13: 비율 버튼(+1% · +10% · +50%) — 클릭 시점의 보유 칩 기준으로 베팅한다. */
+    /* v15: 비율 버튼(+1% · +10% · +50%) — 각 단계 베팅 전 칩(stageStartChips) 기준으로 베팅한다. */
     function doRatioBet(i, pct) {
       var g = S.game;
       if (!g || g.status !== 'playing' || S.showdown) return;
