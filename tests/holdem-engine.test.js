@@ -432,9 +432,12 @@ group('7. 화면에 확률(%)이 없다');
 
   function check(tag, html) {
     rendered++;
-    if (html.indexOf('%') >= 0) problems.push(tag + ': % 문자');
-    if (html.indexOf('승률') >= 0) problems.push(tag + ': 승률 문구');
-    if (/\d\s*%/.test(html)) problems.push(tag + ': 퍼센트 숫자');
+    /* v13: 베팅 버튼 라벨(+1% · +10% · +50%)의 '%'는 허용하고,
+     * 승률·확률로 읽힐 수 있는 다른 '%'는 여전히 금지한다. */
+    var cleared = html.replace(/\+1%|\+10%|\+50%/g, '');
+    if (cleared.indexOf('%') >= 0) problems.push(tag + ': % 문자');
+    if (cleared.indexOf('승률') >= 0) problems.push(tag + ': 승률 문구');
+    if (/\d\s*%/.test(cleared)) problems.push(tag + ': 퍼센트 숫자');
   }
 
   ['easy', 'normal', 'hell'].forEach(function (d) {
@@ -643,7 +646,7 @@ group('10. 리버 결과 화면');
   /* 테이블 전체(보드+결과+핸드)에도 결과가 남는다 */
   eq((play.match(/class="slot on"/g) || []).length, 5, '플레이 화면에 공개된 커뮤니티 5장');
   ok(play.indexOf('class="result"') >= 0, '플레이 화면에 결과 패널이 함께 있다');
-  ok(play.indexOf('class="hands"') >= 0, '결과 패널 아래에 핸드 카드가 그대로 남는다');
+  ok(play.indexOf('class="hands') >= 0, '결과 패널 아래에 핸드 카드가 그대로 남는다');
   ok(play.indexOf('class="hand won"') >= 0 || play.indexOf('hand won') >= 0, '승자 핸드가 하이라이트된다');
   ok(play.indexOf('hodds final') >= 0, '모든 핸드에 최종 족보 배지');
   ok(E.render.bar(s).indexOf('결과 확인') >= 0, '리버 결과 바에는 결과 확인 버튼');
@@ -781,7 +784,7 @@ group('12. 2·6·9쌍 그리드와 전환 훅');
     var g = E.createGame({ difficulty: d, seed: 'ui-' + d, samples: 1000 });
     var s = E.snapshot(g);
     var handsHtml = E.render.hands(s);
-    var expectClass = d === 'easy' ? 'hands n-2' : (d === 'hell' ? 'hands n-9' : 'hands"');
+    var expectClass = d === 'easy' ? 'hands n-2' : (d === 'hell' ? 'hands n-9' : 'hands n-6');
     ok(handsHtml.indexOf(expectClass) >= 0, d + ': 그리드 클래스 (' + expectClass + ')');
     eq((handsHtml.match(/class="hand[ "']/g) || []).length, E.DIFFICULTIES[d].hands, d + ': 핸드 카드 ' + E.DIFFICULTIES[d].hands + '개');
     ok(handsHtml.indexOf('style="--i:0"') >= 0, d + ': 핸드 스태거 인덱스');
@@ -790,7 +793,7 @@ group('12. 2·6·9쌍 그리드와 전환 훅');
   /* 커뮤니티 공개 연출 훅: 플랍은 3장, 턴·리버는 새 카드만 reveal */
   var g = E.createGame({ difficulty: 'normal', seed: 'fx', samples: 1200 });
   var s0 = E.snapshot(g);
-  ok(E.render.hands(s0, { enterHands: true }).indexOf('hands enter') >= 0, '새 게임 핸드 페이드인 훅');
+  ok(/class="hands[^"]* enter/.test(E.render.hands(s0, { enterHands: true })), '새 게임 핸드 페이드인 훅');
   E.advance(g);
   var sFlop = E.snapshot(g);
   var flopBoard = E.render.board(sFlop, 0);
@@ -998,9 +1001,12 @@ group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유
   ok(!!lose, 'v11 질 핸드 시드 준비');
   ok(!!win, 'v11 단독 우승 핸드 시드 준비');
 
-  /* 14-0. 템포: 1차 올인은 플랍·턴 두 간격을 거쳐 1.5~2.5초 안에 리버까지 간다 */
-  ok(E.SHOWDOWN_STEP_MS * 2 >= 1500 && E.SHOWDOWN_STEP_MS * 2 <= 2500,
-    '1차 올인 쇼다운 총 시간이 1.5~2.5초 (' + (E.SHOWDOWN_STEP_MS * 2 / 1000).toFixed(2) + '초)');
+  /* 14-0. 템포(v13): 1차 올인은 플랍·턴 두 간격을 거쳐 2.3~2.8초 안에 리버까지 간다.
+   * 2차(플랍) 올인은 턴→리버 한 간격이라 1.2~1.5초 안팎. */
+  ok(E.SHOWDOWN_STEP_MS * 2 >= 2300 && E.SHOWDOWN_STEP_MS * 2 <= 2800,
+    '1차 올인 쇼다운 총 시간이 2.3~2.8초 (' + (E.SHOWDOWN_STEP_MS * 2 / 1000).toFixed(2) + '초)');
+  ok(E.SHOWDOWN_STEP_MS >= 1200 && E.SHOWDOWN_STEP_MS <= 1500,
+    '2차 올인(턴→리버) 간격이 1.2~1.5초 (' + (E.SHOWDOWN_STEP_MS / 1000).toFixed(2) + '초)');
 
   /* 14-1. 베팅 여력이 있으면 자동 쇼다운이 아니다 */
   var gn = E.createGame({ difficulty: 'easy', seed: 'v11-normal', samples: 800 });
@@ -1121,6 +1127,123 @@ group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유
   ok(bar3.indexOf('리버 정산 확인으로 진행') >= 0, '3차 올인 안내 문구');
   eq(E.advance(g3), 'river', '3차 올인 → 바로 리버 정산');
   eq(g3.stage, 4, '리버 결과 화면');
+})();
+
+/* -------------------------------------------- 15. v13 비율 베팅 · 쇼다운 연출 */
+group('16. v13 비율 베팅 버튼(+1%/+10%/+50%/올인)과 쇼다운 연출');
+(function () {
+  /* 15-1. 비율 금액 계산 — 보유 칩 기준, 최소 1칩, 0칩이면 0 */
+  eq(E.BET_RATIOS, [1, 10, 50], '비율 버튼 비율 = 1% · 10% · 50%');
+  eq(E.ratioBetAmount(1000, 1), 10, '1000칩 +1% = 10칩');
+  eq(E.ratioBetAmount(990, 10), 99, '990칩 +10% = 99칩');
+  eq(E.ratioBetAmount(1000, 50), 500, '1000칩 +50% = 500칩');
+  eq(E.ratioBetAmount(891, 50), 446, '891칩 +50% = 446칩 (반올림)');
+  eq(E.ratioBetAmount(1, 1), 1, '1칩 +1%도 최소 1칩');
+  eq(E.ratioBetAmount(5, 1), 1, '5칩 +1% 최소 1칩');
+  eq(E.ratioBetAmount(4, 10), 1, '4칩 +10% 최소 1칩');
+  eq(E.ratioBetAmount(1, 50), 1, '1칩 +50%도 1칩');
+  eq(E.ratioBetAmount(0, 10), 0, '0칩이면 0');
+  eq(E.ratioBetAmount(-5, 50), 0, '음수 칩이면 0');
+
+  /* 15-2. 클릭 시점의 보유 칩으로 차례로 베팅 */
+  var g = E.createGame({ difficulty: 'easy', seed: 'v13-ratio', samples: 800 });
+  eq(E.placeRatioBet(g, 0, 1), 10, '1000칩에서 +1% → 10칩');
+  eq(g.chips, 990, '베팅 후 990칩');
+  eq(E.placeRatioBet(g, 0, 10), 99, '990칩에서 +10% → 99칩');
+  eq(g.chips, 891, '베팅 후 891칩');
+  eq(E.placeRatioBet(g, 0, 50), 446, '891칩에서 +50% → 446칩');
+  eq(g.chips, 445, '베팅 후 445칩');
+  eq(E.allIn(g, 0), 445, '올인은 남은 칩 전액 445칩');
+  eq(g.chips, 0, '올인 후 0칩');
+  eq(E.placeRatioBet(g, 0, 10), 0, '0칩에서는 비율 베팅 불가');
+  eq(g.hands[0].bets[0], 10 + 99 + 446 + 445, '같은 단계(1차) 누적 베팅');
+
+  /* 15-3. 핸드 카드 버튼 = +1% · +10% · +50% · 올인 (기존 +10/+50/+100 칩 버튼 없음) */
+  var gb = E.createGame({ difficulty: 'easy', seed: 'v13-buttons', samples: 800 });
+  var sb = E.snapshot(gb);
+  var hh = E.render.hands(sb);
+  ok(hh.indexOf('>+1%</button>') >= 0, '+1% 버튼');
+  ok(hh.indexOf('>+10%</button>') >= 0, '+10% 버튼');
+  ok(hh.indexOf('>+50%</button>') >= 0, '+50% 버튼');
+  ok(hh.indexOf('>올인</button>') >= 0, '올인 버튼');
+  ok(hh.indexOf('>+10</button>') < 0 && hh.indexOf('>+50</button>') < 0 && hh.indexOf('>+100</button>') < 0, '옛 칩 단위 버튼 없음');
+  eq((hh.match(/data-pct="1"/g) || []).length, sb.hands.length, '핸드마다 +1% 버튼 1개');
+  eq((hh.match(/data-pct="10"/g) || []).length, sb.hands.length, '핸드마다 +10% 버튼 1개');
+  eq((hh.match(/data-pct="50"/g) || []).length, sb.hands.length, '핸드마다 +50% 버튼 1개');
+  eq((hh.match(/data-bet="-1"/g) || []).length, sb.hands.length, '핸드마다 올인 버튼 1개');
+  ok(hh.indexOf(' disabled') < 0, '칩이 있으면 버튼 활성');
+
+  /* 보유 칩 0이면 4버튼 모두 비활성화 */
+  gb.chips = 0;
+  var hz = E.render.hands(E.snapshot(gb));
+  eq((hz.match(/<button type="button" class="q[^"]*"[^>]* disabled>/g) || []).length, sb.hands.length * 4,
+    '보유 0칩이면 비율·올인 버튼 모두 비활성화');
+  ok(/data-pct="1" data-i="0" disabled>\+1%<\/button>/.test(hz), '+1% 버튼에 disabled');
+
+  /* 15-4. 쇼다운 연출: 보드 스포트라이트 + 플랍 3장 순차 3D 플립 */
+  function findLoseSeed() {
+    for (var n = 0; n < 400; n++) {
+      var seed = 'showdown-v13-' + n;
+      var gg = E.createGame({ difficulty: 'easy', seed: seed, samples: 800 });
+      var board = gg.community.slice(0, 5);
+      var scores = gg.hands.map(function (h) { return E.evaluate([h.cards[0], h.cards[1]].concat(board)); });
+      var best = Math.max.apply(null, scores);
+      for (var i = 0; i < scores.length; i++) if (scores[i] < best) return { seed: seed, lose: i, win: scores.indexOf(best) };
+    }
+    return null;
+  }
+  var fs = findLoseSeed();
+  ok(!!fs, 'v13 쇼다운 시드 준비');
+  var gs = E.createGame({ difficulty: 'easy', seed: fs.seed, samples: 800 });
+  eq(E.allIn(gs, fs.lose), E.START_CHIPS, '1차 질 핸드 올인');
+  var sPre = E.snapshot(gs);
+  ok(E.render.play(sPre).indexOf('showdown-active') < 0, '쇼다운 전에는 스포트라이트 없음');
+  eq(E.advance(gs), 'flop', '플랍 공개');
+  var sFl = E.snapshot(gs);
+  var flPlay = E.render.play(sFl, { showdown: { phase: 'flop' }, revealFrom: 0 });
+  ok(flPlay.indexOf('class="board showdown-active"') >= 0, '쇼다운 보드 골드 스포트라이트(.board.showdown-active)');
+  eq((flPlay.match(/class="slot on reveal sd sd-flop"/g) || []).length, 3, '플랍 3장 3D 플립(sd-flop)');
+  ok(flPlay.indexOf('--d:0ms') >= 0 && flPlay.indexOf('--d:120ms') >= 0 && flPlay.indexOf('--d:240ms') >= 0, '플랍 120ms 순차 스태거');
+  eq((flPlay.match(/class="flip3d"/g) || []).length, 3, '플랍 카드마다 flip3d 래퍼');
+  ok(flPlay.indexOf('flip-back') >= 0 && flPlay.indexOf('flip-front') >= 0, '앞면/뒷면 3D 플립 구조');
+  ok(flPlay.indexOf('class="showdown-banner"') >= 0, '쇼다운 배너');
+  eq((flPlay.match(/class="hand[^"]*tension/g) || []).length, 1, '베팅한 핸드 1개에 tension 글로우');
+  ok(flPlay.indexOf('class="hand staked tension"') >= 0, '베팅 핸드 = staked tension');
+
+  /* 턴: 4번째 카드 sd-turn + 골드 스파크 */
+  eq(E.advance(gs), 'turn', '턴 공개');
+  var sTn = E.snapshot(gs);
+  var tnPlay = E.render.play(sTn, { showdown: { phase: 'turn' }, revealFrom: 3 });
+  eq((tnPlay.match(/class="slot on reveal sd sd-turn"/g) || []).length, 1, '턴 카드 sd-turn 플립');
+  ok(tnPlay.indexOf('class="spark"') >= 0, '턴 카드 골드 스파크');
+  ok(tnPlay.indexOf('class="board showdown-active"') >= 0, '턴에서도 스포트라이트 유지');
+  eq((tnPlay.match(/class="hand[^"]*tension/g) || []).length, 1, '턴에서도 베팅 핸드 긴장감 유지');
+
+  /* 리버: 5번째 카드 sd-river + 승자 확정 플래시, 배너는 사라짐 */
+  eq(E.advance(gs), 'river', '리버 정산');
+  var sRv = E.snapshot(gs);
+  var rvPlay = E.render.play(sRv, { revealFrom: 4, riverFx: true });
+  ok(rvPlay.indexOf('showdown-banner') < 0, '리버 정산 프레임에는 배너 없음');
+  ok(/class="board showdown-active river-reveal"/.test(rvPlay), '리버 보드 = showdown-active river-reveal');
+  eq((rvPlay.match(/class="slot on reveal sd sd-river"/g) || []).length, 1, '리버 카드 sd-river 플립');
+  eq((rvPlay.match(/class="hand[^"]*win-flash/g) || []).length, 1, '승자 핸드 1개 확정 플래시(win-flash)');
+  eq((rvPlay.match(/class="hand[^"]*lose-flash/g) || []).length, 1, '미적중 베팅 핸드 1개 lose-flash');
+  ok(/class="hand won[^"]*win-flash"/.test(rvPlay), '승자 핸드 = won ... win-flash');
+  ok(/class="hand lost staked lose-flash"/.test(rvPlay), '올인 패배 핸드 = lost staked lose-flash');
+
+  /* 연출 없는 일반 렌더에는 새 클래스가 붙지 않는다 */
+  var plain = E.render.play(sFl);
+  ok(plain.indexOf('sd-flop') < 0 && plain.indexOf('showdown-active') < 0 && plain.indexOf('tension') < 0,
+    '일반 플레이 화면에는 쇼다운 연출 클래스 없음');
+
+  /* 15-5. v13.1: 6쌍(보통)은 3열×2줄(n-6) — 9쌍과 같은 3열 컴팩트 그리드 */
+  var gn6 = E.createGame({ difficulty: 'normal', seed: 'v13-n6', samples: 800 });
+  var h6 = E.render.hands(E.snapshot(gn6));
+  ok(h6.indexOf('class="hands n-6') >= 0, '보통 6쌍 = hands n-6 (3열×2줄)');
+  eq((h6.match(/class="hand[ "']/g) || []).length, 6, '6쌍 핸드 6개');
+  var css = require('fs').readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'style.css'), 'utf8');
+  ok(/\.hands\.n-9,\s*\.hands\.n-6\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: n-6도 3열 그리드');
+  ok(/@media \(max-width: 559px\)[\s\S]*\.hands\.n-6 \.quick\s*\{\s*grid-template-columns: repeat\(2/.test(css), 'CSS: 모바일 n-6 버튼 2×2 배치');
 })();
 
 /* ------------------------------------------------------------ 요약 */

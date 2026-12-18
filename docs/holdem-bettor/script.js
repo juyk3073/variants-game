@@ -1,6 +1,12 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v11
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v13
  * 표준 52장 덱, 2·6·9쌍 핸드 + 커뮤니티 5장.
  * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
+ * v13: 베팅 버튼을 보유 칩 비율(+1% · +10% · +50%)과 올인으로 교체 — 클릭 시점의
+ *     보유 칩(g.chips) 기준으로 계산하고 최소 1칩을 보장한다(보유 0칩이면 비활성).
+ *     올인 쇼다운에 연출을 더했다 — 보드 골드 스포트라이트(.board.showdown-active),
+ *     배너 빛 스윕, 카드 3D 플립+쉬머+착지 팝(플랍 순차, 턴·리버는 골드 스파크),
+ *     베팅한 핸드 긴장감 글로우(.tension), 리버 승자 확정 플래시(.win-flash).
+ *     템포: 1차 올인 2.6초(2×1.3초), 2차 올인 1.3초.
  * v11: 올인 쇼다운 — 베팅으로 보유 칩이 0이 된 상태(올인)에서 진행 버튼을 누르면
  *     플랍 → 턴 → 리버를 쇼다운 배너와 함께 자동으로 이어서 공개한다(1차·2차 올인
  *     모두). 진행 중에는 버튼을 비활성화해 중복 클릭을 막고, 리버 정산 뒤에는
@@ -82,9 +88,13 @@
   var PREFLOP_SAMPLES = 9000;   // 프리플랍 승률은 몬테카를로
   var MAX_EXACT = 20000;        // 이 조합 수 이하면 전수 조사(플랍·턴)
 
-  /* v11: 올인 쇼다운에서 플랍·턴을 보여 주고 다음 카드를 열기까지의 간격(ms).
-   * 1차 올인은 플랍 →(1초)→ 턴 →(1초)→ 리버 = 약 2초에 정산까지 이른다. */
-  var SHOWDOWN_STEP_MS = 1000;
+  /* v11/v13: 올인 쇼다운에서 플랍·턴을 보여 주고 다음 카드를 열기까지의 간격(ms).
+   * v13 템포: 1차 올인은 플랍 →(1.3초)→ 턴 →(1.3초)→ 리버 = 약 2.6초,
+   * 2차(플랍) 올인은 턴 →(1.3초)→ 리버 = 약 1.3초에 정산까지 이른다. */
+  var SHOWDOWN_STEP_MS = 1300;
+
+  /* v13: 비율 베팅 버튼(+1% · +10% · +50%). 올인은 별도로 g.chips 전액. */
+  var BET_RATIOS = [1, 10, 50];
 
   /* ------------------------------------------------------------------ 난수 */
   function mulberry32(a) {
@@ -561,6 +571,27 @@
     return placeBet(g, index, g.chips);
   }
 
+  /* v13: 보유 칩 기준 비율 베팅 금액. 1칩 이상 보유 시 최소 1칩을 보장하고,
+   * 보유 칩을 넘지 않는다(1000칩에서 1% → 10, 990칩에서 10% → 99, 50% → 495).
+   * 보유 칩이 0 이하면 0(버튼 비활성). */
+  function ratioBetAmount(chips, pct) {
+    chips = Math.floor(Number(chips) || 0);
+    pct = Number(pct) || 0;
+    if (chips <= 0) return 0;
+    if (pct >= 100) return chips;
+    if (pct <= 0) return 0;
+    var amt = Math.round(chips * pct / 100);
+    if (amt < 1) amt = 1;
+    if (amt > chips) amt = chips;
+    return amt;
+  }
+
+  /* 클릭 시점의 현재 보유 칩 기준으로 비율 베팅을 건다. */
+  function placeRatioBet(g, index, pct) {
+    if (!stageOpen(g)) return 0;
+    return placeBet(g, index, ratioBetAmount(g.chips, pct));
+  }
+
   /* 단계 진행: 1차 → 플랍 → 2차 → 턴 → 3차 → 리버 정산 */
   function advance(g) {
     if (g.status !== 'playing') return null;
@@ -807,14 +838,36 @@
   }
 
   /* --------------------------------------------------------- 보드/핸드 */
-  function boardHtml(s, revealFrom) {
+  /* v13: 쇼다운 플립 카드 — 앞면/뒷면을 3D로 뒤집는다(뒤는 CSS가 rotateY(180deg)).
+   * 턴·리버에는 골드 스파크(.spark)가 함께 터진다. */
+  function flipCardHtml(c) {
+    var t = cardText(c);
+    return '<span class="flip3d">' +
+      '<span class="pcard back flip-back"></span>' +
+      '<span class="pcard flip-front' + (t.red ? ' red' : '') + '"><b>' + t.rank + '</b><i>' + t.suit + '</i></span>' +
+      '</span><span class="spark"></span>';
+  }
+
+  /* fx = { showdown: 쇼다운 진행 중(스포트라이트), river: 리버 공개 프레임 }.
+   * showdown/river 프레임에서 새로 열린 카드는 3D 플립으로 등장한다. */
+  function boardHtml(s, revealFrom, fx) {
+    fx = fx || {};
+    var sdActive = !!fx.showdown || !!fx.river;
+    var flip = sdActive;
     var slots = '';
     for (var i = 0; i < 5; i++) {
       if (i < s.revealed) {
         var isNew = revealFrom != null && i >= revealFrom;
-        var d = isNew ? ((i - revealFrom) * 75) : 0;
-        slots += '<span class="slot on' + (isNew ? ' reveal' : '') + '"' +
-          (isNew ? ' style="--d:' + d + 'ms"' : '') + '>' + cardHtml(s.community[i]) + '</span>';
+        if (isNew && flip) {
+          var kind = i <= 2 ? 'sd-flop' : (i === 3 ? 'sd-turn' : 'sd-river');
+          var fd = (i <= 2 && i > revealFrom) ? ((i - revealFrom) * 120) : 0;
+          slots += '<span class="slot on reveal sd ' + kind + '" style="--d:' + fd + 'ms">' +
+            flipCardHtml(s.community[i]) + '</span>';
+        } else {
+          var d = isNew ? ((i - revealFrom) * 75) : 0;
+          slots += '<span class="slot on' + (isNew ? ' reveal' : '') + '"' +
+            (isNew ? ' style="--d:' + d + 'ms"' : '') + '>' + cardHtml(s.community[i]) + '</span>';
+        }
       } else {
         slots += '<span class="slot">' + backHtml() + '</span>';
       }
@@ -835,13 +888,15 @@
       foot = '<span>이번 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
         '<span>최대 회수 <b class="gold-t">' + fmt(best) + '</b></span>';
     }
-    return '<section class="board">' +
+    return '<section class="board' + (sdActive ? ' showdown-active' : '') +
+      (fx.river ? ' river-reveal' : '') + '">' +
       '<div class="slots">' + slots + '</div>' +
       '<div class="board-foot">' + foot + '</div>' +
       '</section>';
   }
 
-  function handHtml(s, h, i, diff, lock) {
+  function handHtml(s, h, i, diff, lock, fx) {
+    fx = fx || {};
     var open = s.stage <= 3;
     var cur = Math.min(s.stage, 3);
     var odds = h.odds[cur - 1] || 0;
@@ -858,6 +913,12 @@
     if (s.stage === 4) cls += h.winner ? ' won' : (staked ? ' lost' : '');
     if (staked) cls += ' staked';
     if (betChanged) cls += ' did-bet';
+    /* v13: 쇼다운 중 베팅한 핸드에 은은한 글로우 테두리, 리버에서 승자 확정 플래시. */
+    if (staked && fx.tension) cls += ' tension';
+    if (fx.river && s.stage === 4) {
+      if (h.winner) cls += ' win-flash';
+      else if (staked) cls += ' lose-flash';
+    }
 
     var betParts = [];
     for (var st = 0; st < 3; st++) {
@@ -887,12 +948,14 @@
     }
 
     var quick = '';
-    var dis = lock ? ' disabled' : '';
+    /* v13: 보유 칩이 없으면(올인·파산) 비율 버튼도 비활성화한다. */
+    var noChips = !(s.chips > 0);
+    var dis = (lock || noChips) ? ' disabled' : '';
     if (open && !dead && !sealed) {
       quick = '<div class="quick">' +
-        '<button type="button" class="q" data-bet="10" data-i="' + i + '"' + dis + '>+10</button>' +
-        '<button type="button" class="q" data-bet="50" data-i="' + i + '"' + dis + '>+50</button>' +
-        '<button type="button" class="q" data-bet="100" data-i="' + i + '"' + dis + '>+100</button>' +
+        '<button type="button" class="q" data-pct="1" data-i="' + i + '"' + dis + '>+1%</button>' +
+        '<button type="button" class="q" data-pct="10" data-i="' + i + '"' + dis + '>+10%</button>' +
+        '<button type="button" class="q" data-pct="50" data-i="' + i + '"' + dis + '>+50%</button>' +
         '<button type="button" class="q all" data-bet="-1" data-i="' + i + '"' + dis + '>올인</button>' +
         '</div>';
     } else if (dead) {
@@ -913,10 +976,15 @@
   function handsHtml(s, opts) {
     opts = opts || {};
     var n = s.hands.length;
-    var cls = 'hands' + (n >= 9 ? ' n-9' : (n <= 2 ? ' n-2' : '')) +
+    /* v13.1: 6쌍(보통)도 3열×2줄(n-6) — 9쌍(n-9)과 같은 3열 컴팩트 그리드 */
+    var cls = 'hands' + (n >= 9 ? ' n-9' : (n === 6 ? ' n-6' : (n <= 2 ? ' n-2' : ''))) +
       (opts.showdown ? ' locked' : '') + (opts.enterHands ? ' enter' : '');
+    var fx = {
+      tension: !!(opts.showdown || opts.riverFx) && s.stage <= 3,
+      river: !!opts.riverFx && s.stage === 4
+    };
     var out = '';
-    for (var i = 0; i < n; i++) out += handHtml(s, s.hands[i], i, opts.diff, !!opts.showdown);
+    for (var i = 0; i < n; i++) out += handHtml(s, s.hands[i], i, opts.diff, !!opts.showdown, fx);
     return '<section class="' + cls + '">' + out + '</section>';
   }
 
@@ -1099,7 +1167,9 @@
 
   function playHtml(s, opts) {
     opts = opts || {};
-    return showdownBannerHtml(opts.showdown) + boardHtml(s, opts.revealFrom) +
+    var show = opts.showdown || null;
+    return showdownBannerHtml(show) +
+      boardHtml(s, opts.revealFrom, { showdown: !!show, river: !!opts.riverFx }) +
       (s.stage === 4 ? resultHtml(s) : '') + handsHtml(s, opts);
   }
 
@@ -1199,6 +1269,7 @@
         '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝(2쌍 ~1.4배)</li>',
         '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
+        '<li><b>베팅 버튼</b> +1% · +10% · +50% · 올인 — 누를 때 보유 칩 기준(최소 1칩, 1000칩이면 10·100·500칩). 핸드 탭은 +1%</li>',
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
@@ -1241,7 +1312,8 @@
         revealFrom: opts.revealFrom,
         enterHands: opts.enterHands,
         diff: diff,
-        showdown: show
+        showdown: show,
+        riverFx: !!opts.riverFx
       });
       bar.innerHTML = barHtml(s, { showdown: show });
       S.prev = s;
@@ -1312,6 +1384,7 @@
         '<li>한 덱을 섞어 <b>2쌍(쉬움) · 6쌍(보통) · 9쌍(지옥)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
         '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배).</li>' +
+        '<li><b>베팅 버튼</b> — +1% · +10% · +50% · 올인은 누르는 순간의 보유 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. 보유 칩이 0이면 비활성. 핸드를 탭하면 +1%.</li>' +
         '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 9배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
         '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 된 상태에서 진행 버튼을 누르면 플랍·턴·리버가 자동으로 이어서 열리고 바로 리버 정산까지 갑니다. 진행 중에는 버튼이 잠깁니다.</li>' +
@@ -1331,6 +1404,14 @@
       renderPlay();
     }
 
+    /* v13: 비율 버튼(+1% · +10% · +50%) — 클릭 시점의 보유 칩 기준으로 베팅한다. */
+    function doRatioBet(i, pct) {
+      var g = S.game;
+      if (!g || g.status !== 'playing' || S.showdown) return;
+      placeRatioBet(g, i, pct);
+      renderPlay();
+    }
+
     /* v11: 자동 쇼다운 예약을 끄고 잠금을 푼다. 시작 화면·새 게임으로 갈 때 항상 호출. */
     function cancelShowdown() {
       if (S.showdownTimer) { clearTimeout(S.showdownTimer); S.showdownTimer = null; }
@@ -1347,10 +1428,11 @@
       var step = advance(g);
       if (!step) { cancelShowdown(); renderPlay(); return; }
       if (step === 'river') {
-        /* 리버 정산 화면에서는 잠금을 풀고 결과 확인 버튼을 기다린다 (v10과 같은 지점). */
+        /* 리버 정산 화면에서는 잠금을 풀고 결과 확인 버튼을 기다린다 (v10과 같은 지점).
+         * v13: 리버 공개 프레임에 3D 플립·승자 확정 플래시(riverFx)를 넘긴다. */
         S.showdown = null;
         S.showdownTimer = null;
-        renderPlay({ revealFrom: g.revealed > before ? before : null });
+        renderPlay({ revealFrom: g.revealed > before ? before : null, riverFx: true });
         try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
         return;
       }
@@ -1373,8 +1455,8 @@
       var g = S.game;
       var before = g.revealed;
       var step = advance(g);
-      /* 새로 공개된 커뮤니티 카드만 순차 등장(revealFrom). */
-      renderPlay({ revealFrom: g.revealed > before ? before : null });
+      /* 새로 공개된 커뮤니티 카드만 순차 등장(revealFrom). v13: 리버는 플립·승자 플래시 */
+      renderPlay({ revealFrom: g.revealed > before ? before : null, riverFx: step === 'river' });
       if (step === 'river') {
         /* 리버 결과는 모달로 덮지 않는다 — 테이블 위 패널에서 천천히 본 뒤
          * 아래 결과 확인 버튼을 눌러야 세트 정산·파산 모달로 넘어간다. */
@@ -1427,10 +1509,12 @@
 
     /* ------------------------------------------------------------ 이벤트 */
     view.addEventListener('click', function (e) {
+      var pctBtn = e.target.closest('[data-pct]');
+      if (pctBtn) { doRatioBet(Number(pctBtn.getAttribute('data-i')), Number(pctBtn.getAttribute('data-pct'))); return; }
       var bet = e.target.closest('[data-bet]');
       if (bet) { doBet(Number(bet.getAttribute('data-i')), Number(bet.getAttribute('data-bet'))); return; }
       var hand = e.target.closest('.hand[data-i]');
-      if (hand) { doBet(Number(hand.getAttribute('data-i')), 10); return; }
+      if (hand) { doRatioBet(Number(hand.getAttribute('data-i')), 1); return; }
       var act = e.target.closest('[data-act]');
       if (act) {
         var a = act.getAttribute('data-act');
@@ -1491,6 +1575,7 @@
     ODDS_GAP: ODDS_GAP,
     PREFLOP_SAMPLES: PREFLOP_SAMPLES,
     SHOWDOWN_STEP_MS: SHOWDOWN_STEP_MS,
+    BET_RATIOS: BET_RATIOS,
 
     mulberry32: mulberry32,
     hashSeed: hashSeed,
@@ -1519,6 +1604,8 @@
     deal: deal,
     placeBet: placeBet,
     allIn: allIn,
+    ratioBetAmount: ratioBetAmount,
+    placeRatioBet: placeRatioBet,
     clearStageBets: clearStageBets,
     advance: advance,
     showdownSteps: showdownSteps,

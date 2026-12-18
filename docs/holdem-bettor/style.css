@@ -164,7 +164,30 @@ body {
 .view { flex: 1 1 auto; padding: 10px 0 14px; }
 
 /* ------------------------------------------------------------ 커뮤니티 */
-.board { padding: 0 12px 12px; }
+.board { padding: 0 12px 12px; position: relative; }
+
+/* v13: 쇼다운 모드 테이블 연출 — 골드 스포트라이트 글로우 */
+.board.showdown-active::before {
+  content: "";
+  position: absolute;
+  inset: -6px 6px 2px;
+  border-radius: 18px;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(ellipse 72% 96% at 50% 0%, rgba(240, 215, 159, 0.3), rgba(217, 180, 107, 0.1) 46%, transparent 74%);
+  animation: sd-spotlight 1.25s ease-in-out infinite;
+}
+.board.showdown-active > * { position: relative; z-index: 1; }
+.board.river-reveal::before { animation: sd-river-glow 0.95s ease-out both; }
+@keyframes sd-spotlight {
+  0%, 100% { opacity: 0.5; transform: scale(0.985); }
+  50% { opacity: 1; transform: scale(1.01); }
+}
+@keyframes sd-river-glow {
+  0% { opacity: 0; transform: scale(0.94); }
+  28% { opacity: 1; transform: scale(1.02); }
+  100% { opacity: 0.55; transform: scale(1); }
+}
 
 .slots {
   display: grid;
@@ -174,10 +197,10 @@ body {
   margin: 0 auto;
 }
 
-.slot { display: block; line-height: 0; }
+.slot { display: block; line-height: 0; position: relative; }
 .slot .pcard { opacity: 0.85; transition: opacity 0.2s ease; }
 .slot.on .pcard { opacity: 1; }
-.slot.reveal .pcard {
+.slot.reveal:not(.sd) > .pcard {
   animation: card-reveal 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) both;
   animation-delay: var(--d, 0ms);
 }
@@ -186,6 +209,92 @@ body {
   0% { opacity: 0; transform: translateY(12px) rotateY(72deg) scale(0.92); }
   55% { opacity: 1; }
   100% { opacity: 1; transform: translateY(0) rotateY(0) scale(1); }
+}
+
+/* v13: 쇼다운 카드 3D 플립 + 쉬머(광택) + 착지 팝, 턴·리버는 골드 스파크 */
+.slot .flip3d {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  transform-style: preserve-3d;
+  animation: sd-flip 0.56s cubic-bezier(0.22, 0.75, 0.26, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+.slot .flip3d .pcard {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  opacity: 1;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.slot .flip3d .flip-back { transform: rotateY(180deg); }
+.slot.sd-turn .flip3d { animation-name: sd-flip-turn; animation-duration: 0.62s; }
+.slot.sd-river .flip3d { animation-name: sd-flip-river; animation-duration: 0.68s; }
+
+@keyframes sd-flip {
+  0% { transform: perspective(640px) rotateY(180deg) translateY(10px) scale(0.86); }
+  58% { transform: perspective(640px) rotateY(0deg) translateY(-3px) scale(1.09); }
+  78% { transform: perspective(640px) rotateY(0deg) translateY(1px) scale(0.98); }
+  100% { transform: perspective(640px) rotateY(0deg) translateY(0) scale(1); }
+}
+@keyframes sd-flip-turn {
+  0% { transform: perspective(640px) rotateY(180deg) translateY(14px) scale(0.83); }
+  55% { transform: perspective(640px) rotateY(0deg) translateY(-5px) scale(1.13); }
+  78% { transform: perspective(640px) rotateY(0deg) translateY(1px) scale(0.98); }
+  100% { transform: perspective(640px) rotateY(0deg) translateY(0) scale(1); }
+}
+@keyframes sd-flip-river {
+  0% { transform: perspective(640px) rotateY(180deg) translateY(16px) scale(0.8); }
+  50% { transform: perspective(640px) rotateY(0deg) translateY(-6px) scale(1.17); }
+  72% { transform: perspective(640px) rotateY(0deg) translateY(1px) scale(0.97); }
+  100% { transform: perspective(640px) rotateY(0deg) translateY(0) scale(1); }
+}
+.slot.sd .flip-front::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(112deg, transparent 30%, rgba(255, 255, 255, 0.88) 48%, rgba(255, 244, 200, 0.55) 55%, transparent 70%);
+  transform: translateX(-130%);
+  opacity: 0;
+  animation: sd-shimmer 0.6s ease-out both;
+  animation-delay: calc(var(--d, 0ms) + 0.2s);
+}
+@keyframes sd-shimmer {
+  0% { transform: translateX(-130%); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translateX(130%); opacity: 0; }
+}
+.slot .spark {
+  position: absolute;
+  inset: -7px;
+  border-radius: 12px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 2;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 244, 196, 0.95) 0%, rgba(240, 200, 110, 0.5) 36%, rgba(240, 200, 110, 0) 70%);
+}
+.slot.sd-turn .spark { animation: sd-spark 0.68s ease-out both; animation-delay: 0.2s; }
+.slot.sd-river .spark { animation: sd-spark 0.85s ease-out both; animation-delay: 0.22s; }
+@keyframes sd-spark {
+  0% { opacity: 0; transform: scale(0.35); }
+  32% { opacity: 1; transform: scale(1.02); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+.slot.sd-turn .flip-front,
+.slot.sd-river .flip-front {
+  animation: sd-card-glow 0.78s ease-out both;
+  animation-delay: 0.22s;
+}
+@keyframes sd-card-glow {
+  0% { box-shadow: 0 0 0 0 rgba(240, 215, 159, 0), 0 2px 5px rgba(0, 0, 0, 0.35); }
+  40% { box-shadow: 0 0 0 2px rgba(255, 240, 186, 0.95), 0 0 22px 5px rgba(240, 200, 110, 0.8); }
+  100% { box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
 }
 
 .board-foot {
@@ -199,8 +308,10 @@ body {
 .board-foot b { font-family: var(--mono); color: var(--ink); font-weight: 600; }
 .gold-t { color: var(--gold-soft) !important; }
 
-/* ---------------------------------------------------- v11 쇼다운 배너 */
+/* ---------------------------------------------------- v11/v13 쇼다운 배너 */
 .showdown-banner {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -212,7 +323,30 @@ body {
   border: 1px solid rgba(217, 180, 107, 0.55);
   color: var(--gold-soft);
   font-size: 11px;
-  animation: showdown-in 0.2s ease both;
+  animation: showdown-in 0.2s ease both, banner-glow 1.2s ease-in-out infinite;
+}
+/* v13: 배너 위를 지나가는 빛 스윕 */
+.showdown-banner::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 246, 214, 0.42) 50%, transparent 100%);
+  transform: translateX(-160%) skewX(-18deg);
+  animation: banner-sweep 1.15s ease-in-out infinite;
+}
+@keyframes banner-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(240, 215, 159, 0); }
+  50% { box-shadow: 0 0 16px 0 rgba(240, 215, 159, 0.3); }
+}
+@keyframes banner-sweep {
+  0% { transform: translateX(-160%) skewX(-18deg); opacity: 0; }
+  12% { opacity: 1; }
+  68% { transform: translateX(330%) skewX(-18deg); opacity: 1; }
+  100% { transform: translateX(330%) skewX(-18deg); opacity: 0; }
 }
 .showdown-banner b {
   flex: none;
@@ -267,7 +401,8 @@ body {
 }
 
 /* 9쌍: 모바일에서도 3열 컴팩트 그리드 */
-.hands.n-9 {
+/* v13.1: 6쌍(보통)도 3열×2줄로 한눈에 비교(사용자 요청 — 3줄 보기 힘들다) */
+.hands.n-9, .hands.n-6 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
@@ -278,24 +413,24 @@ body {
 }
 
 @media (max-width: 559px) {
-  .hands.n-9 { gap: 5px; padding: 0 10px; }
-  .hands.n-9 .hand { padding: 5px; gap: 4px; border-radius: 10px; }
-  .hands.n-9 .hid { font-size: 9px; }
-  .hands.n-9 .hodds { font-size: 10.5px; padding: 2px 4px; border-radius: 5px; }
-  .hands.n-9 .hodds.final { font-size: 9px; padding: 3px 4px; }
-  .hands.n-9 .pcards { gap: 3px; }
-  .hands.n-9 .pcard { border-radius: 5px; }
-  .hands.n-9 .pcard b { font-size: 10px; top: 2px; left: 3px; }
-  .hands.n-9 .pcard i { font-size: 15px; transform: translateY(1px); }
-  .hands.n-9 .hret { font-size: 9px; }
-  .hands.n-9 .hret b { font-size: 9.5px; }
-  .hands.n-9 .hret.ok { font-size: 9.5px; }
-  .hands.n-9 .hbets { font-size: 9px; gap: 2px; min-height: 13px; }
-  .hands.n-9 .bp { padding: 1px 3px; }
-  .hands.n-9 .bp i { margin-right: 1px; font-size: 8px; }
-  .hands.n-9 .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
-  .hands.n-9 .q { font-size: 9.5px; padding: 5px 0 4px; border-radius: 6px; }
-  .hands.n-9 .dead-t { font-size: 8.5px; padding: 4px 0; }
+  .hands.n-9, .hands.n-6 { gap: 5px; padding: 0 10px; }
+  .hands.n-9 .hand, .hands.n-6 .hand { padding: 5px; gap: 4px; border-radius: 10px; }
+  .hands.n-9 .hid, .hands.n-6 .hid { font-size: 9px; }
+  .hands.n-9 .hodds, .hands.n-6 .hodds { font-size: 10.5px; padding: 2px 4px; border-radius: 5px; }
+  .hands.n-9 .hodds.final, .hands.n-6 .hodds.final { font-size: 9px; padding: 3px 4px; }
+  .hands.n-9 .pcards, .hands.n-6 .pcards { gap: 3px; }
+  .hands.n-9 .pcard, .hands.n-6 .pcard { border-radius: 5px; }
+  .hands.n-9 .pcard b, .hands.n-6 .pcard b { font-size: 10px; top: 2px; left: 3px; }
+  .hands.n-9 .pcard i, .hands.n-6 .pcard i { font-size: 15px; transform: translateY(1px); }
+  .hands.n-9 .hret, .hands.n-6 .hret { font-size: 9px; }
+  .hands.n-9 .hret b, .hands.n-6 .hret b { font-size: 9.5px; }
+  .hands.n-9 .hret.ok, .hands.n-6 .hret.ok { font-size: 9.5px; }
+  .hands.n-9 .hbets, .hands.n-6 .hbets { font-size: 9px; gap: 2px; min-height: 13px; }
+  .hands.n-9 .bp, .hands.n-6 .bp { padding: 1px 3px; }
+  .hands.n-9 .bp i, .hands.n-6 .bp i { margin-right: 1px; font-size: 8px; }
+  .hands.n-9 .quick, .hands.n-6 .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+  .hands.n-9 .q, .hands.n-6 .q { font-size: 9.5px; padding: 5px 0 4px; border-radius: 6px; }
+  .hands.n-9 .dead-t, .hands.n-6 .dead-t { font-size: 8.5px; padding: 4px 0; }
 }
 
 .hand {
@@ -322,6 +457,42 @@ body {
 }
 .hand.lost { opacity: 0.84; }
 .hand.dead { opacity: 0.42; filter: grayscale(0.55); cursor: default; }
+
+/* v13: 쇼다운 중 베팅한 핸드의 은은한 글로우 테두리(긴장감) */
+.hand.tension {
+  border-color: rgba(240, 215, 159, 0.62);
+  box-shadow: 0 0 0 1px rgba(240, 215, 159, 0.2), 0 0 18px -4px rgba(240, 200, 110, 0.5);
+}
+.hand.tension .pcards .pcard { animation: tension-pulse 1.05s ease-in-out infinite; }
+@keyframes tension-pulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 232, 170, 0.5), 0 0 8px rgba(240, 200, 110, 0.28); }
+  50% { box-shadow: 0 0 0 2px rgba(255, 240, 190, 0.92), 0 0 16px rgba(240, 200, 110, 0.62); }
+}
+
+/* v13: 리버 공개와 동시에 승자 확정 플래시, 미적중 베팅 핸드는 약한 적중 실패 플래시 */
+.hand.won.win-flash { animation: win-flash 0.78s ease-out both; }
+@keyframes win-flash {
+  0% { box-shadow: 0 0 0 0 rgba(84, 208, 138, 0); }
+  28% { box-shadow: 0 0 0 3px rgba(130, 242, 178, 0.95), 0 0 30px 6px rgba(84, 208, 138, 0.7); transform: scale(1.014); }
+  100% { box-shadow: 0 0 0 1px rgba(84, 208, 138, 0.32); transform: none; }
+}
+.hand.win-flash .pcards .pcard { animation: win-card 0.8s ease-out both; }
+@keyframes win-card {
+  0% { box-shadow: 0 0 0 0 rgba(84, 208, 138, 0); }
+  30% { box-shadow: 0 0 0 2px rgba(170, 250, 200, 0.95), 0 0 20px 4px rgba(84, 208, 138, 0.7); }
+  100% { box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+}
+.hand.win-flash .bp.hit { animation: hit-flash 0.7s ease-out both; }
+@keyframes hit-flash {
+  0% { background-color: rgba(84, 208, 138, 0.6); }
+  100% { background-color: rgba(84, 208, 138, 0.16); }
+}
+.hand.lost.lose-flash { animation: lose-flash 0.55s ease-out both; }
+@keyframes lose-flash {
+  0% { box-shadow: 0 0 0 0 rgba(217, 79, 69, 0); }
+  30% { box-shadow: 0 0 0 2px rgba(217, 79, 69, 0.5), 0 0 14px rgba(217, 79, 69, 0.35); }
+  100% { box-shadow: 0 0 0 0 rgba(217, 79, 69, 0); }
+}
 
 .hand-top {
   display: flex;
@@ -465,6 +636,8 @@ body {
   position: relative;
   overflow: hidden;
   font: 600 10.5px/1 var(--mono);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
   color: var(--gold-soft);
   background: rgba(217, 180, 107, 0.09);
   border: 1px solid rgba(217, 180, 107, 0.3);
