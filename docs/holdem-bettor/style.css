@@ -81,7 +81,36 @@ body {
 }
 .brand span { color: var(--gold); margin-left: 6px; }
 
-.hud-tools { display: flex; gap: 6px; }
+.hud-tools { display: flex; align-items: center; gap: 6px; }
+
+/* v14: 2색/4색 세그먼트 토글 — HUD와 시작 화면이 함께 쓴다 */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex: none;
+}
+.seg-btn {
+  font: 600 11px/1 var(--font);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg-btn.on {
+  color: #0b241c;
+  background: linear-gradient(180deg, var(--gold-soft), #c9a45c);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.hud-seg { padding: 2px; border-radius: 8px; }
+.hud-seg .seg-btn { font-size: 10.5px; padding: 5px 7px; }
 
 .tool {
   font: 500 11px/1 var(--font);
@@ -574,7 +603,18 @@ body {
   font-size: clamp(17px, 3.6vw, 34px);
   transform: translateY(3px);
 }
-.pcard.red { color: #c0392b; }
+/* ------------------------------------------------- v14: 무늬 색 (2색/4색) */
+/* 카드에 붙는 suit-s/h/d/c 클래스로 무늬를 구분하고, #holdem-app의
+ * data-suit-colors="2|4"가 색을 정한다.
+ * 2색(기본): ♠♣ 검정 · ♥♦ 빨강
+ * 4색: ♠ 검정 · ♥ 빨강 · ♦ 노랑 · ♣ 파랑 (초록색은 무늬 색으로 쓰지 않는다) */
+.pcard.suit-s, .pcard.suit-c, .suit-preview i.suit-s, .suit-preview i.suit-c { color: #16201c; }
+.pcard.suit-h, .pcard.suit-d, .suit-preview i.suit-h, .suit-preview i.suit-d { color: #c0392b; }
+
+[data-suit-colors="4"] .pcard.suit-s, [data-suit-colors="4"] .suit-preview i.suit-s { color: #16201c; }
+[data-suit-colors="4"] .pcard.suit-h, [data-suit-colors="4"] .suit-preview i.suit-h { color: #c0392b; }
+[data-suit-colors="4"] .pcard.suit-d, [data-suit-colors="4"] .suit-preview i.suit-d { color: #a36b00; }
+[data-suit-colors="4"] .pcard.suit-c, [data-suit-colors="4"] .suit-preview i.suit-c { color: #1d4ed8; }
 
 .pcard.back {
   background:
@@ -817,6 +857,49 @@ body {
   border-color: rgba(217, 180, 107, 0.6);
 }
 .diff.on b { color: var(--gold-soft); }
+
+/* v14: 시작 화면 무늬 색 설정 */
+.color-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.color-info { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.color-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.color-info small {
+  display: block;
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.suit-preview { display: inline-flex; gap: 3px; }
+.suit-preview i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 26px;
+  border-radius: 4px;
+  background: linear-gradient(158deg, #fdfcf7 0%, #e9e4d6 100%);
+  font-style: normal;
+  font-size: 14px;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
 
 .rules {
   margin: 18px 0 0;
@@ -1105,6 +1188,9 @@ body {
 
 /* ------------------------------------------------------------ 좁은 화면 */
 @media (max-width: 360px) {
+  .hud-tools { gap: 4px; }
+  .tool { padding: 5px 6px; }
+  .hud-seg .seg-btn { padding: 5px 5px; }
   .hud-grid { gap: 4px; }
   .stat { padding: 4px 5px 5px; }
   .stat b { font-size: 13.5px; }

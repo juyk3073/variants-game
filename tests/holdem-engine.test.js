@@ -1256,6 +1256,136 @@ group('16. v13 비율 베팅 버튼(+1%/+10%/+50%/올인)과 쇼다운 연출');
   ok(/@media \(max-width: 559px\)[\s\S]*\.hands\.n-6 \.quick\s*\{\s*grid-template-columns: repeat\(2/.test(css), 'CSS: 모바일 n-6 버튼 2×2 배치');
 })();
 
+/* --------------------------------------- 17. v14 카드 무늬 2색/4색 설정 */
+group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
+(function () {
+  var fs = require('fs');
+  var css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'style.css'), 'utf8');
+  var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
+
+  /* 17-1. 카드마다 무늬 클래스 suit-s/suit-h/suit-d/suit-c */
+  eq(E.cardText(C('As')).suitClass, 'suit-s', '스페이드 → suit-s');
+  eq(E.cardText(C('Kh')).suitClass, 'suit-h', '하트 → suit-h');
+  eq(E.cardText(C('Qd')).suitClass, 'suit-d', '다이아 → suit-d');
+  eq(E.cardText(C('Jc')).suitClass, 'suit-c', '클로버 → suit-c');
+  eq(E.cardText(C('As')).suitKey, 's', '스페이드 키 s');
+  eq(E.cardText(C('Kh')).suitKey, 'h', '하트 키 h');
+  eq(E.cardText(C('Qd')).suitKey, 'd', '다이아 키 d');
+  eq(E.cardText(C('Jc')).suitKey, 'c', '클로버 키 c');
+  eq(E.cardText(C('As')).red, false, '스페이드는 2색 빨강 아님');
+  eq(E.cardText(C('Kh')).red, true, '하트는 2색 빨강');
+  eq(E.cardText(C('Qd')).red, true, '다이아는 2색 빨강');
+  eq(E.cardText(C('Jc')).red, false, '클로버는 2색 빨강 아님');
+  ok(E.render.board && true, 'render 노출');
+
+  /* 17-2. 모든 카드 렌더링(커뮤니티·핸드·리버 정산·플립)에 무늬 클래스 */
+  var g = E.createGame({ difficulty: 'easy', seed: 'v14-suit', samples: 300 });
+  var s0 = E.snapshot(g);
+  var play0 = E.render.play(s0);
+  eq((play0.match(/class="pcard[^"]*\bsuit-[shdc]\b[^"]*"/g) || []).length, 4, '1차: 핸드 2쌍 × 2장 = 4장 모두 suit 클래스');
+  ok(!/class="pcard[^"]* red/.test(play0), '카드에 옛 red 클래스를 쓰지 않는다');
+  /* 각 카드가 자기 무늬와 맞는 클래스를 갖는지 */
+  var handsWrap = E.render.hands(s0);
+  var wrongHand = 0;
+  s0.hands.forEach(function (h) {
+    h.cards.forEach(function (c) {
+      var cls = E.cardText(c).suitClass;
+      if (handsWrap.indexOf('class="pcard ' + cls + '"') < 0) wrongHand++;
+    });
+  });
+  eq(wrongHand, 0, '핸드 카드 클래스가 실제 무늬와 일치');
+
+  while (g.stage <= 3) { E.placeBet(g, 0, 10); E.advance(g); }
+  var sr = E.snapshot(g);
+  var playR = E.render.play(sr);
+  var nSuit = (playR.match(/class="pcard[^"]*\bsuit-[shdc]\b[^"]*"/g) || []).length;
+  eq(nSuit, 5 + sr.hands.length * 2, '리버 정산: 커뮤니티 5장 + 핸드 전부 suit 클래스');
+  ok(/class="slot on"><span class="pcard suit-[shdc]"/.test(playR), '커뮤니티 카드에도 suit 클래스');
+  var suitsSeen = {};
+  sr.community.concat(sr.hands[0].cards, sr.hands[1].cards).forEach(function (c) { suitsSeen[E.cardText(c).suitClass] = true; });
+  Object.keys(suitsSeen).forEach(function (k) {
+    ok(playR.indexOf('pcard ' + k) >= 0, '렌더에 ' + k + ' 카드 포함');
+  });
+
+  /* 리버 플립(쇼다운 연출) 카드 앞면에도 무늬 클래스 */
+  var g2 = E.createGame({ difficulty: 'easy', seed: 'v14-flip', samples: 300 });
+  while (g2.stage <= 3) { E.placeBet(g2, 0, 10); E.advance(g2); }
+  var playFlip = E.render.play(E.snapshot(g2), { revealFrom: 4, riverFx: true });
+  ok(/class="pcard flip-front suit-[shdc]"/.test(playFlip), '플립 앞면(flip-front)에도 suit 클래스');
+  eq((playFlip.match(/class="pcard[^"]*\bsuit-[shdc]\b[^"]*"/g) || []).length, 5 + g2.hands.length * 2, '플립 리버에서도 모든 앞면 카드에 suit 클래스');
+  ok(/class="pcard back flip-back"/.test(playFlip), '플립 뒷면은 그대로 back 카드');
+
+  /* 17-3. 2색(기본) — ♠♣ 검정 · ♥♦ 빨강 */
+  ok(/\.pcard\.suit-s,\s*\.pcard\.suit-c[^{]*\{[^}]*color:\s*#16201c/i.test(css), '2색: ♠·♣ 검정(#16201c)');
+  ok(/\.pcard\.suit-h,\s*\.pcard\.suit-d[^{]*\{[^}]*color:\s*#c0392b/i.test(css), '2색: ♥·♦ 빨강(#c0392b)');
+
+  /* 17-4. 4색 모드 — ♠ 검정 · ♥ 빨강 · ♦ 노랑 · ♣ 파랑 (초록 금지) */
+  function ruleColor(suit) {
+    var re = new RegExp('\\[data-suit-colors="4"\\][^{}]*\\.pcard\\.suit-' + suit + '[^{]*\\{[^}]*color:\\s*(#[0-9a-fA-F]{3,6})');
+    var m = css.match(re);
+    return m ? m[1].toLowerCase() : null;
+  }
+  function rgb(hex) {
+    var h = hex.replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function isGreenish(hex) {
+    var c = rgb(hex);
+    return c[1] > c[0] + 15 && c[1] > c[2] + 15;
+  }
+  var c4s = ruleColor('s'), c4h = ruleColor('h'), c4d = ruleColor('d'), c4c = ruleColor('c');
+  ok(!!c4s && !!c4h && !!c4d && !!c4c, '4색 모드: 네 무늬 모두 규칙 존재 (' + [c4s, c4h, c4d, c4c].join(', ') + ')');
+  var rs = rgb(c4s), rh = rgb(c4h), rd = rgb(c4d), rc = rgb(c4c);
+  ok(rs[0] < 70 && rs[1] < 70 && rs[2] < 70, '4색 ♠ = 검정 계열 (' + c4s + ')');
+  ok(rh[0] > rh[1] + 50 && rh[0] > rh[2] + 50, '4색 ♥ = 빨강 계열 (' + c4h + ')');
+  /* ♦ 는 노랑/골드: R > G > B 이고 B 가 확실히 낮다 (초록기 없음) */
+  ok(rd[0] > rd[1] && rd[1] > rd[2] && rd[0] >= 140 && rd[2] <= 40, '4색 ♦ = 진한 노랑/골드 (' + c4d + ')');
+  /* ♣ 는 파랑: B 가 R·G 보다 확실히 크다 */
+  ok(rc[2] > rc[0] + 60 && rc[2] > rc[1] + 60, '4색 ♣ = 파랑 (' + c4c + ')');
+  ok(!isGreenish(c4s) && !isGreenish(c4h) && !isGreenish(c4d) && !isGreenish(c4c), '4색 무늬 색에 초록 계열이 없다');
+  /* 2색 규칙에도 초록 없음 */
+  ok(!isGreenish('#16201c') && !isGreenish('#c0392b'), '2색 무늬 색에도 초록 계열이 없다');
+  var suitSection = css.match(/v14: 무늬 색[\s\S]*?\[data-suit-colors="4"\][^\n]*\.suit-c[^\n]*/);
+  ok(!!suitSection, 'CSS 무늬 색 섹션 존재');
+  ok(!/var\(--green\)|#54d08a/i.test(suitSection ? suitSection[0] : css), '무늬 색 규칙에 초록(--green/#54d08a) 미사용');
+  ok(css.indexOf('.pcard.red') < 0, '옛 .pcard.red 규칙 제거');
+
+  /* 17-5. 2색/4색 토글 마크업과 모드 API */
+  var t2 = E.render.colorToggle('2');
+  var t4 = E.render.colorToggle('4');
+  ok(/data-colors-set="2"[^>]*aria-pressed="true"[^>]*>2색</.test(t2), '2색 모드: 2색 버튼 활성');
+  ok(/data-colors-set="4"[^>]*aria-pressed="false"[^>]*>4색</.test(t2), '2색 모드: 4색 버튼 비활성');
+  ok(/data-colors-set="4"[^>]*aria-pressed="true"[^>]*>4색</.test(t4), '4색 모드: 4색 버튼 활성');
+  ok(/data-colors-set="2"[^>]*aria-pressed="false"[^>]*>2색</.test(t4), '4색 모드: 2색 버튼 비활성');
+  eq((t4.match(/data-colors-set=/g) || []).length, 2, '토글 버튼은 2개');
+
+  var hud4 = E.render.hud(E.snapshot(g), null, '4');
+  ok(hud4.indexOf('data-colors-set="2"') >= 0 && hud4.indexOf('data-colors-set="4"') >= 0, 'HUD 상단 바에 2색/4색 토글');
+  ok(/hud-seg[^>]*aria-label="카드 무늬 색 설정"/.test(hud4), 'HUD 토글에 접근성 라벨');
+  ok(/class="seg-btn on" data-colors-set="4"/.test(hud4), 'HUD 토글이 현재 모드(4색)를 표시');
+  ok(E.render.hud(E.snapshot(g)).indexOf('class="seg-btn on" data-colors-set="2"') >= 0, 'HUD 기본은 2색');
+
+  eq(E.normalizeColorMode('4'), '4', 'normalize 4');
+  eq(E.normalizeColorMode('2'), '2', 'normalize 2');
+  eq(E.normalizeColorMode('green'), '2', '알 수 없는 값은 2색');
+  eq(E.normalizeColorMode(null), '2', 'null은 2색');
+  eq(E.setColorMode('4'), '4', 'setColorMode 4');
+  eq(E.getColorMode(), '4', 'getColorMode 4');
+  eq(E.setColorMode('2'), '2', 'setColorMode 2 복귀');
+  eq(E.getColorMode(), '2', 'getColorMode 2');
+  eq(E.loadColorMode(), '2', 'Node(저장소 없음)에서는 2색');
+  eq(E.COLOR_MODE_KEY, 'holdemBettor.suitColors.v1', 'localStorage 키');
+  ok(E.colorModeDesc('4').indexOf('♦ 노랑') >= 0 && E.colorModeDesc('4').indexOf('♣ 파랑') >= 0, '4색 설명 = ♦ 노랑 · ♣ 파랑');
+  ok(E.colorModeDesc('2').indexOf('♠♣ 검정') >= 0 && E.colorModeDesc('2').indexOf('♥♦ 빨강') >= 0, '2색 설명 = ♠♣ 검정 · ♥♦ 빨강');
+  ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
+
+  /* 17-6. 캐시 쿼리 v=14 */
+  ok(/style\.css\?v=14/.test(htmlFile), 'index.html style.css?v=14');
+  ok(/script\.js\?v=14/.test(htmlFile), 'index.html script.js?v=14');
+  ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
+})();
+
 /* ------------------------------------------------------------ 요약 */
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — 통과 ' + pass + ' / 실패 ' + fail);
 if (fail) {

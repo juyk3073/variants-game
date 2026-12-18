@@ -1,4 +1,8 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v13
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v14
+ * v14: 카드 무늬 색 2색/4색 설정 — 시작 화면과 게임 중 HUD에서 전환, localStorage에 저장.
+ *     2색(기본) ♠♣ 검정 · ♥♦ 빨강 / 4색 ♠ 검정 · ♥ 빨강 · ♦ 노랑 · ♣ 파랑(초록색 금지).
+ *     카드마다 무늬 클래스 suit-s/suit-h/suit-d/suit-c를 붙이고, 색은
+ *     #holdem-app[data-suit-colors="2|4"] 아래 CSS가 정한다.
  * 표준 52장 덱, 2·6·9쌍 핸드 + 커뮤니티 5장.
  * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
  * v13: 베팅 버튼을 보유 칩 비율(+1% · +10% · +50%)과 올인으로 교체 — 클릭 시점의
@@ -123,11 +127,60 @@
   /* ------------------------------------------------------------------ 카드 */
   var RANK_TEXT = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
   var SUIT_TEXT = ['\u2660', '\u2665', '\u2666', '\u2663']; // ♠ ♥ ♦ ♣
+  var SUIT_KEYS = ['s', 'h', 'd', 'c'];
+  var SUIT_CLASSES = ['suit-s', 'suit-h', 'suit-d', 'suit-c'];
+
+  /* ------------------------------------------------- v14: 무늬 색 설정 */
+  /* 2색(기본): ♠♣ 검정 · ♥♦ 빨강 / 4색: ♠ 검정 · ♥ 빨강 · ♦ 노랑 · ♣ 파랑.
+   * 초록색은 어느 모드에서도 무늬 색으로 쓰지 않는다. */
+  var COLOR_MODE_KEY = 'holdemBettor.suitColors.v1';
+  var COLOR_MODES = ['2', '4'];
+  var colorMode = '2';
+
+  function normalizeColorMode(m) { return String(m) === '4' ? '4' : '2'; }
+  function getColorMode() { return colorMode; }
+  function setColorMode(m) { colorMode = normalizeColorMode(m); return colorMode; }
+  function loadColorMode() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return '2';
+      return normalizeColorMode(window.localStorage.getItem(COLOR_MODE_KEY));
+    } catch (e) { return '2'; }
+  }
+  function saveColorMode(m) {
+    var v = normalizeColorMode(m);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(COLOR_MODE_KEY, v);
+    } catch (e) {}
+    return v;
+  }
+  function colorModeDesc(m) {
+    return normalizeColorMode(m) === '4'
+      ? '4색 · ♠ 검정 · ♥ 빨강 · ♦ 노랑 · ♣ 파랑'
+      : '2색 · ♠♣ 검정 · ♥♦ 빨강';
+  }
+  /* 2색/4색 세그먼트 토글 — 시작 화면과 HUD가 같은 마크업을 쓴다. */
+  function colorToggleHtml(m, opts) {
+    var cur = normalizeColorMode(m);
+    opts = opts || {};
+    return '<div class="seg' + (opts.hud ? ' hud-seg' : '') + '" role="group" aria-label="카드 무늬 색 설정">' +
+      COLOR_MODES.map(function (v) {
+        var on = v === cur;
+        return '<button type="button" class="seg-btn' + (on ? ' on' : '') + '" data-colors-set="' + v +
+          '" aria-pressed="' + (on ? 'true' : 'false') + '">' + v + '색</button>';
+      }).join('') + '</div>';
+  }
 
   function cardRank(c) { return (c >> 2) + 2; }
   function cardSuit(c) { return c & 3; }
   function cardText(c) {
-    return { rank: RANK_TEXT[c >> 2], suit: SUIT_TEXT[c & 3], red: (c & 3) === 1 || (c & 3) === 2 };
+    var s = c & 3;
+    return {
+      rank: RANK_TEXT[c >> 2],
+      suit: SUIT_TEXT[s],
+      suitKey: SUIT_KEYS[s],
+      suitClass: SUIT_CLASSES[s],
+      red: s === 1 || s === 2
+    };
   }
   function cardCode(c) { return RANK_TEXT[c >> 2] + 'shdc'.charAt(c & 3); }
 
@@ -777,7 +830,7 @@
    * ==================================================================== */
   function cardHtml(c, cls) {
     var t = cardText(c);
-    return '<span class="pcard' + (t.red ? ' red' : '') + (cls ? ' ' + cls : '') + '">' +
+    return '<span class="pcard ' + t.suitClass + (cls ? ' ' + cls : '') + '">' +
       '<b>' + t.rank + '</b><i>' + t.suit + '</i></span>';
   }
 
@@ -814,7 +867,7 @@
   }
 
   /* --------------------------------------------------------------- HUD */
-  function hudHtml(s, diff) {
+  function hudHtml(s, diff, colors) {
     var st = s.stage <= 3 ? STAGES[s.stage] : { name: '리버 · 정산', hint: '커뮤니티 5장 공개' };
     var chipFlash = diff && diff.chips ? ' class="flash"' : '';
     var stageCls = diff && diff.stage ? ' stage-change' : '';
@@ -822,6 +875,7 @@
       '<div class="hud-top">',
       '<span class="brand">HOLDEM<span>DEBT</span></span>',
       '<div class="hud-tools">',
+      colorToggleHtml(colors || colorMode, { hud: true }),
       '<button type="button" class="tool" data-act="help">규칙</button>',
       '<button type="button" class="tool" data-act="quit">나가기</button>',
       '</div>',
@@ -844,7 +898,7 @@
     var t = cardText(c);
     return '<span class="flip3d">' +
       '<span class="pcard back flip-back"></span>' +
-      '<span class="pcard flip-front' + (t.red ? ' red' : '') + '"><b>' + t.rank + '</b><i>' + t.suit + '</i></span>' +
+      '<span class="pcard flip-front ' + t.suitClass + '"><b>' + t.rank + '</b><i>' + t.suit + '</i></span>' +
       '</span><span class="spark"></span>';
   }
 
@@ -1199,6 +1253,28 @@
     var modal = document.getElementById('modal');
 
     var S = { game: null, difficulty: 'normal', betting: 10, showdown: null, showdownTimer: null };
+    /* v14: 저장된 무늬 색 모드(2색/4색)를 불러와 #holdem-app의 data-suit-colors로 알린다. */
+    setColorMode(loadColorMode());
+
+    /* 토글·설명·카드 색을 현재 모드에 바로 맞춘다 — 게임 상태를 건드리지 않으므로
+     * 게임 중에 눌러도 베팅·진행 중인 화면 그대로 카드 색만 즉시 바뀐다. */
+    function applyColorUi() {
+      app.setAttribute('data-suit-colors', colorMode);
+      var btns = app.querySelectorAll('[data-colors-set]');
+      for (var i = 0; i < btns.length; i++) {
+        var on = btns[i].getAttribute('data-colors-set') === colorMode;
+        btns[i].classList.toggle('on', on);
+        btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      var descs = app.querySelectorAll('[data-color-desc]');
+      for (var j = 0; j < descs.length; j++) descs[j].textContent = colorModeDesc(colorMode);
+    }
+
+    function changeColorMode(m) {
+      setColorMode(m);
+      saveColorMode(colorMode);
+      applyColorUi();
+    }
 
     /* 화면 조각·렌더 함수는 모듈 스코프(위쪽)에 있다 — 테스트에서 직접 호출한다. */
 
@@ -1238,6 +1314,15 @@
         '이길 것 같은 쌍에 배팅하고, 커뮤니티가 열릴수록 배당은 <b>훨씬 크게 낮아지고</b>, 리버에서 정산. ' +
         '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
+        '<div class="color-setting">',
+        '<div class="color-info">',
+        '<span class="color-title">카드 무늬 색 ' +
+        '<span class="suit-preview" aria-hidden="true"><i class="suit-s">\u2660</i><i class="suit-h">\u2665</i>' +
+        '<i class="suit-d">\u2666</i><i class="suit-c">\u2663</i></span></span>',
+        '<small data-color-desc>' + colorModeDesc(colorMode) + '</small>',
+        '</div>',
+        colorToggleHtml(colorMode),
+        '</div>',
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<ul class="rules">',
         '<li><b>난이도</b> 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍</li>',
@@ -1256,6 +1341,7 @@
         '<p class="foot">오프라인 솔로 · 기록은 이 브라우저에만 저장됩니다</p>',
         '</section>'
       ].join('');
+      applyColorUi();
     }
 
     /* 직전 스냅샷과 비교해 바뀐 칸을 표시 — 칩·베팅·배당 하이라이트용. */
@@ -1283,7 +1369,7 @@
       var show = S.showdown ? { phase: S.showdown.phase } : null;
       hud.hidden = false;
       bar.hidden = false;
-      hud.innerHTML = hudHtml(s, diff);
+      hud.innerHTML = hudHtml(s, diff, colorMode);
       view.innerHTML = playHtml(s, {
         revealFrom: opts.revealFrom,
         enterHands: opts.enterHands,
@@ -1292,6 +1378,7 @@
         riverFx: !!opts.riverFx
       });
       bar.innerHTML = barHtml(s, { showdown: show });
+      applyColorUi();
       S.prev = s;
     }
 
@@ -1485,6 +1572,8 @@
 
     /* ------------------------------------------------------------ 이벤트 */
     view.addEventListener('click', function (e) {
+      var colorBtn = e.target.closest('[data-colors-set]');
+      if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); return; }
       var pctBtn = e.target.closest('[data-pct]');
       if (pctBtn) { doRatioBet(Number(pctBtn.getAttribute('data-i')), Number(pctBtn.getAttribute('data-pct'))); return; }
       var bet = e.target.closest('[data-bet]');
@@ -1507,6 +1596,8 @@
     });
 
     hud.addEventListener('click', function (e) {
+      var colorBtn = e.target.closest('[data-colors-set]');
+      if (colorBtn) { changeColorMode(colorBtn.getAttribute('data-colors-set')); return; }
       var act = e.target.closest('[data-act]');
       if (!act) return;
       var a = act.getAttribute('data-act');
@@ -1552,6 +1643,10 @@
     PREFLOP_SAMPLES: PREFLOP_SAMPLES,
     SHOWDOWN_STEP_MS: SHOWDOWN_STEP_MS,
     BET_RATIOS: BET_RATIOS,
+    COLOR_MODE_KEY: COLOR_MODE_KEY,
+    COLOR_MODES: COLOR_MODES,
+    SUIT_KEYS: SUIT_KEYS,
+    SUIT_CLASSES: SUIT_CLASSES,
 
     mulberry32: mulberry32,
     hashSeed: hashSeed,
@@ -1561,6 +1656,14 @@
     cardCode: cardCode,
     cardRank: cardRank,
     cardSuit: cardSuit,
+
+    normalizeColorMode: normalizeColorMode,
+    getColorMode: getColorMode,
+    setColorMode: setColorMode,
+    loadColorMode: loadColorMode,
+    saveColorMode: saveColorMode,
+    colorModeDesc: colorModeDesc,
+    colorToggleHtml: colorToggleHtml,
 
     evaluate: evaluate,
     catOf: catOf,
@@ -1596,6 +1699,7 @@
     /* 화면 조각(순수 함수) — 테스트에서 렌더 결과를 직접 검사한다. */
     render: {
       hud: hudHtml,
+      colorToggle: colorToggleHtml,
       board: boardHtml,
       hand: handHtml,
       hands: handsHtml,
