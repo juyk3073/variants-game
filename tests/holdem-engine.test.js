@@ -773,7 +773,8 @@ group('13. v10 파산 종료 보장 (파산 후 다음 게임으로 이어지지
   var sFlop = E.snapshot(g);
   var barFlop = E.render.bar(sFlop);
   ok(barFlop.indexOf('보유 칩 없음') >= 0, '칩 0 안내');
-  ok(barFlop.indexOf('턴 공개로 진행') >= 0, '칩 0 안내 문구 (플랍 단계 다음은 턴 공개)');
+  ok(barFlop.indexOf('쇼다운으로 리버까지 자동 공개') >= 0, 'v11: 칩 0 안내 문구 (쇼다운 자동 공개)');
+  ok(barFlop.indexOf('쇼다운 · 리버까지 공개 →') >= 0, 'v11: 칩 0 진행 버튼 문구');
   ok(barFlop.indexOf('data-act="advance"') >= 0, '칩 0이어도 단계 공개 버튼');
   ok(barFlop.indexOf('파산') < 0, '리버 결과를 보기 전에 파산 모달로 건너뛰지 않는다');
   eq(g.status, 'playing', '게임 중간에는 아직 playing');
@@ -883,6 +884,157 @@ group('13. v10 파산 종료 보장 (파산 후 다음 게임으로 이어지지
   eq(g4.gameIndex, 2, '게임 2/5');
   eq(g4.stage, 1, '새 게임 1차부터');
   eq(g4.bankruptReason, null, '파산 사유 초기화');
+})();
+
+/* -------------------------------------------- 14. v11 올인 쇼다운 */
+group('14. v11 올인 쇼다운 (리버까지 자동 공개 · 회복/파산 유지)');
+(function () {
+  function findSeed(pick, difficulty) {
+    for (var n = 0; n < 400; n++) {
+      var seed = 'showdown-v11-' + n;
+      var g = E.createGame({ difficulty: difficulty, seed: seed, samples: 800 });
+      var board = g.community.slice(0, 5);
+      var scores = g.hands.map(function (h) {
+        return E.evaluate([h.cards[0], h.cards[1]].concat(board));
+      });
+      var best = Math.max.apply(null, scores);
+      var winners = [], losers = [];
+      for (var i = 0; i < scores.length; i++) {
+        if (scores[i] === best) winners.push(i); else losers.push(i);
+      }
+      var idx = pick(winners, losers);
+      if (idx != null) return { seed: seed, index: idx };
+    }
+    return null;
+  }
+  var lose = findSeed(function (w, l) { return l.length ? l[0] : null; }, 'easy');
+  var win = findSeed(function (w, l) { return (w.length === 1 && l.length) ? w[0] : null; }, 'easy');
+  ok(!!lose, 'v11 질 핸드 시드 준비');
+  ok(!!win, 'v11 단독 우승 핸드 시드 준비');
+
+  /* 14-0. 템포: 1차 올인은 플랍·턴 두 간격을 거쳐 1.5~2.5초 안에 리버까지 간다 */
+  ok(E.SHOWDOWN_STEP_MS * 2 >= 1500 && E.SHOWDOWN_STEP_MS * 2 <= 2500,
+    '1차 올인 쇼다운 총 시간이 1.5~2.5초 (' + (E.SHOWDOWN_STEP_MS * 2 / 1000).toFixed(2) + '초)');
+
+  /* 14-1. 베팅 여력이 있으면 자동 쇼다운이 아니다 */
+  var gn = E.createGame({ difficulty: 'easy', seed: 'v11-normal', samples: 800 });
+  eq(E.showdownSteps(gn), null, '칩이 남아 있는 1차에는 자동 쇼다운 없음');
+  var barN = E.render.bar(E.snapshot(gn));
+  ok(barN.indexOf('플랍 3장 공개 →') >= 0, '일반 진행 버튼은 기존 그대로');
+  ok(barN.indexOf('쇼다운') < 0, '일반 진행에는 쇼다운 문구 없음');
+
+  /* 14-2. 1차 올인(질 핸드) → 플랍·턴·리버 자동 → 리버 결과 먼저 → 결과 확인 시 파산 */
+  var g = E.createGame({ difficulty: 'easy', seed: lose.seed, samples: 800 });
+  eq(E.allIn(g, lose.index), E.START_CHIPS, '1차 질 핸드 올인');
+  eq(g.chips, 0, '1차 올인 직후 칩 0');
+  eq(E.showdownSteps(g), ['flop', 'turn', 'river'], '1차 올인 자동 공개 순서 = 플랍·턴·리버');
+  var s0 = E.snapshot(g);
+  var bar0 = E.render.bar(s0);
+  ok(bar0.indexOf('쇼다운 · 리버까지 공개 →') >= 0, '1차 올인 버튼 문구 = 쇼다운 · 리버까지 공개 →');
+  ok(bar0.indexOf('보유 칩 없음') >= 0 && bar0.indexOf('쇼다운으로 리버까지 자동 공개') >= 0, '1차 올인 안내 문구');
+  ok(/data-act="advance"[^>]*>/.test(bar0) && bar0.indexOf('disabled') < 0, '쇼다운 시작 전에는 버튼 활성');
+  ok(E.render.play(s0).indexOf('showdown-banner') < 0, '쇼다운 시작 전에는 배너 없음');
+
+  /* 진행 중(플랍 공개 후) UI 잠금 상태 */
+  var barRun = E.render.bar(s0, { showdown: { phase: 'flop' } });
+  ok(/data-act="advance" disabled/.test(barRun), '쇼다운 진행 중 진행 버튼 비활성화');
+  ok(barRun.indexOf('쇼다운 공개 중') >= 0, '쇼다운 진행 중 버튼 문구');
+  ok(barRun.indexOf('쇼다운 진행 중') >= 0 && barRun.indexOf('플랍 공개') >= 0, '쇼다운 진행 중 바 상태');
+  var playRun = E.render.play(s0, { showdown: { phase: 'flop' } });
+  ok(playRun.indexOf('class="showdown-banner"') >= 0, '쇼다운 배너');
+  ok(playRun.indexOf('쇼다운 진행 중') >= 0 && playRun.indexOf('플랍 공개 · 턴 · 리버 자동 공개') >= 0, '쇼다운 배너 문구 (플랍)');
+  ok(/class="hands[^"]*locked/.test(playRun), '진행 중 핸드 영역 잠금');
+  eq((playRun.match(/<button type="button" class="q[^"]*"[^>]* disabled>/g) || []).length, s0.hands.length * 4,
+    '진행 중 베팅 버튼 모두 비활성화 (' + (s0.hands.length * 4) + '개)');
+  var playTurn = E.render.play(s0, { showdown: { phase: 'turn' } });
+  ok(playTurn.indexOf('턴 공개 · 리버 자동 공개') >= 0, '쇼다운 배너 문구 (턴)');
+  ok(E.render.bar(s0, { showdown: { phase: 'turn' } }).indexOf('턴 공개 · 리버 자동 공개') >= 0, '턴 진행 바 문구');
+
+  /* 엔진을 한 단계씩 굴리면 (UI가 타이머로 하는 일) 플랍 → 턴 → 리버로 쭉 진행된다 */
+  eq(E.advance(g), 'flop', '1차 올인 → 플랍 공개');
+  eq(g.stage, 2, '플랍 단계');
+  var sFlop = E.snapshot(g);
+  eq(E.showdownSteps(g), ['turn', 'river'], '2차에서도 칩 0이면 남은 자동 공개 = 턴·리버');
+  ok(E.render.bar(sFlop).indexOf('쇼다운 · 리버까지 공개 →') >= 0, '플랍에서도 버튼은 쇼다운 · 리버까지 공개 →');
+  eq(E.advance(g), 'turn', '1차 올인 → 턴 공개');
+  eq(g.stage, 3, '턴 단계');
+  var sTurn = E.snapshot(g);
+  eq(E.showdownSteps(g), ['river'], '3차에서는 남은 단계 = 리버 하나');
+  var barTurn = E.render.bar(sTurn);
+  ok(barTurn.indexOf('쇼다운 · 리버 정산 →') >= 0, '턴에서 올인 상태 버튼 = 쇼다운 · 리버 정산 →');
+  ok(barTurn.indexOf('리버 정산 확인으로 진행') >= 0, '턴 올인 안내 문구');
+  eq(E.advance(g), 'river', '1차 올인 → 리버 정산');
+  eq(g.stage, 4, '리버 결과 화면');
+  eq(g.chips, 0, '질 핸드 올인 → 회수 0 · 칩 0');
+  eq(g.status, 'playing', '리버 직후에는 결과 확인을 기다린다');
+  ok(E.render.play(E.snapshot(g)).indexOf('class="result"') >= 0, '리버 결과 패널');
+  ok(E.render.bar(E.snapshot(g)).indexOf('결과 확인 →') >= 0, '결과 확인 버튼');
+  eq(E.nextGame(g), 'bankrupt', '결과 확인에서 파산 확정');
+  eq(g.bankruptReason, 'broke', '파산 사유 broke');
+  eq(g.gameIndex, 1, '다음 게임을 딜하지 않는다');
+
+  /* 14-3. 1차 올인(우승 핸드) → 리버에서 회수 → 결과 확인 후 다음 게임 계속 */
+  var gw = E.createGame({ difficulty: 'easy', seed: win.seed, samples: 800 });
+  eq(E.allIn(gw, win.index), E.START_CHIPS, '1차 우승 핸드 올인');
+  eq(gw.chips, 0, '올인 직후 0칩');
+  eq(E.showdownSteps(gw), ['flop', 'turn', 'river'], '우승 핸드도 같은 자동 순서');
+  E.advance(gw); E.advance(gw); E.advance(gw);
+  ok(gw.chips > 0, '리버 우승 회수로 칩 회복 (' + gw.chips + ')');
+  eq(gw.status, 'playing', '리버 직후 playing');
+  ok(E.render.bar(E.snapshot(gw)).indexOf('결과 확인 →') >= 0, '회복 후 결과 확인 버튼');
+  eq(E.nextGame(gw), 'next', '회복했으면 다음 게임으로 계속');
+  eq(gw.gameIndex, 2, '게임 2/5');
+  eq(gw.stage, 1, '새 게임 1차부터');
+  ok(gw.chips > 0, '다음 게임에도 회복 칩 유지');
+
+  /* 14-4. 2차(플랍) 올인 → 턴·리버 자동 → 질 핸드라 파산 */
+  var g2 = E.createGame({ difficulty: 'easy', seed: lose.seed, samples: 800 });
+  eq(E.placeBet(g2, lose.index, 50), 50, '1차에 질 핸드에 50 베팅');
+  eq(E.advance(g2), 'flop', '플랍 공개');
+  eq(g2.stage, 2, '2차 · 플랍 단계');
+  ok(g2.chips > 0, '플랍 진입 시 칩 남아 있음');
+  eq(E.allIn(g2, lose.index), 950, '2차에 남은 칩 전부 올인');
+  eq(g2.chips, 0, '2차 올인 후 칩 0');
+  eq(E.showdownSteps(g2), ['turn', 'river'], '2차 올인 자동 공개 순서 = 턴·리버');
+  var bar2 = E.render.bar(E.snapshot(g2));
+  ok(bar2.indexOf('쇼다운 · 리버까지 공개 →') >= 0, '2차 올인 버튼 문구 = 쇼다운 · 리버까지 공개 →');
+  ok(bar2.indexOf('data-act="advance"') >= 0, '2차 올인 진행 버튼');
+  eq(E.advance(g2), 'turn', '2차 올인 → 턴 공개');
+  eq(E.showdownSteps(g2), ['river'], '턴에서는 리버만 남음');
+  eq(E.advance(g2), 'river', '2차 올인 → 리버 정산');
+  eq(g2.stage, 4, '리버 결과 화면');
+  eq(g2.chips, 0, '2차 질 핸드 올인 → 칩 0');
+  eq(E.nextGame(g2), 'bankrupt', '2차 올인 패배 → 결과 확인 시 파산');
+  eq(g2.bankruptReason, 'broke', '2차 올인 패배 파산 사유 broke');
+  eq(g2.gameIndex, 1, '게임 번호 그대로');
+
+  /* 14-5. 2차 올인(우승 핸드) → 리버 회수 → 다음 게임 계속 */
+  var g2w = E.createGame({ difficulty: 'easy', seed: win.seed, samples: 800 });
+  E.placeBet(g2w, win.index, 50);
+  E.advance(g2w);
+  eq(E.allIn(g2w, win.index), 950, '2차에 남은 950칩 올인');
+  eq(g2w.chips, 0, '2차 올인 후 0칩');
+  eq(E.showdownSteps(g2w), ['turn', 'river'], '2차 우승 핸드도 턴·리버 자동');
+  E.advance(g2w); E.advance(g2w);
+  ok(g2w.chips > 0, '2차 올인 우승 회수로 칩 회복 (' + g2w.chips + ')');
+  eq(E.nextGame(g2w), 'next', '2차 올인 회복 → 다음 게임');
+  eq(g2w.gameIndex, 2, '게임 2/5');
+
+  /* 14-6. 3차(턴) 올인 → 다음이 바로 리버라 한 번에 리버 정산 */
+  var g3 = E.createGame({ difficulty: 'easy', seed: 'v11-turn-allin', samples: 800 });
+  E.advance(g3); E.advance(g3);
+  eq(g3.stage, 3, '3차 · 턴 단계');
+  var bi = -1;
+  for (var k = 0; k < g3.hands.length; k++) if (g3.hands[k].odds[2] > 1) { bi = k; break; }
+  ok(bi >= 0, '턴 단계에 베팅 가능한 핸드 존재');
+  eq(E.allIn(g3, bi), E.START_CHIPS, '턴에서 올인');
+  eq(g3.chips, 0, '턴 올인 후 0칩');
+  eq(E.showdownSteps(g3), ['river'], '3차 올인은 리버 하나만 남는다');
+  var bar3 = E.render.bar(E.snapshot(g3));
+  ok(bar3.indexOf('쇼다운 · 리버 정산 →') >= 0, '3차 올인 버튼 문구 = 쇼다운 · 리버 정산 →');
+  ok(bar3.indexOf('리버 정산 확인으로 진행') >= 0, '3차 올인 안내 문구');
+  eq(E.advance(g3), 'river', '3차 올인 → 바로 리버 정산');
+  eq(g3.stage, 4, '리버 결과 화면');
 })();
 
 /* ------------------------------------------------------------ 요약 */

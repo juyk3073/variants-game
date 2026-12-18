@@ -1,6 +1,10 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v10
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v11
  * 표준 52장 덱, 2·6·9쌍 핸드 + 커뮤니티 5장.
  * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
+ * v11: 올인 쇼다운 — 베팅으로 보유 칩이 0이 된 상태(올인)에서 진행 버튼을 누르면
+ *     플랍 → 턴 → 리버를 쇼다운 배너와 함께 자동으로 이어서 공개한다(1차·2차 올인
+ *     모두). 진행 중에는 버튼을 비활성화해 중복 클릭을 막고, 리버 정산 뒤에는
+ *     v10 그대로 결과를 먼저 보여 준 뒤 결과 확인 버튼에서 회복·파산을 확정한다.
  * v10: "파산 후에도 게임이 계속 이어지는" 버그 수정. v9에서 칩 0일 때 세트 정산으로
  *     건너뛰던 길을 없애고 리버 결과를 먼저 보게 바꾸면서, 리버 결과 확인 버튼
  *     (nextGame)이 칩 0인 플레이어에게도 다음 게임을 새로 딜해 버렸다. 이제
@@ -77,6 +81,10 @@
 
   var PREFLOP_SAMPLES = 9000;   // 프리플랍 승률은 몬테카를로
   var MAX_EXACT = 20000;        // 이 조합 수 이하면 전수 조사(플랍·턴)
+
+  /* v11: 올인 쇼다운에서 플랍·턴을 보여 주고 다음 카드를 열기까지의 간격(ms).
+   * 1차 올인은 플랍 →(800ms)→ 턴 →(800ms)→ 리버 = 약 1.6초에 정산까지 이른다. */
+  var SHOWDOWN_STEP_MS = 800;
 
   /* ------------------------------------------------------------------ 난수 */
   function mulberry32(a) {
@@ -574,6 +582,19 @@
     return null;
   }
 
+  /* v11: 올인(베팅 후 보유 칩 0) 상태에서 진행 버튼 하나로 자동 공개할
+   * 남은 단계 목록. 베팅 여력이 있거나 이미 리버면 null.
+   *   1차 올인 → ['flop', 'turn', 'river']
+   *   2차 올인 → ['turn', 'river']
+   *   3차 올인 → ['river'] (다음이 바로 리버라 기존 흐름과 같다) */
+  function showdownSteps(g) {
+    if (!stageOpen(g) || g.chips > 0) return null;
+    if (g.stage === 1) return ['flop', 'turn', 'river'];
+    if (g.stage === 2) return ['turn', 'river'];
+    if (g.stage === 3) return ['river'];
+    return null;
+  }
+
   function showdown(g) {
     var i, h, best = -1;
     var seven = [];
@@ -820,7 +841,7 @@
       '</section>';
   }
 
-  function handHtml(s, h, i, diff) {
+  function handHtml(s, h, i, diff, lock) {
     var open = s.stage <= 3;
     var cur = Math.min(s.stage, 3);
     var odds = h.odds[cur - 1] || 0;
@@ -866,12 +887,13 @@
     }
 
     var quick = '';
+    var dis = lock ? ' disabled' : '';
     if (open && !dead && !sealed) {
       quick = '<div class="quick">' +
-        '<button type="button" class="q" data-bet="10" data-i="' + i + '">+10</button>' +
-        '<button type="button" class="q" data-bet="50" data-i="' + i + '">+50</button>' +
-        '<button type="button" class="q" data-bet="100" data-i="' + i + '">+100</button>' +
-        '<button type="button" class="q all" data-bet="-1" data-i="' + i + '">올인</button>' +
+        '<button type="button" class="q" data-bet="10" data-i="' + i + '"' + dis + '>+10</button>' +
+        '<button type="button" class="q" data-bet="50" data-i="' + i + '"' + dis + '>+50</button>' +
+        '<button type="button" class="q" data-bet="100" data-i="' + i + '"' + dis + '>+100</button>' +
+        '<button type="button" class="q all" data-bet="-1" data-i="' + i + '"' + dis + '>올인</button>' +
         '</div>';
     } else if (dead) {
       quick = '<div class="quick"><span class="dead-t">죽은 핸드</span></div>';
@@ -891,9 +913,10 @@
   function handsHtml(s, opts) {
     opts = opts || {};
     var n = s.hands.length;
-    var cls = 'hands' + (n >= 9 ? ' n-9' : (n <= 2 ? ' n-2' : '')) + (opts.enterHands ? ' enter' : '');
+    var cls = 'hands' + (n >= 9 ? ' n-9' : (n <= 2 ? ' n-2' : '')) +
+      (opts.showdown ? ' locked' : '') + (opts.enterHands ? ' enter' : '');
     var out = '';
-    for (var i = 0; i < n; i++) out += handHtml(s, s.hands[i], i, opts.diff);
+    for (var i = 0; i < n; i++) out += handHtml(s, s.hands[i], i, opts.diff, !!opts.showdown);
     return '<section class="' + cls + '">' + out + '</section>';
   }
 
@@ -1010,8 +1033,21 @@
       '<button type="button" class="btn primary big" data-act="restart">다시 시작</button>';
   }
 
+  /* ----------------------------------------------------------- v11 쇼다운 */
+  /* 올인 쇼다운 진행 중 테이블 위에 뜨는 상태 배너. show = { phase: 'flop' | 'turn' } */
+  function showdownBannerHtml(show) {
+    if (!show) return '';
+    var turn = show.phase === 'turn';
+    return '<div class="showdown-banner" role="status" aria-live="polite">' +
+      '<b>쇼다운 진행 중</b>' +
+      '<span>' + (turn ? '턴 공개 · 리버 자동 공개' : '플랍 공개 · 턴 · 리버 자동 공개') + '</span>' +
+      '</div>';
+  }
+
   /* --------------------------------------------------------------- 바 */
-  function barHtml(s) {
+  function barHtml(s, opts) {
+    opts = opts || {};
+    var show = opts.showdown || null;
     if (s.status === 'bankrupt' || s.status === 'cleared') {
       return '<div class="bar-info"><span>' + (s.status === 'cleared' ? '청산 완료' : '파산') + '</span>' +
         '<span>보유 <b>' + fmt(s.chips) + '</b></span></div>' +
@@ -1033,28 +1069,37 @@
       if (s.stage >= 1 && s.stage <= 3) stageStakeVal += s.hands[i].bets[s.stage - 1];
     }
     var noChips = s.chips <= 0;
-    var info;
-    if (noChips) {
-      /* 칩이 0이어도 리버 결과를 건너뛰지 않는다 — 단계 공개 버튼으로 끝까지 진행.
-       * 리버 정산 결과를 확인한 뒤 nextGame에서 파산으로 확정된다. */
+    var info, label = stageLabel;
+    if (show) {
+      /* v11: 올인 쇼다운 자동 공개 중 — 버튼을 비활성화하고 진행 상태를 보여 준다. */
+      var turn = show.phase === 'turn';
+      info = '<div class="bar-info"><span class="warn">쇼다운 진행 중</span>' +
+        '<span>' + (turn ? '턴 공개 · 리버 자동 공개' : '플랍 공개 · 턴 · 리버 자동 공개') + '</span></div>';
+      label = '쇼다운 공개 중…';
+    } else if (noChips) {
+      /* 칩이 0이면 진행 버튼 한 번으로 리버까지 자동 쇼다운한다.
+       * 리버 정산 결과를 확인한 뒤 nextGame에서 회복 또는 파산으로 확정된다. */
       info = '<div class="bar-info"><span class="warn">보유 칩 없음</span>' +
-        '<span>추가 베팅 불가 · ' + (s.stage === 3 ? '리버 정산 확인으로 진행' : stageLabel + '로 진행') + '</span></div>';
+        '<span>추가 베팅 불가 · ' + (s.stage === 3 ? '리버 정산 확인으로 진행' : '쇼다운으로 리버까지 자동 공개') + '</span></div>';
+      label = s.stage === 3 ? '쇼다운 · 리버 정산' : '쇼다운 · 리버까지 공개';
     } else {
       info = '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
         '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>';
     }
+    var dis = show ? ' disabled' : '';
     var clearBtn = stageStakeVal > 0
-      ? '<button type="button" class="btn ghost" data-act="clear">초기화</button>'
+      ? '<button type="button" class="btn ghost" data-act="clear"' + dis + '>초기화</button>'
       : '';
     return info +
       '<div class="bar-btns">' + clearBtn +
-      '<button type="button" class="btn primary" data-act="advance">' + stageLabel + ' →</button>' +
+      '<button type="button" class="btn primary" data-act="advance"' + dis + '>' + label + ' →</button>' +
       '</div>';
   }
 
   function playHtml(s, opts) {
     opts = opts || {};
-    return boardHtml(s, opts.revealFrom) + (s.stage === 4 ? resultHtml(s) : '') + handsHtml(s, opts);
+    return showdownBannerHtml(opts.showdown) + boardHtml(s, opts.revealFrom) +
+      (s.stage === 4 ? resultHtml(s) : '') + handsHtml(s, opts);
   }
 
   /* ======================================================================
@@ -1106,7 +1151,7 @@
     var bar = document.getElementById('bar');
     var modal = document.getElementById('modal');
 
-    var S = { game: null, difficulty: 'normal', betting: 10 };
+    var S = { game: null, difficulty: 'normal', betting: 10, showdown: null, showdownTimer: null };
 
     /* 화면 조각·렌더 함수는 모듈 스코프(위쪽)에 있다 — 테스트에서 직접 호출한다. */
 
@@ -1132,6 +1177,7 @@
     }
 
     function renderStart() {
+      cancelShowdown();
       S.game = null;
       S.prev = null;
       hud.hidden = true;
@@ -1152,6 +1198,7 @@
         '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 배당 상한 9배로 뚝(2쌍 ~1.4배)</li>',
         '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
+        '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
         '</ul>',
@@ -1184,15 +1231,18 @@
       var s = snapshot(g);
       var diff = diffSnap(S.prev, s);
       if (diff && !diff.chips && !diff.stage && !Object.keys(diff.hands).length) diff = null;
+      /* v11: 쇼다운 자동 공개 중이면 배너·바에 진행 상태를 표시하고 버튼을 잠근다. */
+      var show = S.showdown ? { phase: S.showdown.phase } : null;
       hud.hidden = false;
       bar.hidden = false;
       hud.innerHTML = hudHtml(s, diff);
       view.innerHTML = playHtml(s, {
         revealFrom: opts.revealFrom,
         enterHands: opts.enterHands,
-        diff: diff
+        diff: diff,
+        showdown: show
       });
-      bar.innerHTML = barHtml(s);
+      bar.innerHTML = barHtml(s, { showdown: show });
       S.prev = s;
     }
 
@@ -1263,6 +1313,7 @@
         '<li><b>1차 베팅</b> — 핸드 2장만 보고 이길 쌍에 겁니다. 배당이 가장 높습니다(최대 32배).</li>' +
         '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 배당 상한 9배로 뚝 떨어집니다. 이미 건 칩은 1차 배당으로 고정.</li>' +
         '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
+        '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 된 상태에서 진행 버튼을 누르면 플랍·턴·리버가 자동으로 이어서 열리고 바로 리버 정산까지 갑니다. 진행 중에는 버튼이 잠깁니다.</li>' +
         '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
         '<li>회수 = Σ(단계별 베팅 × 그 단계에 고정된 배당).</li>' +
         '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산 모달에는 방금 끝난 마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)과 <b>다시 시작</b> 버튼만 있습니다. 10세트를 넘기면 청산.</li>' +
@@ -1273,15 +1324,52 @@
     /* ------------------------------------------------------------ 동작 */
     function doBet(i, amount) {
       var g = S.game;
-      if (!g || g.status !== 'playing') return;
+      if (!g || g.status !== 'playing' || S.showdown) return;
       if (amount === -1) allIn(g, i);
       else placeBet(g, i, amount);
       renderPlay();
     }
 
-    function doAdvance() {
+    /* v11: 자동 쇼다운 예약을 끄고 잠금을 푼다. 시작 화면·새 게임으로 갈 때 항상 호출. */
+    function cancelShowdown() {
+      if (S.showdownTimer) { clearTimeout(S.showdownTimer); S.showdownTimer = null; }
+      S.showdown = null;
+    }
+
+    /* 한 단계를 공개하고, 리버가 아니면 SHOWDOWN_STEP_MS 뒤 다음 단계를 잇는다. */
+    function runShowdownStep() {
       var g = S.game;
-      if (!g || g.status !== 'playing' || g.stage > 3) return;
+      var sh = S.showdown;
+      if (!g || !sh) return;
+      if (sh.index >= sh.steps.length) { cancelShowdown(); renderPlay(); return; }
+      var before = g.revealed;
+      var step = advance(g);
+      if (!step) { cancelShowdown(); renderPlay(); return; }
+      if (step === 'river') {
+        /* 리버 정산 화면에서는 잠금을 풀고 결과 확인 버튼을 기다린다 (v10과 같은 지점). */
+        S.showdown = null;
+        S.showdownTimer = null;
+        renderPlay({ revealFrom: g.revealed > before ? before : null });
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+        return;
+      }
+      sh.phase = step;
+      renderPlay({ revealFrom: g.revealed > before ? before : null });
+      S.showdownTimer = setTimeout(function () {
+        S.showdownTimer = null;
+        runShowdownStep();
+      }, SHOWDOWN_STEP_MS);
+    }
+
+    function startShowdown(steps) {
+      cancelShowdown();
+      S.showdown = { steps: steps.slice(), index: 0, phase: steps[0] };
+      runShowdownStep();
+    }
+
+    /* 버튼 한 번의 수동 진행 (일반 진행 또는 3차 올인 → 리버). */
+    function revealStep() {
+      var g = S.game;
       var before = g.revealed;
       var step = advance(g);
       /* 새로 공개된 커뮤니티 카드만 순차 등장(revealFrom). */
@@ -1293,9 +1381,21 @@
       }
     }
 
+    function doAdvance() {
+      var g = S.game;
+      if (!g || g.status !== 'playing' || g.stage > 3) return;
+      /* 쇼다운 자동 공개 중 중복 클릭은 무시한다. */
+      if (S.showdown) return;
+      var steps = showdownSteps(g);
+      /* v11: 올인 상태에서 1차·2차면 남은 단계를 자동으로 쭉 공개한다.
+       * 3차 올인은 다음이 바로 리버라 기존 수동 진행과 같다. */
+      if (steps && steps.length > 1) { startShowdown(steps); return; }
+      revealStep();
+    }
+
     function doNext() {
       var g = S.game;
-      if (!g || g.status !== 'playing' || g.stage !== 4) return;
+      if (!g || g.status !== 'playing' || g.stage !== 4 || S.showdown) return;
       closeModal();
       var r = nextGame(g);
       /* v10: 파산이면 다음 게임을 딜하지 않고 바로 파산 종료 모달로. */
@@ -1334,6 +1434,7 @@
       if (act) {
         var a = act.getAttribute('data-act');
         if (a === 'start') {
+          cancelShowdown();
           S.game = createGame({ difficulty: S.difficulty });
           renderPlay({ enterHands: true });
           return;
@@ -1357,7 +1458,7 @@
       if (!act) return;
       var a = act.getAttribute('data-act');
       if (a === 'advance') doAdvance();
-      if (a === 'clear') { clearStageBets(S.game); renderPlay(); }
+      if (a === 'clear') { if (S.showdown) return; clearStageBets(S.game); renderPlay(); }
       if (a === 'next') doNext();
       if (a === 'restart') renderStart();
     });
@@ -1388,6 +1489,7 @@
     ODDS_CAP: ODDS_CAP,
     ODDS_GAP: ODDS_GAP,
     PREFLOP_SAMPLES: PREFLOP_SAMPLES,
+    SHOWDOWN_STEP_MS: SHOWDOWN_STEP_MS,
 
     mulberry32: mulberry32,
     hashSeed: hashSeed,
@@ -1418,6 +1520,7 @@
     allIn: allIn,
     clearStageBets: clearStageBets,
     advance: advance,
+    showdownSteps: showdownSteps,
     refresh: updateStage,
     nextGame: nextGame,
     repaySet: repaySet,
@@ -1437,6 +1540,7 @@
       play: playHtml,
       settle: settleHtml,
       bankrupt: bankruptHtml,
+      showdownBanner: showdownBannerHtml,
       stageReturns: stageReturns
     },
     fmt: fmt,
