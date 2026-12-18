@@ -1,6 +1,13 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v9
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v10
  * 표준 52장 덱, 2·6·9쌍 핸드 + 커뮤니티 5장.
  * 1차(프리플랍) → 플랍(2차) → 턴(3차) → 리버 정산. 단계별 배당은 1차 ≫ 2차 ≫ 3차.
+ * v10: "파산 후에도 게임이 계속 이어지는" 버그 수정. v9에서 칩 0일 때 세트 정산으로
+ *     건너뛰던 길을 없애고 리버 결과를 먼저 보게 바꾸면서, 리버 결과 확인 버튼
+ *     (nextGame)이 칩 0인 플레이어에게도 다음 게임을 새로 딜해 버렸다. 이제
+ *     nextGame에서 파산을 확정한다 — 세트 마지막 게임이면 상환액보다 적을 때
+ *     ('repay'), 세트 중간이면 보유 칩이 0이라 다음 게임에 베팅할 수 없을 때
+ *     ('broke') status='bankrupt'로 끝내고 새 게임을 딜하지 않는다. 파산 확인
+ *     버튼 뒤에는 어떤 동작(advance·bet·next·repay)도 상태를 되돌리지 못한다.
  * v9: 난이도별 쌍 수를 쉬움 2쌍 · 보통 6쌍 · 지옥 9쌍으로 변경(2쌍은 하한/계수로
  *     1차 ~2.3 / 2차 ~1.4 / 3차 ~1.05 배, 9쌍은 1차 상한을 32배로 넓혀 약한 핸드
  *     변별력 확보). 리버 정산 뒤에는 플레이어가 하단 버튼(결과 확인 / 세트 정산
@@ -424,6 +431,7 @@
       payout: 0,
       winners: [],
       status: 'playing',      /* playing | setcleared | bankrupt | cleared */
+      bankruptReason: null,   /* null | 'repay' (세트 상환 실패) | 'broke' (칩 0, 다음 게임 베팅 불가) */
       log: [],
       setLog: []
     };
@@ -454,6 +462,7 @@
     g.payout = 0;
     g.winners = [];
     g.status = 'playing';
+    g.bankruptReason = null;
     g.bestStake = 0;
     updateStage(g);
   }
@@ -605,16 +614,35 @@
     });
   }
 
-  /* 정산 뒤 다음 게임으로. 5게임을 마쳤으면 세트 정산 상태로. */
+  /* 베팅 없이도 게임을 이어 갈 수 있는가. placeBet은 가진 칩만큼(amount > chips)으로
+   * 깎아 베팅하므로 칩이 1 이상이면 어떤 핸드에든 베팅할 수 있고, 칩이 0이면
+   * 어떤 핸드에도 한 칩도 걸 수 없어 다음 게임을 진행할 수 없다. */
+  function isBroke(g) { return g.chips <= 0; }
+
+  /* 정산 뒤 다음 게임으로. 5게임을 마쳤으면 세트 정산 상태로.
+   * v10: 리버 결과 확인 버튼(이 함수 호출) 시점에 파산을 확정한다.
+   *  - 세트 마지막 게임: 상환액보다 적으면 파산('repay'), 충분하면 setcleared.
+   *  - 세트 중간 게임: 칩이 0이라 다음 게임에 베팅할 수 없으면 파산('broke').
+   * 파산·청산이 확정된 뒤에는 status가 playing이 아니므로 새 게임을 딜하지 않는다. */
   function nextGame(g) {
     if (g.status !== 'playing' || g.stage !== 4) return null;
-    if (g.gameIndex < GAMES_PER_SET) {
-      g.gameIndex += 1;
-      deal(g);
-      return 'next';
+    if (g.gameIndex >= GAMES_PER_SET) {
+      if (g.chips < setNeed(g)) {
+        g.status = 'bankrupt';
+        g.bankruptReason = 'repay';
+        return 'bankrupt';
+      }
+      g.status = 'setcleared';
+      return 'setcleared';
     }
-    g.status = 'setcleared';
-    return 'setcleared';
+    if (isBroke(g)) {
+      g.status = 'bankrupt';
+      g.bankruptReason = 'broke';
+      return 'bankrupt';
+    }
+    g.gameIndex += 1;
+    deal(g);
+    return 'next';
   }
 
   function setNeed(g) { return repaymentForSet(g.setIndex); }
@@ -625,6 +653,7 @@
     var need = setNeed(g);
     if (g.chips < need) {
       g.status = 'bankrupt';
+      g.bankruptReason = 'repay';
       return { status: 'bankrupt', need: need, chips: g.chips };
     }
     g.chips -= need;
@@ -673,6 +702,7 @@
       payout: g.payout,
       winners: g.winners.slice(),
       status: g.status,
+      bankruptReason: g.bankruptReason || null,
       paidTotal: g.paidTotal,
       totalDebt: totalDebt(),
       /* 방금 끝난 마지막 판 요약 — 파산 모달의 맥락 표시용. */
@@ -954,11 +984,21 @@
       (s.setIndex < s.sets ? (s.setIndex + 1) + '세트 시작' : '청산') + '</button>';
   }
 
+  /* 파산 모달. reason 'broke'는 세트 중간에 칩이 0이 되어 다음 게임에 베팅할 수 없는
+   * 경우, 'repay'는 세트 정산에서 상환액을 못 채운 경우다. 둘 다 마지막 판 결과
+   * 확인 뒤에만 뜨고, 버튼은 '다시 시작'(새 게임) 하나뿐이다. */
   function bankruptHtml(s) {
     var short = Math.max(0, s.need - s.chips);
+    var broke = s.bankruptReason === 'broke';
     var lastLine = lastGameLineHtml(s, true);
     if (!lastLine) lastLine = '<p class="m-last"><b class="bad">' + fmt(short) + '칩 부족</b></p>';
-    return '<p class="m-kicker">' + s.setIndex + '세트</p>' +
+    var kicker = broke ? (s.setIndex + '세트 · ' + s.gameIndex + '게임') : (s.setIndex + '세트');
+    var note = broke
+      ? '남은 칩이 없어 다음 게임에 베팅할 수 없습니다. 마지막 판까지의 결과를 확인했습니다. 갚은 빚 ' + fmt(s.paidTotal) +
+        ' · 여기서 빚이 끝납니다. 다시 앉을 수는 있습니다.'
+      : '마지막 판까지의 결과를 확인했습니다. 갚은 빚 ' + fmt(s.paidTotal) +
+        ' · 여기서 빚이 끝납니다. 다시 앉을 수는 있습니다.';
+    return '<p class="m-kicker">' + kicker + '</p>' +
       '<h2 class="m-title bad">파산</h2>' +
       '<div class="m-money">' +
       '<div><span>보유</span><b class="bad">' + fmt(s.chips) + '</b></div>' +
@@ -966,8 +1006,7 @@
       '<div><span>부족</span><b class="bad">' + fmt(short) + '</b></div>' +
       '</div>' +
       lastLine +
-      '<p class="m-note">마지막 판까지의 결과를 확인했습니다. 갚은 빚 ' + fmt(s.paidTotal) +
-      ' · 여기서 빚이 끝납니다. 다시 앉을 수는 있습니다.</p>' +
+      '<p class="m-note">' + note + '</p>' +
       '<button type="button" class="btn primary big" data-act="restart">다시 시작</button>';
   }
 
@@ -996,9 +1035,10 @@
     var noChips = s.chips <= 0;
     var info;
     if (noChips) {
-      /* 칩이 0이어도 리버 결과를 건너뛰지 않는다 — 단계 공개 버튼으로 끝까지 진행. */
+      /* 칩이 0이어도 리버 결과를 건너뛰지 않는다 — 단계 공개 버튼으로 끝까지 진행.
+       * 리버 정산 결과를 확인한 뒤 nextGame에서 파산으로 확정된다. */
       info = '<div class="bar-info"><span class="warn">보유 칩 없음</span>' +
-        '<span>추가 베팅 불가 · ' + (s.stage === 3 ? '리버 정산 확인' : stageLabel) + '으로 진행</span></div>';
+        '<span>추가 베팅 불가 · ' + (s.stage === 3 ? '리버 정산 확인으로 진행' : stageLabel + '로 진행') + '</span></div>';
     } else {
       info = '<div class="bar-info"><span>이번 단계 베팅 <b>' + fmt(stageStakeVal) + '</b> · 판 베팅 <b>' + fmt(s.stake) + '</b></span>' +
         '<span>보유 <b class="gold-t">' + fmt(s.chips) + '</b></span></div>';
@@ -1113,6 +1153,7 @@
         '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 배당 상한 4.5배(2쌍 ~1.05배)</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
+        '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
         '</ul>',
         '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·배당률만 보고 직접 판단하세요. ' +
         '배당이 높은 핸드에 조금씩, 낮은 핸드에 많이 나눠 걸면 어느 핸드가 이겨도 회수가 비슷해집니다.</p>',
@@ -1224,7 +1265,7 @@
         '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 배당 상한 4.5배, 늦게 타면 조금만 먹습니다.</li>' +
         '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
         '<li>회수 = Σ(단계별 베팅 × 그 단계에 고정된 배당).</li>' +
-        '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 파산 모달에는 방금 끝난 마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)이 함께 표시됩니다. 10세트를 넘기면 청산.</li>' +
+        '<li><b>5게임 = 1세트</b>. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산 모달에는 방금 끝난 마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)과 <b>다시 시작</b> 버튼만 있습니다. 10세트를 넘기면 청산.</li>' +
         '</ol>' +
         '<button type="button" class="btn ghost big" data-act="close">닫기</button>');
     }
@@ -1257,6 +1298,8 @@
       if (!g || g.status !== 'playing' || g.stage !== 4) return;
       closeModal();
       var r = nextGame(g);
+      /* v10: 파산이면 다음 게임을 딜하지 않고 바로 파산 종료 모달로. */
+      if (r === 'bankrupt') { renderPlay(); showBankrupt(); return; }
       if (r === 'setcleared') { renderPlay(); showSettle(); return; }
       if (r === 'next') renderPlay({ enterHands: true });
     }

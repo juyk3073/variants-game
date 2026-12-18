@@ -734,6 +734,157 @@ group('12. 2·6·9쌍 그리드와 전환 훅');
   ok(E.render.hud(s1, d1).indexOf('class="flash"') >= 0, '보유 칩 하이라이트 훅');
 })();
 
+/* ---------------------------------------- 13. v10 파산 후 미종료 버그 재발 방지 */
+group('13. v10 파산 종료 보장 (파산 후 다음 게임으로 이어지지 않는다)');
+(function () {
+  /* 덱(핸드·커뮤니티)은 시드로 고정된다. 리버 결과까지 미리 계산해
+   * 이길 핸드/질 핸드를 골라낸다. */
+  function findSeed(pick, difficulty) {
+    for (var n = 0; n < 400; n++) {
+      var seed = 'broke-v10-' + n;
+      var g = E.createGame({ difficulty: difficulty, seed: seed, samples: 1000 });
+      var board = g.community.slice(0, 5);
+      var scores = g.hands.map(function (h) {
+        return E.evaluate([h.cards[0], h.cards[1]].concat(board));
+      });
+      var best = Math.max.apply(null, scores);
+      var winners = [], losers = [];
+      for (var i = 0; i < scores.length; i++) {
+        if (scores[i] === best) winners.push(i); else losers.push(i);
+      }
+      var idx = pick(winners, losers);
+      if (idx != null) return { seed: seed, index: idx };
+    }
+    return null;
+  }
+  function cardKey(g) { return JSON.stringify(g.hands.map(function (h) { return h.cards; })); }
+
+  /* 13-1. 세트 중간 게임: 1차 올인이 리버에서 패배 → 칩 0 → 리버 결과는 먼저 보고,
+   * 결과 확인 버튼(nextGame)에서 바로 파산. 다음 게임을 딜하지 않는다. */
+  var lose = findSeed(function (w, l) { return l.length ? l[0] : null; }, 'easy');
+  ok(!!lose, '질 핸드가 있는 시드 준비');
+  var g = E.createGame({ difficulty: 'easy', seed: lose.seed, samples: 1000 });
+  eq(g.gameIndex, 1, '세트 1번째 게임');
+  eq(E.allIn(g, lose.index), E.START_CHIPS, '질 핸드에 올인');
+  eq(g.chips, 0, '올인 직후 보유 칩 0');
+
+  /* 0칩이어도 단계 공개는 막히지 않는다 (이미 건 베팅의 리버 결과를 봐야 하므로) */
+  eq(E.advance(g), 'flop', '칩 0에서도 플랍 공개');
+  var sFlop = E.snapshot(g);
+  var barFlop = E.render.bar(sFlop);
+  ok(barFlop.indexOf('보유 칩 없음') >= 0, '칩 0 안내');
+  ok(barFlop.indexOf('턴 공개로 진행') >= 0, '칩 0 안내 문구 (플랍 단계 다음은 턴 공개)');
+  ok(barFlop.indexOf('data-act="advance"') >= 0, '칩 0이어도 단계 공개 버튼');
+  ok(barFlop.indexOf('파산') < 0, '리버 결과를 보기 전에 파산 모달로 건너뛰지 않는다');
+  eq(g.status, 'playing', '게임 중간에는 아직 playing');
+
+  eq(E.advance(g), 'turn', '칩 0에서도 턴 공개');
+  eq(E.advance(g), 'river', '칩 0에서도 리버 정산');
+  eq(g.stage, 4, '리버 결과 화면');
+  eq(g.status, 'playing', '리버 직후에는 결과 확인 버튼을 기다린다');
+  eq(g.chips, 0, '질 핸드 올인으로 회수 0 · 칩 0 유지');
+  var handsBefore = cardKey(g), commBefore = JSON.stringify(g.community);
+  var sRiver = E.snapshot(g);
+  ok(sRiver.lastGame && sRiver.lastGame.game === 1, '마지막 판 요약이 스냅샷에 남는다');
+  ok(E.render.bar(sRiver).indexOf('결과 확인 →') >= 0, '1~4게임 리버 버튼은 결과 확인 →');
+  ok(E.render.play(sRiver).indexOf('class="result"') >= 0, '마지막 판 결과 패널은 그대로 보인다');
+
+  /* 결과 확인 버튼 = nextGame */
+  eq(E.nextGame(g), 'bankrupt', '결과 확인 버튼에서 파산 확정 (다음 게임 아님)');
+  eq(g.status, 'bankrupt', 'status = bankrupt');
+  eq(g.bankruptReason, 'broke', '파산 사유 = broke (칩 0)');
+  eq(g.gameIndex, 1, '게임 번호가 넘어가지 않는다');
+  eq(g.stage, 4, '마지막 판 결과 화면 유지');
+  eq(cardKey(g), handsBefore, '새 핸드를 딜하지 않는다 (마지막 판 핸드 그대로)');
+  eq(JSON.stringify(g.community), commBefore, '커뮤니티도 마지막 판 그대로');
+
+  var sBk = E.snapshot(g);
+  eq(sBk.status, 'bankrupt', '스냅샷 상태 bankrupt');
+  eq(sBk.bankruptReason, 'broke', '스냅샷 파산 사유');
+  var barBk = E.render.bar(sBk);
+  ok(barBk.indexOf('파산') >= 0, '파산 바 표시');
+  ok(barBk.indexOf('data-act="restart"') >= 0, '파산 바에는 다시 시작 버튼');
+  ok(barBk.indexOf('data-act="next"') < 0, '파산 바에 결과 확인(다음 게임) 버튼 없음');
+  ok(barBk.indexOf('data-act="advance"') < 0, '파산 바에 단계 진행 버튼 없음');
+  ok(barBk.indexOf('다시 시작') >= 0, '파산 바 문구');
+
+  var bk = E.render.bankrupt(sBk);
+  ok(bk.indexOf('파산') >= 0, '파산 모달 제목');
+  ok(bk.indexOf('1세트 · 1게임') >= 0, '파산 모달에 어느 세트·게임이었는지');
+  ok(bk.indexOf('다음 게임에 베팅할 수 없') >= 0, '칩 0 파산 사유 문구');
+  ok(bk.indexOf('마지막 1게임') >= 0, '파산 모달에 마지막 판 태그');
+  ok(bk.indexOf(sBk.lastGame.winnerFull) >= 0, '파산 모달에 마지막 판 승자 족보');
+  ok(bk.indexOf('총 배팅') >= 0 && bk.indexOf('회수') >= 0, '파산 모달에 마지막 판 총 배팅/회수');
+  ok(bk.indexOf('data-act="restart"') >= 0, '파산 모달에는 다시 시작 버튼');
+  ok(bk.indexOf('data-act="next"') < 0 && bk.indexOf('data-act="repay"') < 0 && bk.indexOf('data-act="close"') < 0,
+    '파산 모달에 계속 진행·상환·닫기 버튼이 없다');
+
+  /* 파산 확정 뒤에는 어떤 조작도 상태를 되돌리지 못한다 */
+  eq(E.nextGame(g), null, '파산 뒤 nextGame 불가');
+  eq(E.advance(g), null, '파산 뒤 advance 불가');
+  eq(E.placeBet(g, 0, 10), 0, '파산 뒤 베팅 불가');
+  eq(E.allIn(g, 0), 0, '파산 뒤 올인 불가');
+  eq(E.clearStageBets(g), 0, '파산 뒤 베팅 초기화 불가');
+  eq(E.repaySet(g), null, '파산 뒤 상환 불가');
+  eq(g.status, 'bankrupt', '파산 상태 유지');
+  eq(g.gameIndex, 1, '파산 뒤에도 게임 번호 그대로');
+  eq(cardKey(g), handsBefore, '파산 뒤에도 핸드가 바뀌지 않는다');
+
+  /* 13-2. 세트 마지막(5번째) 게임에서 올인 실패 → 상환 불가 → 결과 확인 시 파산.
+   * v9는 이 경우에도 setcleared로 넘어갔다. */
+  var g2 = E.createGame({ difficulty: 'easy', seed: lose.seed, samples: 1000 });
+  g2.gameIndex = 5;
+  E.allIn(g2, lose.index);
+  E.advance(g2); E.advance(g2); E.advance(g2);
+  eq(g2.stage, 4, '5게임 리버');
+  eq(g2.chips, 0, '5게임 올인 실패로 칩 0');
+  var s2r = E.snapshot(g2);
+  ok(E.render.bar(s2r).indexOf('세트 정산 확인 →') >= 0, '5게임 버튼은 세트 정산 확인 →');
+  eq(E.nextGame(g2), 'bankrupt', '5게임 결과 확인 시 상환 부족이면 바로 파산');
+  eq(g2.status, 'bankrupt', 'status = bankrupt (setcleared 아님)');
+  eq(g2.bankruptReason, 'repay', '파산 사유 = repay (상환 실패)');
+  var s2 = E.snapshot(g2);
+  var bar2 = E.render.bar(s2);
+  ok(bar2.indexOf('파산') >= 0 && bar2.indexOf('다시 시작') >= 0, '파산 바 + 다시 시작');
+  ok(bar2.indexOf('data-act="next"') < 0 && bar2.indexOf('data-act="repay"') < 0, '계속·상환 버튼 없음');
+  var bk2 = E.render.bankrupt(s2);
+  ok(bk2.indexOf('파산') >= 0, '파산 모달');
+  ok(bk2.indexOf('300칩 부족') >= 0, '부족 금액 300칩');
+  ok(bk2.indexOf('마지막 5게임') >= 0, '마지막 5게임 요약');
+  ok(bk2.indexOf('data-act="restart"') >= 0, '다시 시작 버튼');
+  eq(E.nextGame(g2), null, '파산 뒤 nextGame 불가');
+  eq(E.repaySet(g2), null, '파산 뒤 repaySet 불가 (setcleared가 아니라서)');
+  eq(g2.status, 'bankrupt', '파산 상태 유지');
+  eq(g2.setIndex, 1, '다음 세트로 넘어가지 않는다');
+
+  /* 13-3. 세트 마지막 게임에서 칩이 남아 있어도 상환액보다 적으면 파산 */
+  var g3 = E.createGame({ difficulty: 'easy', seed: 'last-short-v10', samples: 1000 });
+  g3.gameIndex = 5;
+  E.advance(g3); E.advance(g3); E.advance(g3);
+  eq(g3.stage, 4, '5게임 리버 (베팅 없음)');
+  g3.chips = E.repaymentForSet(1) - 50;
+  eq(E.nextGame(g3), 'bankrupt', '250칩 < 상환액 300 → 파산');
+  eq(g3.bankruptReason, 'repay', '사유 repay');
+  var bk3 = E.render.bankrupt(E.snapshot(g3));
+  ok(bk3.indexOf('50칩 부족') >= 0, '50칩 부족 표시');
+  eq(E.repaySet(g3), null, '파산 뒤 상환 불가');
+
+  /* 13-4. 칩 0이어도 올인한 핸드가 리버에서 이기면 회수로 회복 → 정상적으로 다음 게임 */
+  var win = findSeed(function (w) { return w.length ? w[0] : null; }, 'easy');
+  ok(!!win, '이길 핸드가 있는 시드 준비');
+  var g4 = E.createGame({ difficulty: 'easy', seed: win.seed, samples: 1000 });
+  eq(E.allIn(g4, win.index), E.START_CHIPS, '우승 핸드에 올인');
+  eq(g4.chips, 0, '올인 직후 0칩');
+  E.advance(g4); E.advance(g4); E.advance(g4);
+  ok(g4.chips > 0, '리버 우승으로 회수 → 칩 회복');
+  eq(g4.status, 'playing', '리버 직후 playing');
+  eq(E.nextGame(g4), 'next', '회복했으면 다음 게임으로 정상 진행 (오탐 파산 없음)');
+  eq(g4.status, 'playing', '다음 게임 playing');
+  eq(g4.gameIndex, 2, '게임 2/5');
+  eq(g4.stage, 1, '새 게임 1차부터');
+  eq(g4.bankruptReason, null, '파산 사유 초기화');
+})();
+
 /* ------------------------------------------------------------ 요약 */
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — 통과 ' + pass + ' / 실패 ' + fail);
 if (fail) {
