@@ -950,7 +950,7 @@
         '<span class="rcards">' + miniCards(h.cards) + '</span>' +
         '<span class="rlabel">' + handLabelFull(h.score) +
         (h.winner ? '<b class="tag">' + (split ? '적중 · 나눔' : '적중') + '</b>' : '') + '</span>' +
-        '<span class="rret">' + (h.winner ? (staked ? signed(h.ret) : '—') : (staked ? signed(-staked) : '—')) + '</span>' +
+        '<span class="rret">' + (h.ret > 0 ? '회수 ' + fmt(h.ret) : (staked > 0 ? '회수 0' : '—')) + '</span>' +
         '</div>' +
         (staked > 0
           ? '<div class="rstages">' + cells + '</div>'
@@ -974,7 +974,7 @@
       '</div>' +
       '</div>' +
       '<div class="rrows">' + resultRowsHtml(s) + '</div>' +
-      '<p class="result-note">커뮤니티 5장과 핸드 2장을 겹쳐 최종 족보를 확인하세요. 칸은 <b>단계 · 건 칩 × 그때 배당 → 회수</b>, 아래는 그 단계 손익입니다.</p>' +
+      '<p class="result-note">커뮤니티 5장과 핸드 2장을 겹쳐 최종 족보를 확인하세요. 핸드 오른쪽은 그 핸드의 <b>회수</b>(미적중은 0), 칸은 <b>단계 · 건 칩 × 그때 배당 → 회수</b>, 아래는 그 단계 손익입니다.</p>' +
       '</section>';
   }
 

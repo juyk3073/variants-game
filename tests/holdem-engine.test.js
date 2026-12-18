@@ -601,6 +601,45 @@ group('10. 리버 결과 화면');
   var winLabel = E.handLabelFull(s.hands[s.winners[0]].score);
   ok(html.indexOf(winLabel) >= 0, '승자 족보 이름 표시 (' + winLabel + ')');
 
+  /* v12: 핸드 행 오른쪽은 부호 없는 회수 기준 (적중 '회수 N' · 미적중 '회수 0' · 베팅 없음 '—') */
+  function rretTexts(resultHtml) {
+    return (resultHtml.match(/<span class="rret">[^<]*<\/span>/g) || []).map(function (x) {
+      return x.replace(/<[^>]+>/g, '');
+    });
+  }
+  function expectedRret(h) {
+    var staked = h.bets[0] + h.bets[1] + h.bets[2];
+    return h.ret > 0 ? '회수 ' + E.fmt(h.ret) : (staked > 0 ? '회수 0' : '—');
+  }
+  var rret = rretTexts(html);
+  eq(rret.length, s.hands.length, '모든 핸드 행에 회수 표기');
+  eq(rret, s.hands.map(expectedRret), '핸드 오른쪽 = 회수 기준 (적중 회수 N · 미적중 회수 0 · 베팅 없음 —)');
+  ok(rret.every(function (t) { return !/[+\-]/.test(t); }), '핸드 회수 표기에 +/− 부호 없음');
+  ok(rret.some(function (t) { return /^회수 0$/.test(t); }), '미적중 핸드 표기 = 회수 0');
+  ok(rret.some(function (t) { return t === '—'; }), '베팅 없는 핸드 표기 = —');
+  ok(html.indexOf('→ ' + E.fmt(h0.ret)) >= 0 || h0.ret === 0, '단계 칸의 회수는 그대로 유지');
+
+  /* 적중·미적중 핸드 양쪽에 베팅한 판에서 두 표기가 함께 나온다 */
+  var probe = E.createGame({ difficulty: 'normal', seed: 'result-ui', samples: 2500 });
+  E.advance(probe); E.advance(probe); E.advance(probe);
+  var pwin = E.snapshot(probe);
+  var wi = pwin.winners[0], li = -1;
+  for (var pi = 0; pi < pwin.hands.length; pi++) {
+    if (pwin.winners.indexOf(pi) < 0) { li = pi; break; }
+  }
+  ok(li >= 0, '같은 시드에 미적중 핸드 존재');
+  var gl = E.createGame({ difficulty: 'normal', seed: 'result-ui', samples: 2500 });
+  E.placeBet(gl, wi, 60);
+  E.placeBet(gl, li, 50);
+  E.advance(gl); E.advance(gl); E.advance(gl);
+  var sl = E.snapshot(gl);
+  var hitTxt = rretTexts(E.render.result(sl))[wi];
+  var missTxt = rretTexts(E.render.result(sl))[li];
+  eq(hitTxt, '회수 ' + E.fmt(sl.hands[wi].ret), '적중 핸드 행 = 회수 ' + E.fmt(sl.hands[wi].ret));
+  eq(missTxt, '회수 0', '미적중 핸드 행 = 회수 0');
+  ok(hitTxt.indexOf('+') < 0 && hitTxt.indexOf('-') < 0, '적중 행에 부호 없음');
+  ok(E.render.result(sl).indexOf('회수 ' + E.fmt(sl.hands[wi].ret)) >= 0, '상단 요약·행 표기가 같은 회수 기준');
+
   /* 테이블 전체(보드+결과+핸드)에도 결과가 남는다 */
   eq((play.match(/class="slot on"/g) || []).length, 5, '플레이 화면에 공개된 커뮤니티 5장');
   ok(play.indexOf('class="result"') >= 0, '플레이 화면에 결과 패널이 함께 있다');
