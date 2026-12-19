@@ -1,20 +1,23 @@
-/* 홀덤 다중 핸드 베팅 — 밸런스 시뮬레이터 (v20: 난이도 × 단계 고정 배율 + 난이도별 빚)
+/* 홀덤 다중 핸드 베팅 — 밸런스 시뮬레이터 (v21: 생존 핸드 수 K 기반 유동 공통 배율 + 난이도별 빚)
  * 실행: node tests/holdem-balance-sim.js [easy|normal4|normal|hell|all] [실행수]
  *
- * v20 규칙
- *  - 배율: FIXED_ODDS[difficulty][stage] — 같은 단계의 모든 살아 있는 핸드에 같은 고정 배율.
- *    단계별 평균 EV(생존 핸드 평균 승률 × 배율)가 0.95~0.98이 되도록 정했다(measureAverageEv로 실측).
- *  - 빚: 난이도별 REPAY_BASE(135/800/2000/3800) × 1.20^(세트-1). 10세트 총액 3,505 / 20,765 /
- *    51,910 / 98,635칩으로 각 난이도의 '시작 칩 × 1차 배율'(1회 올인 승리 최대 칩 1,950 / 3,900 /
- *    5,750 / 8,550칩)을 넘으므로, 첫 판 1차 올인 1승 후 10세트 무베팅 존버(전략 D)는 수학적으로 0%다.
- *  - 한 판 베팅 핸드 상한 maxBetHands(n) = floor(n/2) (쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4),
- *    플랍·턴 승률 0 탈락, 1핸드 생존 시 '승리 확정' 즉시 리버 정산 규칙은 엔진 그대로 쓴다.
+ * v21 규칙
+ *  - 배율: stageOdds(stage, K) = floor(K × STAGE_FACTOR[stage] × 100) / 100
+ *    K = 그 단계에서 살아 있는(승률 > 0) 핸드 수, STAGE_FACTOR = [0, 0.96, 0.86, 0.78].
+ *    같은 단계의 살아 있는 모든 핸드에 같은 배율 하나가 붙고, 탈락한 핸드는 K에서 빠진다.
+ *    1차는 K = N(전 핸드 생존), 2차·3차는 탈락 핸드를 뺀 K개 기준.
+ *  - K = 1(승리 확정)이면 배율 없음(null) + 자동 리버 정산 — 엔진 그대로.
+ *  - 한 판 베팅 핸드 상한 maxBetHands(n) = floor(n/2) (쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4) 유지.
+ *  - 빚(사용자 확정 공식): 총 빚 = round(1승 최대금액 × N) — 1승 최대금액 = 시작 칩 1,000 × 1차 배율
+ *    (쉬움 1,920 · 보통 3,840 · 어려움 5,760 · 매우 어려움 8,640칩) × N(2·4·6·9)
+ *    = 3,840 / 15,360 / 34,560 / 77,760칩. 1~10세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
+ *    10세트에 잔차를 더해 합계 = 총 빚. (엔진 repaymentSchedule·targetTotalDebt 그대로 사용)
  *
  * 검증 전략
- *  A. 무작위 / 약한 패 베팅 — 완주율이 아주 낮아야 한다(0~15%).
- *  B. 1차·2차 패스 후 3차에만 몰빵 — 필승법이 아니어야 한다.
- *  C. 실력/빈틈 찾기 — 1차는 강한 출발 핸드(Chen 점수) 선별, 2·3차는 실제 승률 × 고정 배율 > 1.0인
- *     +EV 빈틈에 적정 비율(10%)로 진입. 난이도 순(쉬움 > 보통 > 어려움 > 매우 어려움)으로 합리적인 완주율.
+ *  A. 무작위 / 약한 패 베팅 — 완주율이 아주 낮아야 한다.
+ *  B. 1차·2차 패스 후 3차에만 몰빵 / 3차 생존 핸드 균등 분산(1/K 양방 시도) — 0%여야 한다.
+ *  C. 실력/빈틈 찾기 — 1차는 강한 출발 핸드(Chen 점수) 선별, 2·3차는 실제 승률 × 그 단계 공통 배율 ≥ 1.0인
+ *     +EV 빈틈에 적정 비율(10%)로 진입. 난이도 순(쉬움 > 보통 > 어려움 > 매우 어려움)으로 합리적 완주율.
  *  D. 첫 판 1차 올인 → 이기면 10세트 끝까지 무베팅 존버 — 수학적으로 10세트 클리어 불가(0%).
  *  보조: B-켈리(3차에만 켈리 비율), C+켈리(2·3차를 켈리 비율로 — 이론 상한).
  */
@@ -77,7 +80,7 @@ function kellyBet(g, cfg) {
   var cur = g.stage;
   var alive = aliveIdx(g);
   if (!alive.length) return 0;
-  var odds = E.stageOdds(g.difficulty, cur);
+  var odds = E.stageOdds(cur, alive.length);   /* v21: 생존 핸드 수 K 기준 유동 공통 배율 */
   var cand = alive.map(function (i) {
     return { i: i, ev: g.hands[i].prob * odds, o: odds };
   }).filter(function (x) { return x.ev >= (cfg.evMin || 1.0); })
@@ -136,6 +139,30 @@ function makeStrategy(name) {
       E.allIn(g, best);
     } };
   }
+  if (name === 'B_turn_split') {
+    /* 3차 생존 핸드 균등 분산(1/K 양방 시도) — v20의 ×3.90 고정 배율에서는 1/3씩 걸면 +30% 확정이었다.
+     * v21에서는 ×0.78 × K라 K개에 1/K씩 걸어도 회수율이 0.78(손실). 상한(maxBetHands)이 막으면
+     * 앞의 상한 핸드 수만큼만 1/K씩 걸린다. */
+    return { label: 'B 3차 생존 1/K 균등(양방)', play: function (g) {
+      if (g.stage !== 3) return;
+      var alive = aliveIdx(g);
+      if (alive.length < 2) return;
+      var each = Math.floor(g.chips / alive.length);
+      if (each < 1) return;
+      for (var i = 0; i < alive.length; i++) E.placeBet(g, alive[i], each);
+    } };
+  }
+  if (name === 'B23_split') {
+    /* 2·3차 생존 핸드 1/K 균등 분산(양방 시도) */
+    return { label: 'B 2·3차 생존 1/K 균등(양방)', play: function (g) {
+      if (g.stage !== 2 && g.stage !== 3) return;
+      var alive = aliveIdx(g);
+      if (alive.length < 2) return;
+      var each = Math.floor(g.chips / alive.length);
+      if (each < 1) return;
+      for (var i = 0; i < alive.length; i++) E.placeBet(g, alive[i], each);
+    } };
+  }
   if (name === 'B_turn_kelly') {
     return { label: 'B- 3차만 켈리(보조)', play: function (g) {
       if (g.stage !== 3) return;
@@ -143,7 +170,7 @@ function makeStrategy(name) {
     } };
   }
   if (name === 'C_skill') {
-    /* 1차: Chen 상위 강한 패(≥4.5)에 +10%. 2·3차: 생존 핸드 중 최고 EV(승률×고정배율)가 1.0 이상이면 +10% */
+    /* 1차: Chen 상위 강한 패(≥4.5)에 +10%. 2·3차: 생존 핸드 중 최고 EV(승률 × 공통 배율)가 1.0 이상이면 +10% */
     return { label: 'C 실력/빈틈(Chen + EV빈틈 10%)', play: function (g) {
       var cur = g.stage;
       if (cur === 1) {
@@ -153,7 +180,7 @@ function makeStrategy(name) {
       }
       var alive = aliveIdx(g);
       if (!alive.length) return;
-      var odds = E.stageOdds(g.difficulty, cur);
+      var odds = E.stageOdds(cur, alive.length);   /* v21: K × 단계 계수(내림) */
       var best = -1, bestEv = 0;
       for (var a = 0; a < alive.length; a++) {
         var i = alive[a];
@@ -236,35 +263,64 @@ function run(strat, opts) {
   return res;
 }
 
-/* ------------------------------------------- 평균 EV 실측 (생존 핸드 기준) */
+/* ------------------------------------------- 평균 EV 실측 (생존 핸드 기준, v21 유동 배율)
+ *  - 단계마다 실제 딜의 K(생존 핸드 수)로 stageOdds(stage, K)를 구해, 생존 핸드의
+ *    EV = 승률 × 그 단계 공통 배율 을 핸드별로 평균한다. K=1(승리 확정) 딜은 베팅이
+ *    없으므로 따로 센다.
+ *  - uniformReturn = K개 생존 핸드에 똑같이 1/K씩 나눠 걸었을 때의 회수율 = 단계 계수
+ *    (동률·탈락 없이 승률 합 1이면 정확히 계수). 계수 < 1 → 양방 불가능. */
 function measureAverageEv(difficulty, deals) {
   deals = deals || 6000;
   var N = E.DIFFICULTIES[difficulty].hands;
-  var st = [
-    { pSum: 0, n: 0, deals: 0 },
-    { pSum: 0, n: 0, deals: 0 },
-    { pSum: 0, n: 0, deals: 0 }
-  ];
-  /* 1차: 모든 핸드 생존, 승률 합 = 1 → 핸드당 평균 승률 = 1/N (수식) */
+  var st = [];
+  for (var s = 0; s < 3; s++) st.push({ pSum: 0, evSum: 0, n: 0, deals: 0, aliveSum: 0, oddsSum: 0, decided: 0, uniformSum: 0 });
+  /* 1차: 모든 핸드 생존 K=N, 모든 핸드 승률 합 1 → 핸드당 평균 승률 1/N, 배율 = stageOdds(1,N) */
   st[0].pSum = 1; st[0].n = N; st[0].deals = 1;
+  st[0].aliveSum = N;
+  st[0].oddsSum = E.stageOdds(1, N);
+  st[0].evSum = E.stageOdds(1, N) * 1;   /* Σ p_i × odds = 1 × odds, 핸드 n=N → 평균 EV = odds × (1/N) */
+  st[0].uniformSum = E.stageOdds(1, N) / N;  /* 1/N씩 균등: 회수율 = odds/N = 계수 */
+
   for (var k = 0; k < deals; k++) {
     var g = E.createGame({ difficulty: difficulty, seed: 'ev-' + difficulty + '-' + k });
-    E.advance(g); /* 플랍: updateStage가 전수 조사로 정확한 prob를 채운다 */
-    for (var i2 = 0; i2 < N; i2++) if (g.hands[i2].prob > 0) { st[1].pSum += g.hands[i2].prob; st[1].n++; }
+    E.advance(g); /* 플랍 */
+    var i2, K2 = 0;
+    for (i2 = 0; i2 < N; i2++) if (g.hands[i2].prob > 0) K2++;
+    var o2 = E.stageOdds(2, K2);
     st[1].deals++;
+    st[1].aliveSum += K2;
+    if (K2 <= 1) st[1].decided++;
+    else {
+      st[1].oddsSum += o2;
+      for (i2 = 0; i2 < N; i2++) if (g.hands[i2].prob > 0) { st[1].pSum += g.hands[i2].prob; st[1].n++; st[1].evSum += g.hands[i2].prob * o2; }
+      st[1].uniformSum += o2 / K2;
+    }
     E.advance(g); /* 턴 */
-    for (var i3 = 0; i3 < N; i3++) if (g.hands[i3].prob > 0) { st[2].pSum += g.hands[i3].prob; st[2].n++; }
+    var i3, K3 = 0;
+    for (i3 = 0; i3 < N; i3++) if (g.hands[i3].prob > 0) K3++;
+    var o3 = E.stageOdds(3, K3);
     st[2].deals++;
+    st[2].aliveSum += K3;
+    if (K3 <= 1) st[2].decided++;
+    else {
+      st[2].oddsSum += o3;
+      for (i3 = 0; i3 < N; i3++) if (g.hands[i3].prob > 0) { st[2].pSum += g.hands[i3].prob; st[2].n++; st[2].evSum += g.hands[i3].prob * o3; }
+      st[2].uniformSum += o3 / K3;
+    }
   }
   var out = [];
   for (var s = 1; s <= 3; s++) {
-    var meanP = st[s - 1].pSum / st[s - 1].n;
-    var odds = E.stageOdds(difficulty, s);
+    var q = st[s - 1];
+    var bettable = s === 1 ? 1 : (q.deals - q.decided);
     out.push({
-      stage: s, odds: odds,
-      meanProb: s === 1 ? 1 / N : meanP,
-      aliveAvg: s === 1 ? N : st[s - 1].n / Math.max(1, st[s - 1].deals - (s === 1 ? 1 : 0)),
-      ev: odds * meanP
+      stage: s,
+      oddsAvg: s === 1 ? E.stageOdds(1, N) : (bettable > 0 ? q.oddsSum / bettable : 0),
+      meanProb: s === 1 ? 1 / N : (q.n > 0 ? q.pSum / q.n : 0),
+      aliveAvg: q.aliveSum / q.deals,
+      ev: s === 1 ? E.stageOdds(1, N) / N : (q.n > 0 ? q.evSum / q.n : 0),
+      uniformReturn: s === 1 ? E.stageOdds(1, N) / N : (bettable > 0 ? q.uniformSum / bettable : 0),
+      decidedDeals: q.decided,
+      deals: s === 1 ? 1 : q.deals
     });
   }
   return out;
@@ -272,7 +328,7 @@ function measureAverageEv(difficulty, deals) {
 
 var STRATEGY_NAMES = [
   'A_random_allin', 'A_random_50', 'A_weak_allin',
-  'B_turn_allin', 'B_turn_kelly',
+  'B_turn_allin', 'B_turn_split', 'B23_split', 'B_turn_kelly',
   'C_skill', 'C_kelly',
   'D_first_allin_oracle', 'D_first_allin_chen'
 ];
@@ -287,25 +343,29 @@ if (require.main === module) {
   var modes = arg === 'all' ? ['easy', 'normal4', 'normal', 'hell'] : [arg];
   var runs = process.argv[3] ? Number(process.argv[3]) : 200;
 
-  console.log('홀덤 다중 핸드 베팅 v20 — 밸런스 시뮬레이션');
+  console.log('홀덤 다중 핸드 베팅 v21 — 밸런스 시뮬레이션');
   console.log('시작 칩 ' + START + ' · 5게임 = 1세트 · 10세트 상환 · 한 판 베팅 핸드 상한 floor(N/2)');
-  console.log('고정 배율(난이도별 1차/2차/3차): ' + E.DIFFICULTY_KEYS.map(function (k) {
-    var o = E.FIXED_ODDS[k]; return k + ' ' + o[1].toFixed(2) + '/' + o[2].toFixed(2) + '/' + o[3].toFixed(2);
+  console.log('단계 계수(1차/2차/3차): ' + E.STAGE_FACTOR.slice(1).map(function (f) { return f.toFixed(2); }).join('/') +
+    ' → 배율 = 내림(K × 계수) · K = 그 단계 생존 핸드 수');
+  console.log('K별 1차/2차/3차 배율: ' + [2, 3, 4, 6, 9].map(function (k) {
+    var o = E.oddsTableForK(k);
+    return 'K=' + k + ' ' + o[0].toFixed(2) + '/' + o[1].toFixed(2) + '/' + o[2].toFixed(2);
   }).join(' · '));
 
   modes.forEach(function (mode) {
     var d = E.DIFFICULTIES[mode];
     var sched = E.repaymentSchedule(mode);
     var total = E.totalDebt(mode);
-    var oneWin = START * E.stageOdds(mode, 1);
+    var oneWin = START * E.stageOdds(1, d.hands);
     console.log('\n=== ' + mode + ' ' + d.label + '(' + d.hands + '쌍) ===');
     console.log('빚 상환표: ' + sched.join(' → ') + '  (총 ' + total + '칩)');
     console.log('시작 칩 × 1차 배율 = 1회 올인 승리 최대 칩 ' + oneWin + '칩 → 총 빚의 ' + (total / oneWin).toFixed(2) + '배 (D 0% 조건: 총 빚 > 1회 올인 승리 → ' + (total > oneWin) + ')');
 
     var evs = measureAverageEv(mode, 6000);
-    console.log('평균 EV 실측(생존 핸드 평균 승률 × 고정 배율, 6,000판 전수조사):');
+    console.log('평균 EV 실측(생존 핸드 승률 × 그 단계 공통 배율, 6,000판 전수조사):');
     evs.forEach(function (e) {
-      console.log('  ' + e.stage + '차: 배율 ×' + e.odds.toFixed(2) + ' · 평균 승률 ' + (e.meanProb * 100).toFixed(2) + '% · 생존 핸드 평균 ' + e.aliveAvg.toFixed(3) + '개 → 평균 EV ' + e.ev.toFixed(4));
+      console.log('  ' + e.stage + '차: 평균 배율 ×' + e.oddsAvg.toFixed(2) + ' · 생존 핸드 평균 승률 ' + (e.meanProb * 100).toFixed(2) + '% · 생존 핸드 평균 ' + e.aliveAvg.toFixed(3) + '개 → 평균 EV ' + e.ev.toFixed(4) +
+        ' · 1/K 균등 회수율 ' + e.uniformReturn.toFixed(4) + (e.stage > 1 ? ' · 승리 확정(K=1) 딜 ' + e.decidedDeals + '/' + e.deals : ''));
     });
 
     STRATEGY_NAMES.forEach(function (name) {

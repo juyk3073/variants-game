@@ -255,7 +255,7 @@ body {
   border-color: transparent;
 }
 
-/* v20: 이번 단계 공통 고정 배율 배지 (HUD 단계 줄) */
+/* v21: 이번 단계 공통 배율 배지 — 생존 핸드 수 K에 따라 유동 (예: 공통 배율 ×2.34 (3핸드)) */
 .stage-odds {
   flex: none;
   display: inline-flex;
@@ -271,6 +271,7 @@ body {
 }
 .stage-odds i { font-style: normal; opacity: 0.85; }
 .stage-odds b { font-family: var(--mono); font-weight: 700; font-size: 11.5px; }
+.stage-odds em { font-style: normal; font-family: var(--mono); font-weight: 600; font-size: 10px; opacity: 0.85; }
 
 /* ------------------------------------------------------------------ 뷰 */
 .view { flex: 1 1 auto; padding: 10px 0 14px; }
@@ -1389,6 +1390,7 @@ body {
   .bet-count { padding: 3px 6px; font-size: 9.5px; }
   .stage-odds { padding: 3px 6px; font-size: 9.5px; }
   .stage-odds b { font-size: 10.5px; }
+  .stage-odds em { font-size: 9px; }
   .pcards { gap: 4px; }
 }
 

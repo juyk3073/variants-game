@@ -1,4 +1,25 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v20
+/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v21
+ * v21: 생존 핸드 수 K 기반 유동 공통 배율 — 배율 = 내림(K × 단계 계수).
+ *     ① 같은 단계의 모든 살아 있는 핸드(K개)에 똑같은 배율 하나가 붙되, 그 배율이
+ *        난이도 고정값이 아니라 '살아 있는 핸드 수 K × 단계 계수'로 매 단계 유동적으로
+ *        바뀐다. 탈락한 핸드는 K에서 빠지므로 핸드가 죽을수록 배율도 즉시 내려간다.
+ *        단계 계수 STAGE_FACTOR = [0, 0.96, 0.86, 0.78] (1차 · 2차 · 3차 공통).
+ *          · 1차(프리플랍): K = N, 계수 0.96 → 쉬움 ×1.92 · 보통 ×3.84 · 어려움 ×5.76 · 매우 어려움 ×8.64
+ *          · 2차(플랍): 계수 0.86 → K=6이면 ×5.16, K=3이면 ×2.58
+ *          · 3차(턴): 계수 0.78 → K=3이면 ×2.34 (v20 고정 ×3.90이면 3핸드 1/3씩 걸어
+ *            +30% 확정이던 양방 필승법이 0.78배(손실)로 원천 차단된다)
+ *        소수 둘째 자리 처리는 내림(Math.floor(K × 정수계수) / 100) — 반올림으로
+ *        K × 배율 > K가 되어 양방이 열리는 일까지 막는다. 하한·상한 없음.
+ *     ② v20의 난이도×단계 고정 배율 FIXED_ODDS는 없앴다. 1차는 승률 계산 없이
+ *        K=N × 0.96, 2·3차는 남은 커뮤니티 카드 전수 조사로 승률을 구해 '탈락(승률 0)'과
+ *        '승리 확정(생존 핸드 1개)' 판정에만 쓴다(배율 산출에는 미사용, 확률·승률 비노출).
+ *     ③ 1핸드만 생존(K = 1)이면 기존과 같이 승리 확정(배율 null) + 자동 리버 정산.
+ *        한 판 베팅 핸드 한도 maxBetHands(n) = floor(n/2)도 그대로 유지한다.
+ *     ④ v21 빚 상환표 — 사용자 확정 공식: 1승 최대금액 × N(쌍 수)을 총 빚으로 하고
+ *        세트마다 +20%씩 등비 배분(1승 최대 1,920/3,840/5,760/8,640 → 총 빚 3,840/15,360/34,560/77,760칩).
+ *        tests/holdem-balance-sim.js · documents/holdem-bettor/balance-sim-v21.txt 참고.
+ *     ⑤ UI — HUD 배지 '공통 배율 ×2.34 (3핸드)'처럼 K에 따라 유동적으로 바뀌는 배율을
+ *        보여 주고, 시작 화면·도움말에 '생존 핸드 수 × 단계 계수'와 K별 예시 배율표를 안내.
  * v20: 배당을 '난이도 × 단계 공통 고정 배율'로 전면 개편 + 난이도별 빚 상환표.
  *     ① 핸드별 승률 기반 개별 배율(oddsFor 동적 계산)을 없앴다. 같은 단계의 모든
  *        살아 있는 핸드에 똑같은 고정 배율 FIXED_ODDS[difficulty][stage]이 붙는다.
@@ -118,15 +139,21 @@
   var GAMES_PER_SET = 5;      // 한 세트 = 5게임
 
   var START_CHIPS = 1000;     // 시작 칩
-  /* v20: 난이도별 빚 상환표 — 고정 배율 규모에 맞춰 난이도별로 분리·상향했다.
-   * 시작 칩 × 1차 고정 배율(첫 판 1차 올인 1승 시 최대 칩: 1,950 / 3,900 / 5,750 / 8,550)을
-   * 10세트 총액이 넘으므로 '1승 후 무베팅 존버'는 상환을 채울 수 없다.
-   *    쉬움(2쌍)      135 → 160 → 195 → 235 → 280 → 335 → 405 → 485 → 580 → 695   (총 3,505)
-   *    보통(4쌍)      800 → 960 → 1,150 → 1,380 → 1,660 → 1,990 → 2,390 → 2,865 → 3,440 → 4,130 (총 20,765)
-   *    어려움(6쌍)    2,000 → 2,400 → 2,880 → 3,455 → 4,145 → 4,975 → 5,970 → 7,165 → 8,600 → 10,320 (총 51,910)
-   *    매우 어려움(9쌍) 3,800 → 4,560 → 5,470 → 6,565 → 7,880 → 9,455 → 11,345 → 13,615 → 16,340 → 19,605 (총 98,635)
-   * tests/holdem-balance-sim.js·documents/holdem-bettor/balance-sim-v20.txt 참고. */
-  var REPAY_BASE = { easy: 135, normal4: 800, normal: 2000, hell: 3800 };
+  /* v21 확정 빚 공식 (사용자 지시) — 하드코딩 없이 공식으로 계산한다.
+   *   1승 최대금액(maxOneWin) = 시작 칩 1,000 × 1차 배율 = 1,000 × (N × 0.96)
+   *     쉬움 1,920 · 보통 3,840 · 어려움 5,760 · 매우 어려움 8,640칩
+   *   총 빚 = 1승 최대금액 × N  (쉬움 ×2 · 보통 ×4 · 어려움 ×6 · 매우 어려움 ×9)
+   *     쉬움 3,840 · 보통 15,360 · 어려움 34,560 · 매우 어려움 77,760칩
+   *   이 총 빚을 10세트에 세트마다 +20%(REPAY_GROWTH = 1.20)씩 커지게 등비 배분:
+   *     base = 총 빚 / Σ_{i=0}^{9} 1.2^i (≈ 25.958682112)
+   *     세트별 = round(base × 1.2^(세트-1) / 5) × 5, 10세트에 잔차를 더해 합계 = 총 빚.
+   *   결과 상환표:
+   *     쉬움(2쌍)      150 → 180 → 215 → 255 → 305 → 370 → 440 → 530 → 635 → 760   (총 3,840)
+   *     보통(4쌍)      590 → 710 → 850 → 1,020 → 1,225 → 1,470 → 1,765 → 2,120 → 2,545 → 3,065 (총 15,360)
+   *     어려움(6쌍)    1,330 → 1,600 → 1,915 → 2,300 → 2,760 → 3,315 → 3,975 → 4,770 → 5,725 → 6,870 (총 34,560)
+   *     매우 어려움(9쌍) 2,995 → 3,595 → 4,315 → 5,175 → 6,210 → 7,455 → 8,945 → 10,735 → 12,880 → 15,455 (총 77,760)
+   *   총 빚 > 1승 최대금액이므로 '첫 판 1차 올인 1승 후 무베팅 존버'는 0%.
+   *   tests/holdem-balance-sim.js·documents/holdem-bettor/balance-sim-v21.txt 참고. */
   var REPAY_GROWTH = 1.20;    // 세트마다 상환액 증가율 (난이도 공통)
 
   /* v17: 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍 (normal 키는 기존 6쌍 호환 유지) */
@@ -140,26 +167,22 @@
 
   var STAGES = [
     null,
-    { key: 'preflop', no: 1, short: '1차', name: '1차 · 프리플랍', hint: '핸드 2장만 보고 베팅 · 가장 높은 고정 배율' },
-    { key: 'flop',    no: 2, short: '2차', name: '2차 · 플랍',    hint: '커뮤니티 3장 공개 · 1차보다 낮은 고정 배율' },
-    { key: 'turn',    no: 3, short: '3차', name: '3차 · 턴',      hint: '커뮤니티 4장 공개 · 가장 낮은 고정 배율' }
+    { key: 'preflop', no: 1, short: '1차', name: '1차 · 프리플랍', hint: '핸드 2장만 보고 베팅 · 계수 0.96' },
+    { key: 'flop',    no: 2, short: '2차', name: '2차 · 플랍',    hint: '커뮤니티 3장 공개 · 계수 0.86' },
+    { key: 'turn',    no: 3, short: '3차', name: '3차 · 턴',      hint: '커뮤니티 4장 공개 · 계수 0.78' }
   ];
 
-  /* v20: 난이도(쌍 수) × 단계 공통 고정 배율.
-   *  - 같은 단계의 모든 살아 있는 핸드에 같은 배율이 붙는다(핸드별 승률 기반 배율 없음).
-   *  - 값의 기준: 그 단계 '살아 있는 평균 핸드'의 EV = 평균 승률 × 배율 ≈ 0.95~1.00
-   *      · 1차: 평균 승률 1/N  → 0.95~0.98 × N
-   *      · 2차: 플랍 생존 핸드 평균 승률 역수 E[생존 수] ≈ 1.995 / 3.963 / 5.877 / 8.558
-   *      · 3차: 턴 생존 핸드 평균 승률 역수 E[생존 수] ≈ 1.841 / 3.122 / 4.042 / 5.039
-   *    평균 핸드는 살짝 -EV이고, 평균보다 강한 패(+EV 빈틈)를 고르면 +EV가 된다.
-   *  - 단계가 올라갈수록 배율이 내려간다(1차 > 2차 > 3차).
+  /* v21: 생존 핸드 수 K 기반 유동 공통 배율.
+   *  - 그 단계에서 살아 있는 핸드 수 K(탈락 핸드 제외) × 단계 계수를 소수 둘째 자리 내림한 값이
+   *    살아 있는 모든 핸드에 똑같이 붙는다.
+   *  - 1차(프리플랍): K = N, 계수 0.96 — 평균 핸드(승률 1/N)의 기대값 0.96, 좋은 패만 +EV.
+   *  - 2차(플랍): 계수 0.86 — 1차와 차이가 뚜렷(어려움 6쌍: 5.76 → 5.16, K가 줄면 더 내려감).
+   *  - 3차(턴): 계수 0.78 — K개에 1/K씩 나눠 걸어도 0.78배(손실). 양방(전 핸드 더치) 불가능.
+   *  - 하한(ODDS_FLOOR) 없음. K=2여도 2 × 0.78 = 1.56 > 1 이라 살아 있는 핸드는 베팅 가능하지만,
+   *    두 핸드에 1/2씩 걸면 회수율 0.78로 손실이다.
    *  - 승률(%)은 화면에 절대 노출하지 않는다. 배율만 보고 판단한다. */
-  var FIXED_ODDS = {
-    easy:    [0, 1.95, 1.90, 1.80],   // 쉬움(2쌍)      평균 EV 0.975 / 0.952 / 0.978
-    normal4: [0, 3.90, 3.80, 3.00],   // 보통(4쌍)      평균 EV 0.975 / 0.959 / 0.961
-    normal:  [0, 5.75, 5.65, 3.90],   // 어려움(6쌍)    평균 EV 0.958 / 0.961 / 0.965
-    hell:    [0, 8.55, 8.20, 4.85]    // 매우 어려움(9쌍) 평균 EV 0.950 / 0.958 / 0.963
-  };
+  var STAGE_FACTOR = [0, 0.96, 0.86, 0.78];   // 1차 · 2차 · 3차 공통 단계 계수
+  var STAGE_FACTOR_PCT = [0, 96, 86, 78];     // 정수 백분율 — 내림 계산에 사용(부동소수 오차 방지)
 
   /* v20: 승률은 게임 흐름에서 몬테카를로로 구하지 않는다(1차는 계산 자체를 안 하고,
    * 플랍·턴은 전수 조사). winProbs의 기본 표본 수는 테스트·밸런스 시뮬레이터가
@@ -884,56 +907,92 @@
   }
 
   /* ------------------------------------------------------------------ 배당 */
-  /* v20: 난이도 × 단계 공통 고정 배율. 모든 살아 있는 핸드에 같은 값이 붙는다. */
-  function stageOdds(difficulty, stage) {
-    var d = FIXED_ODDS[difficulty] ? difficulty : 'normal';
+  /* v21: 생존 핸드 수 K 기반 유동 공통 배율.
+   *   odds = Math.floor(K × 단계 계수 × 100) / 100  (정수 백분율로 계산해 부동소수 오차·반올림 없음)
+   *   - stage: 1~3 / aliveCount(K): 그 단계에서 살아 있는(탈락 제외) 핸드 수.
+   *   - K = 1(승리 확정)이나 범위 밖은 0을 돌려준다 — 승리 확정 핸드는 updateStage가 null로 표시.
+   *   - K × 계수가 소수 둘째 자리에서 내려가므로 K × 배율 ≤ K × 계수 < K (계수 < 1) → 양방 불가능. */
+  function stageOdds(stage, aliveCount) {
     stage = stage | 0;
     if (stage < 1 || stage > 3) return 0;
-    return FIXED_ODDS[d][stage];
+    var k = Math.floor(Number(aliveCount) || 0);
+    if (k <= 1) return 0;
+    return Math.floor(k * STAGE_FACTOR_PCT[stage]) / 100;
+  }
+
+  /* K별 예시 배율 (1차 / 2차 / 3차) — K = 2·3·4·6·9. */
+  function oddsTableForK(k) {
+    return [1, 2, 3].map(function (s) { return stageOdds(s, k); });
   }
 
   /* ---------------------------------------------------------------- 상환액 */
-  function repaymentForSet(setIndex, difficulty) {
-    var d = REPAY_BASE[difficulty] != null ? difficulty : 'normal';
-    if (setIndex < 1) setIndex = 1;
-    if (setIndex > SETS) setIndex = SETS;
-    var raw = REPAY_BASE[d] * Math.pow(REPAY_GROWTH, setIndex - 1);
-    return Math.round(raw / 5) * 5;
+  /* v21 확정 빚 공식 — 자세한 설명은 START_CHIPS 아래 주석 참고. */
+  function geomSum(sets, growth) {
+    if (growth === 1) return sets;
+    return (Math.pow(growth, sets) - 1) / (growth - 1);
+  }
+
+  /* 1승 최대금액 = 시작 칩 × 1차 배율(생존 K=N × 0.96, 내림) */
+  function maxOneWin(difficulty) {
+    var d = DIFFICULTIES[difficulty] ? difficulty : 'normal';
+    return START_CHIPS * stageOdds(1, DIFFICULTIES[d].hands);
+  }
+
+  /* 총 빚 = round(1승 최대금액 × N) — 쉬움 ×2 · 보통 ×4 · 어려움 ×6 · 매우 어려움 ×9 */
+  function targetTotalDebt(difficulty) {
+    var d = DIFFICULTIES[difficulty] ? difficulty : 'normal';
+    return Math.round(maxOneWin(d) * DIFFICULTIES[d].hands);
+  }
+
+  /* 등비 배분의 첫 세트 기준액 = 총 빚 / Σ 1.2^i */
+  function repayBaseFor(difficulty) {
+    return targetTotalDebt(difficulty) / geomSum(SETS, REPAY_GROWTH);
   }
 
   function repaymentSchedule(difficulty) {
-    var out = [];
-    for (var i = 1; i <= SETS; i++) out.push(repaymentForSet(i, difficulty));
+    var d = DIFFICULTIES[difficulty] ? difficulty : 'normal';
+    var base = repayBaseFor(d);
+    var out = [], sum = 0;
+    for (var i = 1; i <= SETS; i++) {
+      var v = Math.round((base * Math.pow(REPAY_GROWTH, i - 1)) / 5) * 5;
+      out.push(v);
+      sum += v;
+    }
+    /* 마지막 세트에 잔차를 더해 10세트 합계 = targetTotalDebt (정확히 일치) */
+    out[SETS - 1] += targetTotalDebt(d) - sum;
     return out;
   }
 
-  function totalDebt(difficulty) {
-    var s = 0, list = repaymentSchedule(difficulty);
-    for (var i = 0; i < list.length; i++) s += list[i];
-    return s;
+  function repaymentForSet(setIndex, difficulty) {
+    var d = DIFFICULTIES[difficulty] ? difficulty : 'normal';
+    if (setIndex < 1) setIndex = 1;
+    if (setIndex > SETS) setIndex = SETS;
+    return repaymentSchedule(d)[setIndex - 1];
   }
 
-  /* 밸런스 튜닝용(시뮬레이터·테스트에서만 사용) */
+  function totalDebt(difficulty) {
+    return targetTotalDebt(difficulty);
+  }
+
+  /* 밸런스 실험용(시뮬레이터·테스트에서만 사용) */
   function configure(o) {
     o = o || {};
-    if (o.repayBase != null) {
-      if (typeof o.repayBase === 'object') {
-        for (var dk in o.repayBase) if (REPAY_BASE[dk] != null && o.repayBase[dk] != null) REPAY_BASE[dk] = o.repayBase[dk];
-      } else {
-        for (var dk2 in REPAY_BASE) if (Object.prototype.hasOwnProperty.call(REPAY_BASE, dk2)) REPAY_BASE[dk2] = o.repayBase;
-      }
-    }
     if (o.repayGrowth != null) REPAY_GROWTH = o.repayGrowth;
-    if (o.fixedOdds) {
-      for (var k in o.fixedOdds) {
-        if (!FIXED_ODDS[k] || !o.fixedOdds[k]) continue;
-        var arr = o.fixedOdds[k];
-        for (var s = 1; s <= 3; s++) if (arr[s] != null) FIXED_ODDS[k][s] = arr[s];
+    if (o.stageFactor) {
+      for (var s = 1; s <= 3; s++) {
+        if (o.stageFactor[s] != null) {
+          STAGE_FACTOR[s] = Number(o.stageFactor[s]);
+          STAGE_FACTOR_PCT[s] = Math.round(STAGE_FACTOR[s] * 100);
+        }
       }
     }
     return {
-      base: JSON.parse(JSON.stringify(REPAY_BASE)), growth: REPAY_GROWTH,
-      fixedOdds: JSON.parse(JSON.stringify(FIXED_ODDS))
+      growth: REPAY_GROWTH,
+      stageFactor: STAGE_FACTOR.slice(),
+      schedule: JSON.parse(JSON.stringify({
+        easy: repaymentSchedule('easy'), normal4: repaymentSchedule('normal4'),
+        normal: repaymentSchedule('normal'), hell: repaymentSchedule('hell')
+      }))
     };
   }
 
@@ -969,6 +1028,8 @@
       decidedEarly: false,    /* v17: 플랍·턴에서 살아 있는 핸드가 1개뿐인 승부 확정 상태 */
       decidedWinner: -1,      /* v17: 승부 확정 시 살아남은 핸드 인덱스 */
       selectedHandIndex: 0,   /* v17: 하단 공통 베팅 바가 베팅할 선택된 핸드 */
+      stageAlive: 0,          /* v21: 현재 단계에서 살아 있는 핸드 수 K */
+      stageOdds: 0,           /* v21: 현재 단계 공통 배율 (승부 확정·리버 정산은 0) */
       log: [],
       setLog: []
     };
@@ -1003,27 +1064,33 @@
     g.bankruptReason = null;
     g.bestStake = 0;
     g.selectedHandIndex = 0;
+    g.stageAlive = 0;
+    g.stageOdds = 0;
     updateStage(g);
   }
 
   /* 현재 공개 상태를 갱신한다.
-   * v20: 배율은 난이도 × 단계 공통 고정 배율(모든 살아 있는 핸드 동일).
-   *   - 1차(프리플랍): 승률 계산 없이 모든 핸드에 1차 고정 배율. 전 핸드 베팅 가능.
+   * v21: 배율은 생존 핸드 수 K × 단계 계수를 소수 둘째 자리까지 내림한 공통 배율.
+   *   - 1차(프리플랍): 승률 계산 없이 K = N(= 전체 핸드 수) × 0.96. 전 핸드 베팅 가능.
    *   - 2차(플랍)·3차(턴): 남은 커뮤니티 카드를 전수 조사한 정확한 승률을
    *     '탈락(승률 0)'과 '승리 확정(생존 핸드 1개)' 판정에만 사용한다(배율 산출에는
-   *     쓰지 않는다). 탈락 핸드는 배율 0, 생존 핸드는 모두 같은 단계 고정 배율. */
+   *     쓰지 않는다). 탈락 핸드는 배율 0, 생존 핸드는 모두 K × 단계 계수(내림).
+   *     K = 1이면 승부 확정 — 살아남은 핸드는 null(배율 없음), 나머지는 0. */
   function updateStage(g) {
     var stage = g.stage;
     var revealed = stage === 1 ? 0 : (stage === 2 ? 3 : 4);
     g.revealed = revealed;
-    var common = stageOdds(g.difficulty, stage);
 
     if (stage === 1) {
+      var k1 = g.hands.length;
+      var common1 = stageOdds(1, k1);
+      g.stageAlive = k1;
+      g.stageOdds = common1;
       g.decidedEarly = false;
       g.decidedWinner = -1;
       for (var i1 = 0; i1 < g.hands.length; i1++) {
         g.hands[i1].prob = 0;
-        g.hands[i1].odds[0] = common;
+        g.hands[i1].odds[0] = common1;
       }
       return;
     }
@@ -1042,6 +1109,9 @@
     var decided = (stage === 2 || stage === 3) && aliveCount === 1;
     g.decidedEarly = decided;
     g.decidedWinner = decided ? aliveIdx : -1;
+    g.stageAlive = aliveCount;
+    var common = decided ? 0 : stageOdds(stage, aliveCount);
+    g.stageOdds = common;
 
     for (var i = 0; i < g.hands.length; i++) {
       var hand = g.hands[i];
@@ -1050,7 +1120,7 @@
         hand.odds[stage - 1] = null;   /* v17: 승리 확정 핸드는 배율 미표시 */
         continue;
       }
-      /* v20: 탈락(승률 0)만 0, 살아 있는 핸드는 전부 같은 단계 고정 배율 */
+      /* v21: 탈락(승률 0)만 0, 살아 있는 핸드는 전부 K × 단계 계수 공통 배율 */
       hand.odds[stage - 1] = probs[i] > 0 ? common : 0;
     }
 
@@ -1381,9 +1451,11 @@
       maxBetHands: maxBetHands(g.hands.length),
       paidTotal: g.paidTotal,
       totalDebt: totalDebt(g.difficulty),
-      /* v20: 현재 단계의 공통 고정 배율(1~3차만, 리버 정산은 0) */
-      stageOdds: (g.stage >= 1 && g.stage <= 3) ? stageOdds(g.difficulty, g.stage) : 0,
-      fixedOdds: (FIXED_ODDS[g.difficulty] || FIXED_ODDS.normal).slice(),
+      /* v21: 현재 단계의 생존 핸드 수 K와 공통 배율 = 내림(K × 단계 계수)
+       * (승부 확정·리버 정산은 0) */
+      stageAlive: (g.stage >= 1 && g.stage <= 3) ? (g.stageAlive || 0) : 0,
+      stageOdds: (g.stage >= 1 && g.stage <= 3) ? (g.stageOdds || 0) : 0,
+      stageFactor: STAGE_FACTOR.slice(),
       /* 방금 끝난 마지막 판 요약 — 파산 모달의 맥락 표시용. */
       lastGame: last ? {
         set: last.set, game: last.game,
@@ -1455,11 +1527,15 @@
       countHtml = '<span class="bet-count' + (count >= capHands ? ' full' : '') + '" data-bet-count="' +
         count + '/' + capHands + '"><i>베팅 핸드</i> <b>' + count + '</b>/' + capHands + '</span>';
     }
-    /* v20: 이번 단계의 공통 고정 배율 배지 — 같은 단계의 모든 살아 있는 핸드에 같은 배율 */
+    /* v21: 생존 핸드 수 K에 따라 유동적으로 바뀌는 공통 배율 배지 — '공통 배율 ×2.34 (3핸드)' */
     var oddsBadge = '';
     if (s.stage >= 1 && s.stage <= 3) {
-      var so = s.stageOdds != null ? s.stageOdds : stageOdds(s.difficulty, s.stage);
-      oddsBadge = '<span class="stage-odds" data-stage-odds="' + so + '"><i>고정 배율</i> <b>' + oddsText(so) + '</b></span>';
+      var so = s.stageOdds != null ? s.stageOdds : 0;
+      var sa = s.stageAlive != null ? s.stageAlive : 0;
+      if (so > 0 && sa >= 2) {
+        oddsBadge = '<span class="stage-odds" data-stage-odds="' + so + '" data-stage-alive="' + sa +
+          '"><i>공통 배율</i> <b>' + oddsText(so) + '</b> <em>(' + sa + '핸드)</em></span>';
+      }
     }
     return [
       '<div class="hud-top">',
@@ -1859,17 +1935,28 @@
     });
   }
 
-  /* v20: 시작 화면·도움말에 들어가는 난이도별 고정 배율표 / 10세트 빚 요약 */
-  function fmtOddsTable() {
-    return DIFFICULTY_KEYS.map(function (k) {
-      var d = DIFFICULTIES[k], o = FIXED_ODDS[k];
-      return d.label + '(' + d.hands + '쌍) ×' + o[1].toFixed(2) + ' · ×' + o[2].toFixed(2) + ' · ×' + o[3].toFixed(2);
+  /* v21: 시작 화면·도움말에 들어가는 단계 계수 / K별 예시 배율 / 10세트 빚 요약 */
+  function fmtFactorTable() {
+    return '1차(프리플랍) ×' + STAGE_FACTOR[1].toFixed(2) + ' · 2차(플랍) ×' + STAGE_FACTOR[2].toFixed(2) +
+      ' · 3차(턴) ×' + STAGE_FACTOR[3].toFixed(2);
+  }
+  function fmtOddsExampleTable() {
+    return [2, 3, 4, 6, 9].map(function (k) {
+      var o = oddsTableForK(k);
+      return 'K=' + k + ' ×' + o[0].toFixed(2) + ' · ×' + o[1].toFixed(2) + ' · ×' + o[2].toFixed(2);
     }).join(' / ');
   }
   function fmtDebtTable() {
     return DIFFICULTY_KEYS.map(function (k) {
       var d = DIFFICULTIES[k];
       return d.label + '(' + d.hands + '쌍) 총 ' + fmt(totalDebt(k)) + '칩 (' + fmt(repaymentForSet(1, k)) + '→' + fmt(repaymentForSet(SETS, k)) + ')';
+    }).join(' / ');
+  }
+  /* v21: 난이도별 1~10세트 상환액 전체 */
+  function fmtDebtScheduleTable() {
+    return DIFFICULTY_KEYS.map(function (k) {
+      var d = DIFFICULTIES[k];
+      return d.label + '(' + d.hands + '쌍) ' + repaymentSchedule(k).map(fmt).join(' → ') + ' (총 ' + fmt(totalDebt(k)) + '칩)';
     }).join(' / ');
   }
 
@@ -2003,7 +2090,7 @@
         '<p class="kicker">52-CARD · MULTI-HAND BETTING</p>',
         '<h1 class="title">홀덤 다중 핸드<em>빚 상환 10세트</em></h1>',
         '<p class="lead">한 덱에서 고른 난이도의 핸드를 나눠 받습니다 — <b>쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</b>. ' +
-        '이길 것 같은 쌍에 배팅하고(한 판에 <b>전체 핸드의 50% 이하</b>), 같은 단계의 모든 핸드에 <b>똑같은 고정 배율</b>이 붙으며, 리버에서 정산. ' +
+        '이길 것 같은 쌍에 배팅하고(한 판에 <b>전체 핸드의 50% 이하</b>), 같은 단계의 <b>살아 있는 모든 핸드에 생존 핸드 수(K) × 단계 계수</b> 공통 배율이 붙으며, 리버에서 정산. ' +
         '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
         '<div class="color-setting">',
@@ -2025,22 +2112,25 @@
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<ul class="rules">',
         '<li><b>난이도</b> 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</li>',
-        '<li><b>고정 배율</b> 같은 단계의 모든 살아 있는 핸드에 똑같은 배율이 붙습니다. 단계별 배율은 <b>살아 있는 평균 핸드의 기대값(평균 승률 × 배율)이 1에 가깝게</b>(0.95~0.98) 정해져, 평균적인 패는 살짝 −EV이고 <b>좋은 패를 골라 빈틈을 노리면 +EV</b>가 됩니다. 상단 HUD에 이번 단계의 <b>고정 배율</b>이 표시됩니다</li>',
-        '<li><b>난이도별 고정 배율 (1차 · 2차 · 3차)</b> ' + fmtOddsTable() + '</li>',
-        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 모든 핸드가 베팅 가능하고, 가장 높은 고정 배율</li>',
-        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 승률이 0인 핸드는 <b>탈락</b>(베팅 불가), 살아 있는 핸드는 모두 같은 2차 고정 배율</li>',
-        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 탈락 핸드를 뺀 나머지에 모두 같은 3차 고정 배율</li>',
+        '<li><b>공통 배율</b> 그 단계에서 <b>살아 있는 핸드 수(K) × 단계 계수</b>를 소수 둘째 자리까지 <b>내림</b>한 배율이 살아 있는 모든 핸드에 똑같이 붙습니다. <b>탈락한 핸드는 K에서 빠지므로</b> 핸드가 죽을수록 배율도 바로 내려갑니다. 2·3차는 남은 핸드에 똑같이 1/K씩 나눠 걸어도 원금에 못 미치게(<1) 설계되어 양방(전 핸드 분산)으로 확정 이익을 낼 수 없습니다. 상단 HUD에 <b>공통 배율 ×N.NN (K핸드)</b>가 표시됩니다</li>',
+        '<li><b>단계 계수 (1차 · 2차 · 3차)</b> ' + fmtFactorTable() + ' — 예) 어려움 6쌍 1차 ×5.76 → 플랍 4핸드 생존 2차 ×3.44 → 턴 3핸드 생존 3차 ×2.34</li>',
+        '<li><b>K별 예시 배율 (1차 · 2차 · 3차)</b> ' + fmtOddsExampleTable() + '</li>',
+        '<li><b>1차 · 프리플랍</b> 핸드 2장만 보고 배팅 — 모든 핸드 생존(K = 쌍 수)이라 ×0.96 × K, 가장 높은 배율</li>',
+        '<li><b>2차 · 플랍</b> 커뮤니티 3장 공개 — 승률이 0인 핸드는 <b>탈락</b>(베팅 불가 · K에서 제외), 살아 있는 K개 핸드는 모두 ×0.86 × K 공통 배율</li>',
+        '<li><b>3차 · 턴</b> 커뮤니티 4장 공개 — 탈락 핸드를 뺀 K개 핸드에 ×0.78 × K 공통 배율</li>',
         '<li><b>베팅 핸드 한도</b> 한 판(1·2·3차 전체)에서 전체 핸드의 <b>50% 이하</b>까지만 베팅할 수 있습니다 — 쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4개 핸드. 이미 이번 판에 베팅한 핸드에는 추가 베팅할 수 있고, 초기화로 그 핸드의 판 베팅 합계가 0이 되면 다른 핸드를 고를 수 있습니다</li>',
         '<li><b>리버</b> 5장째 공개 후 테이블에서 족보·단계별 정산을 확인하고 <b>결과 확인</b> 버튼으로 넘어갑니다</li>',
         '<li><b>베팅 버튼</b> 카드 쌍을 눌러 <b>선택</b>한 뒤(금빛 테두리) 하단 공통 버튼 +1% · +10% · +50% · 올인으로 베팅합니다 — 각 단계 베팅 전 칩 기준(최소 1칩, 1000칩이면 10·100·500칩 · +10% 10번이면 전액). 초기화는 이번 단계 베팅을 되돌립니다. 상한에 도달한 채 아직 베팅하지 않은 핸드를 고르면 버튼이 비활성화되고 <b>이번 판 최대 N핸드까지 베팅 가능</b> 안내가 뜨며, 상단에 <b>베팅 핸드 N/M</b>이 표시됩니다</li>',
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 배율 없이 <b>승리 확정</b>으로 표시하고 추가 베팅 없이 남은 카드를 자동 공개해 리버 정산으로 넘어갑니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
-        '<li><b>난이도별 10세트 빚</b> ' + fmtDebtTable() + '. 세트마다 상환액이 <b>20%씩</b> 오르고, 10세트를 모두 갚으면 청산입니다</li>',
+        '<li><b>빚 계산</b> <b>총 빚 = 1승 최대금액 × N</b> (N = 쌍 수: 쉬움 2 · 보통 4 · 어려움 6 · 매우 어려움 9). 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 1,920 · 보통 3,840 · 어려움 5,760 · 매우 어려움 8,640칩) → 총 빚 = 쉬움 3,840 · 보통 15,360 · 어려움 34,560 · 매우 어려움 77,760칩. 이 총 빚을 10세트에 세트마다 <b>20%씩</b> 커지게 나눕니다(등비 1.2배, 5칩 단위 반올림·10세트 잔차 보정)</li>',
+        '<li><b>난이도별 10세트 빚 상환액</b> ' + fmtDebtTable() + ' — 1~10세트: ' + fmtDebtScheduleTable() + '. 10세트를 모두 갚으면 청산입니다</li>',
         '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
         '</ul>',
-        '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·고정 배율만 보고 직접 판단하세요. ' +
-        '같은 단계의 모든 핸드에 같은 배율이 붙으니, <b>평균보다 강한 패</b>(페어·높은 수티드·높은 카드, 플랍·턴의 메이드·강한 드로우)를 골라 기대값 1을 넘는 빈틈에 들어가세요. ' +
+        '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·공통 배율만 보고 직접 판단하세요. ' +
+        '같은 단계의 살아 있는 핸드는 모두 같은 배율이니, <b>평균보다 강한 패</b>(페어·높은 수티드·높은 카드, 플랍·턴의 메이드·강한 드로우)를 골라 기대값 1을 넘는 빈틈에 들어가세요. ' +
+        '배율은 생존 핸드 수(K)가 줄면 함께 내려가고, 2·3차는 1/K씩 나눠 걸어도 손실이라 양방이 통하지 않습니다. ' +
         '한 판에 전체 핸드의 50%까지만 걸 수 있고, 첫 판 올인 1승만으로는 10세트 빚을 다 갚을 수 없습니다.</p>',
         '<div class="lb-wrap"><h2>이 기기 최고 기록</h2>' + boardRowsHtml() + '</div>',
         '<p class="foot">오프라인 솔로 · 기록은 이 브라우저에만 저장됩니다</p>',
@@ -2154,16 +2244,16 @@
         '<ol class="m-list">' +
         '<li>한 덱을 섞어 <b>2쌍(쉬움) · 4쌍(보통) · 6쌍(어려움) · 9쌍(매우 어려움)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
-        '<li><b>고정 배율</b> — 같은 단계의 모든 살아 있는 핸드에 똑같은 배율이 붙습니다. 배율은 그 단계의 <b>살아 있는 평균 핸드</b> 기대값(평균 승률 × 배율)이 0.95~0.98이 되도록 정했습니다. 평균적인 핸드는 살짝 −EV, 그보다 강한 패는 +EV 빈틈이 됩니다. 난이도별 1·2·3차 배율: ' + fmtOddsTable() + '.</li>' +
+        '<li><b>공통 배율 (생존 핸드 수 × 단계 계수)</b> — 그 단계에서 살아 있는 핸드 수 K(탈락 핸드 제외) × 단계 계수를 소수 둘째 자리까지 내림한 배율이 살아 있는 모든 핸드에 똑같이 붙습니다. 단계 계수는 ' + fmtFactorTable() + '입니다. 예: 어려움 6쌍 1차 ×5.76, 플랍에서 4핸드 생존 시 2차 ×3.44, 턴에서 3핸드 생존 시 3차 ×2.34. 2·3차는 K개에 똑같이 1/K씩 나눠 걸어도 회수율이 계수(0.86·0.78)에 그쳐 양방으로 확정 이익을 낼 수 없습니다. HUD에 <b>공통 배율 ×N.NN (K핸드)</b>가 표시됩니다. K별 예시: ' + fmtOddsExampleTable() + '.</li>' +
         '<li><b>베팅 핸드 한도</b> — 한 판(1·2·3차 전체)에서 서로 다른 핸드 <b>전체의 50% 이하</b>까지만 베팅할 수 있습니다(쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4개). 이미 이번 판에 베팅한 핸드에는 추가 베팅할 수 있고, 베팅이 0인 새 핸드는 상한에 도달하면 베팅이 거절됩니다. 상한에 도달한 채 아직 베팅하지 않은 핸드를 고르면 하단 비율·올인 버튼이 비활성화되고 <b>이번 판 최대 N핸드까지 베팅 가능</b> 안내가 뜹니다. 초기화로 그 핸드의 판 베팅 합계가 0이 되면 다른 핸드를 고를 수 있습니다. 상단 HUD에 <b>베팅 핸드 N/M</b>이 표시됩니다.</li>' +
         '<li><b>베팅 버튼</b> — 카드 쌍을 눌러 베팅할 핸드를 고른 뒤(금빛 테두리) 하단 공통 바의 +1% · +10% · +50% · 올인으로 베팅합니다. 금액은 각 단계 베팅 전 칩 기준입니다. 1000칩이면 +1% 10칩, +10% 100칩, +50% 500칩이고 1칩 미만으로 떨어지지 않습니다. +10%는 10번 누르면 전액(100%)이 투자됩니다. 보유 칩이 0이면 비활성. 초기화는 이번 단계에 건 베팅을 되돌립니다. 탈락한 핸드는 선택할 수 없고, 선택한 핸드가 탈락하면 살아 있는 첫 핸드로 자동 이동합니다.</li>' +
-        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 남은 카드를 전수 조사해 승률이 0인 핸드는 <b>탈락</b>(선택·베팅 불가)이 되고, 살아 있는 핸드에는 모두 같은 2차 고정 배율이 붙습니다. 이미 건 칩은 1차 배율로 고정.</li>' +
-        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 살아 있는 핸드에는 모두 같은 3차 고정 배율. 살아 있는 핸드가 1개뿐이면 승부 확정으로 자동 종료됩니다.</li>' +
+        '<li><b>플랍</b> 3장이 열리면 <b>2차 베팅</b> — 남은 카드를 전수 조사해 승률이 0인 핸드는 <b>탈락</b>(선택·베팅 불가, K에서 제외)이 되고, 살아 있는 K개 핸드에는 모두 ×0.86 × K 공통 배율이 붙습니다. 이미 건 칩은 1차 배율로 고정.</li>' +
+        '<li><b>턴</b> 4장째가 열리면 <b>3차 베팅</b> — 탈락 핸드를 뺀 K개 핸드에는 모두 ×0.78 × K 공통 배율. 살아 있는 핸드가 1개뿐이면 승부 확정으로 자동 종료됩니다.</li>' +
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 된 상태에서 진행 버튼을 누르면 플랍·턴·리버가 자동으로 이어서 열리고 바로 리버 정산까지 갑니다. 진행 중에는 버튼이 잠깁니다.</li>' +
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 이미 승부가 끝난 상태입니다. 그 핸드는 배율 없이 <b>승리 확정</b>으로 표시되고 추가 베팅이 막히며, 남은 커뮤니티 카드를 자동으로 공개한 뒤 리버 정산으로 넘어갑니다.</li>' +
         '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
-        '<li>회수 = Σ(단계별 베팅 × 그 단계의 고정 배율). 이긴 핸드가 여럿이면 똑같이 나눠 갖습니다(스플릿).</li>' +
-        '<li><b>5게임 = 1세트</b>. 세트마다 빚을 갚습니다 — 난이도별 10세트 빚: ' + fmtDebtTable() + ' (세트마다 20% 증가). 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산 모달에는 방금 끝난 마지막 판 요약과 <b>다시 시작</b> 버튼만 있습니다. 10세트를 넘기면 청산.</li>' +
+        '<li>회수 = Σ(단계별 베팅 × 그 단계의 공통 배율). 이긴 핸드가 여럿이면 똑같이 나눠 갖습니다(스플릿).</li>' +
+        '<li><b>5게임 = 1세트</b>. 세트마다 빚을 갚습니다. <b>총 빚 = 1승 최대금액 × N</b> — 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 1,920 · 보통 3,840 · 어려움 5,760 · 매우 어려움 8,640칩), N = 쌍 수(2·4·6·9) → 총 빚 쉬움 3,840 · 보통 15,360 · 어려움 34,560 · 매우 어려움 77,760칩. 세트마다 <b>20%씩</b> 커지게 10세트에 나눕니다 — ' + fmtDebtScheduleTable() + '. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산 모달에는 방금 끝난 마지막 판 요약과 <b>다시 시작</b> 버튼만 있습니다. 10세트를 넘기면 청산.</li>' +
         '</ol>' +
         '<button type="button" class="btn ghost big" data-act="close">닫기</button>');
     }
@@ -2432,8 +2522,8 @@
     DIFFICULTIES: DIFFICULTIES,
     DIFFICULTY_KEYS: DIFFICULTY_KEYS,
     STAGES: STAGES,
-    FIXED_ODDS: FIXED_ODDS,
-    REPAY_BASE: REPAY_BASE,
+    STAGE_FACTOR: STAGE_FACTOR,
+    STAGE_FACTOR_PCT: STAGE_FACTOR_PCT,
     REPAY_GROWTH: REPAY_GROWTH,
     PREFLOP_SAMPLES: PREFLOP_SAMPLES,
     MAX_EXACT: MAX_EXACT,
@@ -2485,9 +2575,18 @@
     nCk: nCk,
 
     stageOdds: stageOdds,
+    oddsTableForK: oddsTableForK,
+    fmtFactorTable: fmtFactorTable,
+    fmtOddsExampleTable: fmtOddsExampleTable,
+    fmtDebtTable: fmtDebtTable,
+    fmtDebtScheduleTable: fmtDebtScheduleTable,
     repaymentForSet: repaymentForSet,
     repaymentSchedule: repaymentSchedule,
     totalDebt: totalDebt,
+    maxOneWin: maxOneWin,
+    targetTotalDebt: targetTotalDebt,
+    repayBaseFor: repayBaseFor,
+    geomSum: geomSum,
     configure: configure,
 
     maxBetHands: maxBetHands,
