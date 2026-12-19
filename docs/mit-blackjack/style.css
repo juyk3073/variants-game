@@ -532,8 +532,9 @@ body { height: 100dvh; }
 .cinema.show { display: flex; align-items: stretch; justify-content: center; }
 .cinema-frame {
   position: relative; width: 100%; height: 100%; max-width: min(100vw, calc(100dvh * 9 / 16));
-  background: #000; overflow: hidden;
+  background: #000; overflow: hidden; cursor: pointer;
 }
+.cinema-frame button { cursor: pointer; }
 @media (min-width: 720px) {
   .cinema-frame { border-left: 1px solid #2a1b18; border-right: 1px solid #2a1b18; box-shadow: 0 0 70px rgba(0, 0, 0, .9); }
 }
@@ -565,7 +566,29 @@ body { height: 100dvh; }
 .cinema-btn.skip { border-color: rgba(201, 162, 90, .85); color: #f6e3b8; }
 .cinema-btn.on { background: var(--gold); color: #1c1205; border-color: #f3dba6; text-shadow: none; }
 .cinema-btn:active { transform: translateY(1px); }
-@media (max-width: 340px) { .cinema-kicker { display: none; } .cinema-top { justify-content: flex-end; } }
+/* v5: 좁은 화면에서 일시정지·소리·건너뛰기 3버튼이 한 줄에 깔끔히 */
+@media (max-width: 560px) {
+  .cinema-top { gap: 6px; padding-left: 10px; padding-right: 10px; }
+  .cinema-ctrls { gap: 4px; }
+  .cinema-btn { font-size: 10px; padding: 6px 9px; letter-spacing: .3px; }
+}
+@media (max-width: 479px) { .cinema-kicker { display: none; } .cinema-top { justify-content: flex-end; } }
+
+/* v5: 일시정지 배지 (자막을 가리지 않게 중앙 상단~중간) */
+.cinema-paused {
+  position: absolute; left: 50%; top: 34%; z-index: 5;
+  transform: translate(-50%, -50%) scale(.96);
+  display: flex; align-items: center; justify-content: center;
+  padding: 9px 16px; border-radius: 999px;
+  background: rgba(12, 8, 8, .56); border: 1px solid rgba(240, 223, 187, .38);
+  color: #f6ecda; font-family: var(--sans); font-size: 12px; letter-spacing: .6px; line-height: 1.2;
+  white-space: nowrap; text-shadow: 0 1px 4px #000;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .5);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.cinema.is-paused .cinema-paused { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
 .cinema-cues {
   position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);

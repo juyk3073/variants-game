@@ -672,7 +672,7 @@
     stopIntroClock();
     var iv = introVideo();
     if (iv) { try { iv.pause(); } catch (e) {} }
-    $('cinemaOverlay').classList.remove('show', 'cta-on');
+    $('cinemaOverlay').classList.remove('show', 'cta-on', 'is-paused', 'is-ended');
     $('introOverlay').classList.remove('show');
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
@@ -685,6 +685,48 @@
   function cinemaIsOpen() { return $('cinemaOverlay').classList.contains('show'); }
   function introVideo() { return $('introVideo'); }
 
+  /* ── v5: 오프닝 일시정지 / 재생 ─────────────────────── */
+  function clearIntroAdvance() {
+    if (intro.advanceTimer) { clearTimeout(intro.advanceTimer); intro.advanceTimer = 0; }
+  }
+  function introIsUserPaused() {
+    var v = introVideo();
+    if (!v || !cinemaIsOpen() || v.ended) return false;
+    if ($('introTap').classList.contains('show')) return false; /* 자동재생 차단 상태는 별도 탭 버튼 */
+    return !!v.paused;
+  }
+  function refreshIntroPauseUi() {
+    var v = introVideo();
+    var open = cinemaIsOpen();
+    var paused = introIsUserPaused();
+    var ended = !!(v && open && v.ended);
+    $('cinemaOverlay').classList.toggle('is-paused', paused);
+    $('cinemaOverlay').classList.toggle('is-ended', ended);
+    var b = $('introPause');
+    if (!b) return;
+    b.textContent = (paused || ended) ? '재생' : '일시정지';
+    b.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    b.classList.toggle('on', paused);
+  }
+  function toggleIntroPause() {
+    var v = introVideo();
+    if (!v || !cinemaIsOpen()) return;
+    if (v.ended) {
+      /* 끝난 뒤 '재생'을 누르면 처음부터 다시 재생 (자동 전환 취소) */
+      clearIntroAdvance();
+      try { v.currentTime = 0; } catch (e) {}
+      $('cinemaOverlay').classList.remove('cta-on', 'is-ended');
+      $('introEnter').classList.remove('show');
+      syncIntroCue();
+      tryPlayIntro();
+      refreshIntroPauseUi();
+      return;
+    }
+    if (v.paused) tryPlayIntro();
+    else { try { v.pause(); } catch (e) {} }
+    refreshIntroPauseUi();
+  }
+
   var CUE_ENDS = [3.1, 6.3, 9.1, 12.6]; // v4: 5구간 전환 시각 (0~3.1 / 3.1~6.3 / 6.3~9.1 / 9.1~12.6 / 12.6~16.0)
   function syncIntroCue() {
     var v = introVideo();
@@ -696,7 +738,8 @@
     var cues = $('cinemaCues').querySelectorAll('.cue');
     Array.prototype.forEach.call(cues, function (c, i) { c.classList.toggle('on', i === idx); });
     var dur = (isFinite(v.duration) && v.duration > 0) ? v.duration : 16.0;
-    var cta = !!(v.ended || t >= dur - 1.2);
+    /* v5: 일시정지 중에는 끝나기 직전이어도 입장 CTA를 띄우지 않는다(자동 전환 금지) */
+    var cta = !!v.ended || (!v.paused && t >= dur - 1.2);
     $('introEnter').classList.toggle('show', cta);
     $('cinemaOverlay').classList.toggle('cta-on', cta);
   }
@@ -727,12 +770,14 @@
   function tryPlayIntro() {
     var v = introVideo();
     if (!v) return;
-    var p = v.play();
-    if (p && p.catch) {
-      p.catch(function () {
+    var p = null;
+    try { p = v.play(); } catch (e) { p = null; }
+    if (p && p.then) {
+      p.then(function () { refreshIntroPauseUi(); }, function () {
         if (cinemaIsOpen() && !v.ended) $('introTap').classList.add('show');
+        refreshIntroPauseUi();
       });
-    }
+    } else refreshIntroPauseUi();
   }
   function toggleIntroSound() {
     var v = introVideo();
@@ -740,18 +785,19 @@
     v.muted = !v.muted;
     if (!v.muted) {
       try { v.volume = 1; } catch (e) {}
-      if (v.paused && !v.ended) tryPlayIntro();
+      /* 자동재생 차단 상태에서만 재생 재시도 — 사용자가 일시정지한 영상은 그대로 멈춰 둔다 */
+      if (v.paused && !v.ended && $('introTap').classList.contains('show')) tryPlayIntro();
     }
     setIntroSoundLabel();
   }
 
   function openIntro(restart) {
     var v = introVideo();
-    clearTimeout(intro.advanceTimer); intro.advanceTimer = 0;
+    clearIntroAdvance();
     $('introOverlay').classList.remove('show');
     if (!v) { closeIntroToSetup(); return; }
     $('cinemaOverlay').classList.add('show');
-    $('cinemaOverlay').classList.remove('cta-on');
+    $('cinemaOverlay').classList.remove('cta-on', 'is-paused', 'is-ended');
     $('introTap').classList.remove('show');
     $('introEnter').classList.remove('show');
     if (restart) { try { v.currentTime = 0; } catch (e) {} }
@@ -760,18 +806,20 @@
     syncIntroCue();
     startIntroClock();
     tryPlayIntro();
+    refreshIntroPauseUi();
   }
 
   function closeIntroToSetup() {
     var v = introVideo();
-    clearTimeout(intro.advanceTimer); intro.advanceTimer = 0;
+    clearIntroAdvance();
     stopIntroClock();
     if (v) { try { v.pause(); } catch (e) {} }
-    $('cinemaOverlay').classList.remove('show', 'cta-on');
+    $('cinemaOverlay').classList.remove('show', 'cta-on', 'is-paused', 'is-ended');
     $('introOverlay').classList.add('show');
     $('introTap').classList.remove('show');
     $('cinemaCues').querySelectorAll('.cue').forEach(function (c) { c.classList.remove('on'); });
     $('introEnter').classList.remove('show');
+    refreshIntroPauseUi();
   }
 
   /* ── v4: 게임 매뉴얼 (용어 · 기본 전략표) ─────────────── */
@@ -810,6 +858,16 @@
 
     $('introSkip').addEventListener('click', closeIntroToSetup);
     $('introSound').addEventListener('click', toggleIntroSound);
+    $('introPause').addEventListener('click', function () { toggleIntroPause(); });
+    /* v5: 영상 영역(빈 곳) 탭 → 일시정지/재생 토글 (버튼·자막 CTA·링크 제외) */
+    var cinemaFrame = $('cinemaOverlay').querySelector('.cinema-frame');
+    if (cinemaFrame) cinemaFrame.addEventListener('click', function (e) {
+      if (!cinemaIsOpen()) return;
+      if (e.target.closest('button, a')) return;
+      var v = introVideo();
+      if (!v || v.ended) return; /* CTA 상태에서는 빈 영역 탭으로 되감지 않음 */
+      toggleIntroPause();
+    });
     $('introEnter').addEventListener('click', function () {
       Snd.init(); Snd.resume(); Snd.chip();
       closeIntroToSetup();
@@ -822,16 +880,38 @@
     (function () {
       var v = introVideo();
       if (!v) return;
-      v.addEventListener('playing', function () { $('introTap').classList.remove('show'); startIntroClock(); });
+      v.addEventListener('playing', function () {
+        $('introTap').classList.remove('show');
+        refreshIntroPauseUi();
+        startIntroClock();
+      });
+      v.addEventListener('play', function () { refreshIntroPauseUi(); startIntroClock(); });
+      v.addEventListener('pause', function () {
+        if (!cinemaIsOpen()) return;
+        if (!v.ended) {
+          /* v5: 일시정지 → 현재 자막 고정, 종료 타이머·시계 정지 (끝나기 직전이어도 자동 전환 없음) */
+          clearIntroAdvance();
+          stopIntroClock();
+          syncIntroCue();
+        }
+        refreshIntroPauseUi();
+      });
       v.addEventListener('timeupdate', syncIntroCue);
       v.addEventListener('ended', function () {
         syncIntroCue();
         stopIntroClock();
+        refreshIntroPauseUi();
         if (!cinemaIsOpen()) return;
         $('cinemaOverlay').classList.add('cta-on');
         $('introEnter').classList.add('show');
-        clearTimeout(intro.advanceTimer);
-        intro.advanceTimer = setTimeout(closeIntroToSetup, 1700);
+        clearIntroAdvance();
+        intro.advanceTimer = setTimeout(function () {
+          intro.advanceTimer = 0;
+          var vv = introVideo();
+          if (!cinemaIsOpen()) return;
+          if (vv && !vv.ended) return; /* 재생이 다시 시작됐으면 자동 전환하지 않음 */
+          closeIntroToSetup();
+        }, 1700);
       });
       v.addEventListener('error', function () { if (cinemaIsOpen()) closeIntroToSetup(); });
     })();
@@ -840,6 +920,11 @@
       if (e.key === 'Escape') { e.preventDefault(); closeIntroToSetup(); }
       else if ((e.key === 'Enter' || e.key === ' ') && $('introEnter').classList.contains('show')) {
         e.preventDefault(); Snd.init(); Snd.resume(); Snd.chip(); closeIntroToSetup();
+      }
+      else if ((e.key === ' ' || e.code === 'Space') && !e.repeat) {
+        /* v5: CTA 상태가 아닐 때 Space = 일시정지/재생 토글 */
+        e.preventDefault();
+        toggleIntroPause();
       }
     });
 

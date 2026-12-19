@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#100c0b">
 <title>MIT BLACKJACK · LAS VEGAS 1994</title>
 <meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀의 스포터로 조용히 앉아 카드를 세다가 빅 플레이어로 판돈을 키워 목표 뱅크롤을 노리는 4·6·8덱 블랙잭.">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="app four" id="app">
@@ -72,17 +72,19 @@
   <footer class="bar" id="bar"></footer>
 </div>
 
-<!-- 오프닝 영상 컷신 (v4) -->
+<!-- 오프닝 영상 컷신 (v5: 일시정지/재생 토글) -->
 <div class="overlay cinema show" id="cinemaOverlay">
   <div class="cinema-frame">
-    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=4" poster="assets/intro-poster.jpg?v=4"
+    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=5" poster="assets/intro-poster.jpg?v=5"
       playsinline muted autoplay preload="auto" aria-label="MIT 블랙잭 오프닝 스토리 영상"></video>
     <div class="cinema-shade top" aria-hidden="true"></div>
     <div class="cinema-shade bottom" aria-hidden="true"></div>
+    <div class="cinema-paused" id="introPausedBadge" aria-hidden="true">⏸ 일시정지됨 · 탭해서 재생</div>
 
     <div class="cinema-top">
       <span class="cinema-kicker">MIT BLACKJACK · 1994</span>
       <div class="cinema-ctrls">
+        <button class="cinema-btn" id="introPause" aria-pressed="false">일시정지</button>
         <button class="cinema-btn" id="introSound" aria-pressed="false">소리 켜기</button>
         <button class="cinema-btn skip" id="introSkip">건너뛰기 ▶</button>
       </div>
@@ -269,7 +271,7 @@
   </div>
 </div>
 
-<script src="engine.js?v=4"></script>
-<script src="script.js?v=4"></script>
+<script src="engine.js?v=5"></script>
+<script src="script.js?v=5"></script>
 </body>
 </html>
