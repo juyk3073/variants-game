@@ -185,88 +185,96 @@ group('3. 승률 계산');
   eq(dead[0], 0, '상대가 로열 플러시를 완성하면 3-4 핸드는 승률 0');
 })();
 
-/* ------------------------------------------------------------ 4. 배당 */
-group('4. 배당 (1차 > 2차 > 3차)');
+/* ------------------------------------------------------ 4. 고정 배율 (v20) */
+group('4. 고정 배율 — 난이도 × 단계 공통 · 평균 EV 0.95~1.00');
 (function () {
-  var bad = 0, samples = 0;
-  for (var p = 0.002; p <= 1.0001; p += 0.002) {
-    var o1 = E.oddsFor(1, p), o2 = E.oddsFor(2, p), o3 = E.oddsFor(3, p);
-    samples++;
-    if (!(o1 > o2 && o2 > o3)) { bad++; if (bad < 4) console.log('    p=' + p.toFixed(3) + ' → ' + o1 + '/' + o2 + '/' + o3); }
-  }
-  eq(bad, 0, '모든 승률에서 1차 > 2차 > 3차 (' + samples + '개 표본)');
+  var KEYS = ['easy', 'normal4', 'normal', 'hell'];
+  eq(E.DIFFICULTY_KEYS, KEYS, '난이도 키 순서 (easy·normal4·normal·hell)');
+  eq(typeof E.oddsFor, 'undefined', 'v20: 핸드별 승률 기반 oddsFor(동적 배율) 제거');
+  ok(!!E.FIXED_ODDS, 'v20: FIXED_ODDS 고정 배율표 제공');
 
-  /* 단조 증가 */
-  var mono = true;
-  for (var q = 0.002; q < 0.98; q += 0.01) if (E.oddsFor(1, q + 0.01) > E.oddsFor(1, q)) mono = false;
-  ok(mono, '승률이 높을수록 배당은 낮아진다(단조)');
+  KEYS.forEach(function (k) {
+    var o = E.FIXED_ODDS[k];
+    ok(Array.isArray(o) && o.length === 4 && o[0] === 0, k + ': FIXED_ODDS[0]=0 과 1~3차 값');
+    ok(o[1] > o[2] && o[2] > o[3] && o[3] > 1, k + ': 1차 > 2차 > 3차 > 1 (' + o.slice(1).join(' > ') + ')');
+    eq(E.stageOdds(k, 1), o[1], k + ': stageOdds(1)');
+    eq(E.stageOdds(k, 2), o[2], k + ': stageOdds(2)');
+    eq(E.stageOdds(k, 3), o[3], k + ': stageOdds(3)');
+    eq(E.stageOdds(k, 0), 0, k + ': stageOdds(0) = 0');
+    eq(E.stageOdds(k, 4), 0, k + ': stageOdds(4) = 0');
+    /* 1차는 모든 핸드 생존 → 평균 승률 1/N → 평균 EV = O1/N */
+    var N = E.DIFFICULTIES[k].hands;
+    var ev1 = o[1] / N;
+    ok(ev1 >= 0.94 && ev1 <= 1.0, k + ': 1차 평균 EV = O1/N = ' + ev1.toFixed(3) + ' (0.95~1.00 근처)');
+  });
+  ok(E.FIXED_ODDS.easy[1] < E.FIXED_ODDS.normal4[1] && E.FIXED_ODDS.normal4[1] < E.FIXED_ODDS.normal[1] &&
+     E.FIXED_ODDS.normal[1] < E.FIXED_ODDS.hell[1], '난이도가 올라갈수록 1차 배율 상승');
+  ok(E.FIXED_ODDS.easy[3] < E.FIXED_ODDS.normal4[3] && E.FIXED_ODDS.normal4[3] < E.FIXED_ODDS.normal[3] &&
+     E.FIXED_ODDS.normal[3] < E.FIXED_ODDS.hell[3], '난이도가 올라갈수록 3차 배율 상승');
 
-  /* 캡과 하한 */
-  ok(E.oddsFor(1, 0.001) <= E.ODDS_CAP[1], '1차 배당 상한 ' + E.ODDS_CAP[1]);
-  ok(E.oddsFor(2, 0.001) <= E.ODDS_CAP[2], '2차 배당 상한 ' + E.ODDS_CAP[2]);
-  ok(E.oddsFor(3, 0.001) <= E.ODDS_CAP[3], '3차 배당 상한 ' + E.ODDS_CAP[3]);
-  ok(E.oddsFor(1, 0.999) >= 1, '배당은 1배 미만으로 내려가지 않는다');
-  ok(E.oddsFor(1, 0.16) > 5, '6쌍(승률 약 16%)의 1차 배당은 5배 이상');
-
-  /* 2쌍(승률 1/2) 예시 — v19: 1차 ~1.9 / 2차 ~1.4 / 3차 ~1.2 */
-  var e1 = E.oddsFor(1, 0.5), e2 = E.oddsFor(2, 0.5), e3 = E.oddsFor(3, 0.5);
-  ok(e1 > 1.8 && e1 < 2.0, '2쌍 1차 배당 ≈ 1.9배 (' + e1 + ')');
-  ok(e2 > 1.3 && e2 < 1.5, '2쌍 2차 배당 ≈ 1.4배 (' + e2 + ')');
-  ok(e3 >= 1.18 && e3 <= 1.28, '2쌍 3차 배당 ≈ 1.2배 (' + e3 + ')');
-  ok(e1 > e2 && e2 > e3, '2쌍도 1차 > 2차 > 3차');
-
-  /* 9쌍: 약한 핸드도 1차 상한 32배 안에서 변별된다 */
-  ok(E.oddsFor(1, 0.03) > E.oddsFor(1, 1 / 9), '9쌍 약한 핸드(3%)가 평균(1/9)보다 높은 배당');
-  ok(E.oddsFor(1, 0.03) <= 32, '9쌍 약한 핸드 1차 배당은 상한 이내 (' + E.oddsFor(1, 0.03) + ')');
-  ok(E.oddsFor(1, 1 / 9) > E.oddsFor(2, 1 / 9) && E.oddsFor(2, 1 / 9) > E.oddsFor(3, 1 / 9),
-    '9쌍 평균 핸드도 1차 > 2차 > 3차 (' + E.oddsFor(1, 1 / 9) + '/' + E.oddsFor(2, 1 / 9) + '/' + E.oddsFor(3, 1 / 9) + ')');
-
-  /* 실제 딜에서 평균 배당이 단계별로 낮아지는지 */
-  var sum1 = 0, sum2 = 0, sum3 = 0, n = 0;
-  for (var i = 0; i < 8; i++) {
-    var g = E.createGame({ difficulty: 'normal', seed: 'odds' + i, samples: 1500 });
-    g.hands.forEach(function (h) { sum1 += h.odds[0]; n++; });
-    E.advance(g);
-    g.hands.forEach(function (h) { sum2 += h.odds[1]; });
-    E.advance(g);
-    g.hands.forEach(function (h) { sum3 += h.odds[2]; });
-  }
-  var a1 = sum1 / n, a2 = sum2 / n, a3 = sum3 / n;
-  ok(a1 > a2 && a2 > a3, '평균 배당도 1차(' + a1.toFixed(2) + ') > 2차(' + a2.toFixed(2) + ') > 3차(' + a3.toFixed(2) + ')');
-
-  /* 실제 2쌍 딜에서도 단계 격차와 하한이 작동한다 */
-  var easyDeal = [];
-  var easyOk = true;
-  for (var ed = 0; ed < 6; ed++) {
-    var eg = E.createGame({ difficulty: 'easy', seed: 'easy-gap' + ed, samples: 1200 });
-    var eo = [eg.hands.map(function (h) { return h.odds[0]; })];
-    E.advance(eg); eo.push(eg.hands.map(function (h) { return h.odds[1]; }));
-    E.advance(eg); eo.push(eg.hands.map(function (h) { return h.odds[2]; }));
-    eg.hands.forEach(function (h, i) {
-      if (eo[0][i] > 0) easyDeal.push(eo[0][i]);
-      if (eo[0][i] > 0 && eo[1][i] > 0 && !(eo[0][i] > eo[1][i])) easyOk = false;
-      if (eo[1][i] > 0 && eo[2][i] > 0 && !(eo[1][i] > eo[2][i])) easyOk = false;
-      if (eo[2][i] > 0 && eo[2][i] < 1.05) easyOk = false;
-    });
-  }
-  ok(easyOk && easyDeal.length >= 12, '2쌍 실제 딜도 1차 > 2차 > 3차 · 3차 하한 1.05 (' + easyDeal.length + '개 핸드)');
-
-  /* 실제 진행에서도 핸드별 배당은 단계마다 내려간다 */
-  var monoOk = true, compared = 0;
-  for (var q2 = 0; q2 < 10; q2++) {
-    var gg = E.createGame({ difficulty: 'hell', seed: 'mono' + q2, samples: 800 });
-    var snap1 = gg.hands.map(function (h) { return h.odds[0]; });
-    E.advance(gg);
-    var snap2 = gg.hands.map(function (h) { return h.odds[1]; });
-    E.advance(gg);
-    var snap3 = gg.hands.map(function (h) { return h.odds[2]; });
-    for (var hi = 0; hi < gg.hands.length; hi++) {
-      var v1 = snap1[hi], v2 = snap2[hi], v3 = snap3[hi];
-      if (v1 > 0 && v2 > 0) { compared++; if (!(v2 < v1)) monoOk = false; }
-      if (v2 > 0 && v3 > 0) { compared++; if (!(v3 < v2)) monoOk = false; }
+  /* 실제 딜의 「생존 핸드 평균 승률 × 고정 배율」 — 단계별 평균 EV 0.95~1.00 */
+  KEYS.forEach(function (k) {
+    var N = E.DIFFICULTIES[k].hands;
+    var s2 = 0, n2 = 0, s3 = 0, n3 = 0, DEALS = 600;
+    var preflopSame = true, oddsSame = true;
+    for (var d = 0; d < DEALS; d++) {
+      var g = E.createGame({ difficulty: k, seed: 'ev-chk-' + k + '-' + d });
+      /* 1차: 모든 핸드에 같은 1차 배율 */
+      for (var h1 = 0; h1 < N; h1++) if (g.hands[h1].odds[0] !== E.FIXED_ODDS[k][1]) preflopSame = false;
+      E.advance(g);
+      for (var i2 = 0; i2 < N; i2++) {
+        if (g.hands[i2].prob > 0) { s2 += g.hands[i2].prob; n2++; }
+        if (g.hands[i2].odds[1] > 0 && g.decidedWinner !== i2 && g.hands[i2].odds[1] !== E.FIXED_ODDS[k][2]) oddsSame = false;
+        if (g.hands[i2].prob <= 0 && g.decidedWinner !== i2 && g.hands[i2].odds[1] !== 0) oddsSame = false;
+        if (g.decidedEarly && g.decidedWinner === i2 && g.hands[i2].odds[1] !== null) oddsSame = false;
+      }
+      E.advance(g);
+      for (var i3 = 0; i3 < N; i3++) {
+        if (g.hands[i3].prob > 0) { s3 += g.hands[i3].prob; n3++; }
+        if (g.hands[i3].odds[2] > 0 && g.decidedWinner !== i3 && g.hands[i3].odds[2] !== E.FIXED_ODDS[k][3]) oddsSame = false;
+        if (g.hands[i3].prob <= 0 && g.decidedWinner !== i3 && g.hands[i3].odds[2] !== 0) oddsSame = false;
+        if (g.decidedEarly && g.decidedWinner === i3 && g.hands[i3].odds[2] !== null) oddsSame = false;
+      }
     }
-  }
-  ok(monoOk && compared > 50, '핸드별 배당은 1차 > 2차 > 3차로만 내려간다 (' + compared + '회 비교)');
+    ok(preflopSame, k + ': 1차 모든 핸드 배율 = ' + E.FIXED_ODDS[k][1]);
+    ok(oddsSame, k + ': 2·3차 배율은 고정표 값(생존) 또는 0(탈락) 또는 null(승리 확정)만');
+    var ev2 = E.FIXED_ODDS[k][2] * (s2 / n2), ev3 = E.FIXED_ODDS[k][3] * (s3 / n3);
+    ok(ev2 >= 0.94 && ev2 <= 1.0, k + ': 2차 평균 EV(생존 핸드) = ' + ev2.toFixed(4) + ' (0.95~1.00 근처)');
+    ok(ev3 >= 0.94 && ev3 <= 1.0, k + ': 3차 평균 EV(생존 핸드) = ' + ev3.toFixed(4) + ' (0.95~1.00 근처)');
+  });
+
+  /* 같은 단계의 모든 살아 있는 핸드에 똑같은 고정 배율 / 탈락은 0 / 승리 확정은 null */
+  KEYS.forEach(function (k) {
+    var sameOdds = true, deadZero = true, decidedNull = true;
+    for (var sd = 0; sd < 12; sd++) {
+      var g = E.createGame({ difficulty: k, seed: 'fixed-' + k + '-' + sd });
+      var o1 = E.FIXED_ODDS[k][1];
+      g.hands.forEach(function (h) { if (h.odds[0] !== o1) sameOdds = false; });
+      E.advance(g);
+      g.hands.forEach(function (h, i) {
+        if (h.odds[1] > 0 && g.decidedWinner !== i && h.odds[1] !== E.FIXED_ODDS[k][2]) sameOdds = false;
+        if (g.hands[i].prob <= 0 && g.decidedWinner !== i && h.odds[1] !== 0) deadZero = false;
+        if (g.decidedEarly && g.decidedWinner === i && h.odds[1] !== null) decidedNull = false;
+      });
+      if (g.decidedEarly) continue;
+      E.advance(g);
+      g.hands.forEach(function (h, i) {
+        if (h.odds[2] > 0 && g.decidedWinner !== i && h.odds[2] !== E.FIXED_ODDS[k][3]) sameOdds = false;
+        if (g.hands[i].prob <= 0 && g.decidedWinner !== i && h.odds[2] !== 0) deadZero = false;
+        if (g.decidedEarly && g.decidedWinner === i && h.odds[2] !== null) decidedNull = false;
+      });
+    }
+    ok(sameOdds, k + ': 살아 있는 모든 핸드에 같은 단계 고정 배율');
+    ok(deadZero, k + ': 승률 0(탈락) 핸드는 배율 0');
+    ok(decidedNull, k + ': 승리 확정 핸드는 배율 null');
+  });
+
+  /* 공정 배율 대비 평균 배율 비율 = 평균 EV (0.95~1.00) → 평균 핸드는 살짝 -EV */
+  KEYS.forEach(function (k) {
+    var N = E.DIFFICULTIES[k].hands;
+    ok(E.FIXED_ODDS[k][1] < N, k + ': 1차 배율 < 공정 배율 N (평균 핸들은 -EV)');
+    ok(E.FIXED_ODDS[k][1] > N * 0.90, k + ': 1차 배율 > 0.90N (평균 EV 0.95 근처)');
+  });
 })();
 
 /* ------------------------------------------------------------ 5. 게임 진행 */
@@ -363,13 +371,15 @@ group('5. 게임 진행과 정산');
 /* ------------------------------------------------------------ 6. 빚 상환 */
 group('6. 5게임×10세트 상환');
 (function () {
-  var sched = E.repaymentSchedule();
-  eq(sched.length, 10, '상환표는 10세트');
-  var inc = true;
-  for (var i = 1; i < sched.length; i++) if (sched[i] <= sched[i - 1]) inc = false;
-  ok(inc, '세트가 올라갈수록 상환액이 늘어난다 (' + sched.join(' → ') + ')');
-  eq(E.totalDebt(), sched.reduce(function (a, b) { return a + b; }, 0), '총 빚 = 상환표 합계');
-  ok(sched[9] >= sched[0] * 3, '마지막 세트는 첫 세트의 3배 이상 (' + (sched[9] / sched[0]).toFixed(1) + '배)');
+  ['easy', 'normal4', 'normal', 'hell'].forEach(function (dk) {
+    var sched = E.repaymentSchedule(dk);
+    eq(sched.length, 10, dk + ': 상환표는 10세트');
+    var inc = true;
+    for (var i = 1; i < sched.length; i++) if (sched[i] <= sched[i - 1]) inc = false;
+    ok(inc, dk + ': 세트가 올라갈수록 상환액이 늘어난다 (' + sched.join(' → ') + ')');
+    eq(E.totalDebt(dk), sched.reduce(function (a, b) { return a + b; }, 0), dk + ': 총 빚 = 상환표 합계');
+    ok(sched[9] >= sched[0] * 3, dk + ': 마지막 세트는 첫 세트의 3배 이상 (' + (sched[9] / sched[0]).toFixed(1) + '배)');
+  });
 
   /* 5게임을 채우면 세트 정산 상태가 된다 */
   var g = E.createGame({ difficulty: 'easy', seed: 'sets', samples: 600 });
@@ -389,14 +399,14 @@ group('6. 5게임×10세트 상환');
   eq(g.gameIndex, 5, '게임 카운터 5/5');
 
   /* 상환: 초과분 이월 */
-  g.chips = E.repaymentForSet(1) + 123;
+  g.chips = E.repaymentForSet(1, g.difficulty) + 123;
   var res = E.repaySet(g);
   eq(res.status, 'paid', '상환 성공');
   eq(g.chips, 123, '초과 칩은 다음 세트로 이월');
   eq(g.setIndex, 2, '다음 세트로 진출');
   eq(g.gameIndex, 1, '새 세트는 1게임부터');
   eq(g.stage, 1, '새 세트는 1차 프리플랍부터');
-  eq(g.paidTotal, E.repaymentForSet(1), '갚은 빚 누적');
+  eq(g.paidTotal, E.repaymentForSet(1, g.difficulty), '갚은 빚 누적');
 
   /* 부족하면 파산 */
   var g2 = E.createGame({ difficulty: 'easy', seed: 'bust', samples: 600 });
@@ -405,7 +415,7 @@ group('6. 5게임×10세트 상환');
     if (g2.stage === 4) { if (E.nextGame(g2) === 'setcleared') break; continue; }
     E.advance(g2);
   }
-  g2.chips = E.repaymentForSet(1) - 1;
+  g2.chips = E.repaymentForSet(1, g2.difficulty) - 1;
   var r2 = E.repaySet(g2);
   eq(r2.status, 'bankrupt', '상환액보다 적으면 파산');
   eq(g2.status, 'bankrupt', '파산 상태 기록');
@@ -420,7 +430,7 @@ group('6. 5게임×10세트 상환');
   var r3 = E.repaySet(g3);
   eq(r3.status, 'cleared', '10세트 상환을 마치면 청산');
   eq(g3.status, 'cleared', '청산 상태 기록');
-  eq(g3.finalChips, 99999 - E.repaymentForSet(10), '최종 잔여 칩 기록');
+  eq(g3.finalChips, 99999 - E.repaymentForSet(10, g3.difficulty), '최종 잔여 칩 기록');
 })();
 
 /* ------------------------------------------------------------ 7. 확률 비공개 */
@@ -496,52 +506,57 @@ group('8. 최종 족보 이름');
   eq(E.handLabel(E.evaluate(hand('As Ad 9c 7d 5s 3h 2c'))), '원 페어', '기본 족보 이름은 짧은 형태 유지');
 })();
 
-/* ------------------------------------------------- 9. 단계별 배당 격차 */
-group('9. 1·2·3차 배당 격차');
+/* ------------------------------------------------ 9. 단계별 배율 (v20 고정) */
+group('9. 단계별 고정 배율 — 난이도별 값과 단계 내림');
 (function () {
-  ok(E.ODDS_RETURN[1] > 0.90 && E.ODDS_RETURN[1] < 1.0,
-    'v19: 1차 반환계수는 1 미만 0.90~0.99 (' + E.ODDS_RETURN[1] + ')');
-  ok(E.ODDS_RETURN[2] === 0.68, 'v19: 2차 반환계수 0.68 (' + E.ODDS_RETURN[2] + ')');
-  ok(E.ODDS_RETURN[3] === 0.44, 'v19: 3차 반환계수 0.44 (' + E.ODDS_RETURN[3] + ')');
-  ok(E.ODDS_CAP[1] >= 28 && E.ODDS_CAP[1] <= 35, '1차 상한 28~35배 (' + E.ODDS_CAP[1] + ')');
-  ok(E.ODDS_CAP[2] === 9, '2차 상한 9배 (' + E.ODDS_CAP[2] + ')');
-  ok(E.ODDS_CAP[3] === 4.5, '3차 상한 4.5배 (' + E.ODDS_CAP[3] + ')');
-  ok(E.ODDS_FLOOR[1] > E.ODDS_FLOOR[2] && E.ODDS_FLOOR[2] > E.ODDS_FLOOR[3],
-    '하한도 1차 > 2차 > 3차 (' + E.ODDS_FLOOR.slice(1).join(' > ') + ')');
+  eq(E.FIXED_ODDS.easy.slice(1), [1.95, 1.90, 1.80], 'v20 쉬움(2쌍) 고정 배율 = 1.95 / 1.90 / 1.80');
+  eq(E.FIXED_ODDS.normal4.slice(1), [3.90, 3.80, 3.00], 'v20 보통(4쌍) 고정 배율 = 3.90 / 3.80 / 3.00');
+  eq(E.FIXED_ODDS.normal.slice(1), [5.75, 5.65, 3.90], 'v20 어려움(6쌍) 고정 배율 = 5.75 / 5.65 / 3.90');
+  eq(E.FIXED_ODDS.hell.slice(1), [8.55, 8.20, 4.85], 'v20 매우 어려움(9쌍) 고정 배율 = 8.55 / 8.20 / 4.85');
 
-  /* 단계가 내려갈수록 '확실히' 크게 깎인다 — v19 하한(1.50/1.38/1.22)에서는
-   * 승률이 높아질수록 하한 비율이 가까워지므로 2~35% 구간에서 격차를 검증한다. */
-  var bad = [];
-  for (var p = 0.02; p <= 0.3501; p += 0.005) {
-    var o1 = E.oddsFor(1, p), o2 = E.oddsFor(2, p), o3 = E.oddsFor(3, p);
-    if (!(o1 >= 1.35 * o2)) bad.push('p=' + p.toFixed(3) + ' 1차/2차 ' + o1 + '/' + o2);
-    if (!(o2 >= 1.4 * o3)) bad.push('p=' + p.toFixed(3) + ' 2차/3차 ' + o2 + '/' + o3);
-    if (!(o1 >= 1.8 * o3)) bad.push('p=' + p.toFixed(3) + ' 1차/3차 ' + o1 + '/' + o3);
-  }
-  eq(bad.slice(0, 4), [], 'v19: 승률 2~35%에서 1차 ≥ 2차×1.35, 2차 ≥ 3차×1.4, 1차 ≥ 3차×1.8');
-
-  /* 6쌍(승률 약 16.7%) 기준 실제 숫자 */
-  var t1 = E.oddsFor(1, 1 / 6), t2 = E.oddsFor(2, 1 / 6), t3 = E.oddsFor(3, 1 / 6);
-  ok(t1 > 5.2 && t1 < 6.2, 'v19: 6쌍 평균 핸드 1차 배당 ≈ 5.7배 (' + t1 + ')');
-  ok(t2 > 3.8 && t2 < 4.6, '2차 배당 ≈ 4.2배 (' + t2 + ')');
-  ok(t3 > 2.4 && t3 < 3.0, '3차 배당 ≈ 2.7배 (' + t3 + ')');
-
-  /* 같은 핸드가 단계마다 크게 깎이는지 — 실제 딜 20판 */
-  var ratios = [];
-  for (var k = 0; k < 20; k++) {
-    var g = E.createGame({ difficulty: 'normal', seed: 'gap' + k, samples: 1500 });
-    var o = [g.hands.map(function (h) { return h.odds[0]; })];
-    E.advance(g); o.push(g.hands.map(function (h) { return h.odds[1]; }));
-    E.advance(g); o.push(g.hands.map(function (h) { return h.odds[2]; }));
-    g.hands.forEach(function (h, i) {
-      if (o[0][i] > 2 && o[1][i] > 1 && o[2][i] > 1) {
-        ratios.push(o[0][i] / o[2][i]);
+  ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
+    var o = E.FIXED_ODDS[k], N = E.DIFFICULTIES[k].hands;
+    ok(o[1] < N && o[1] >= N * 0.90, k + ': 1차 배율 ' + o[1] + ' ≈ 0.95~0.98 × ' + N);
+    var es = [[], [], []];
+    for (var d = 0; d < 40; d++) {
+      var g = E.createGame({ difficulty: k, seed: 'v20gap-' + k + '-' + d });
+      E.advance(g); E.advance(g);
+    }
+    /* 실제 딜에서 배율은 항상 고정표 값(생존) 또는 0(탈락)·null(확정) */
+    var okVals = true;
+    for (var q = 0; q < 10; q++) {
+      var gg = E.createGame({ difficulty: k, seed: 'v20vals-' + k + '-' + q });
+      gg.hands.forEach(function (h) { if (h.odds[0] !== o[1]) okVals = false; });
+      E.advance(gg);
+      if (!gg.decidedEarly) {
+        gg.hands.forEach(function (h, i) {
+          var v = h.odds[1];
+          if (!(v === 0 || v === o[2])) okVals = false;
+        });
+        E.advance(gg);
+        gg.hands.forEach(function (h, i) {
+          var v = h.odds[2];
+          if (!(v === 0 || v === o[3] || (gg.decidedEarly && gg.decidedWinner === i && v === null))) okVals = false;
+        });
       }
-    });
+    }
+    ok(okVals, k + ': 실제 딜에서도 배율은 고정표 값만 (생존=고정, 탈락=0, 확정=null)');
+  });
+
+  /* 같은 단계에서 살아 있는 핸드 수가 여러 개면 모두 같은 배율 */
+  var sameSample = 0;
+  var sameAll = true;
+  for (var s = 0; s < 30; s++) {
+    var g2 = E.createGame({ difficulty: 'normal', seed: 'v20same-' + s });
+    E.advance(g2);
+    if (g2.decidedEarly) continue;
+    var vals = {};
+    g2.hands.forEach(function (h) { if (h.odds[1] > 0) vals[h.odds[1]] = true; });
+    var ks = Object.keys(vals);
+    if (ks.length > 1) sameAll = false;
+    if (ks.length === 1) sameSample++;
   }
-  var minR = Math.min.apply(null, ratios);
-  ok(ratios.length > 60 && minR >= 1.5,
-    'v19: 실제 핸드도 1차 배당이 3차의 1.5배 이상 (' + ratios.length + '개, 최소 ' + minR.toFixed(2) + '배)');
+  ok(sameAll && sameSample >= 20, 'v20: 플랍 생존 핸드 배율이 모두 같다 (' + sameSample + '개 딜 확인)');
 })();
 
 /* ----------------------------------------------------- 10. 리버 결과 화면 */
@@ -741,7 +756,7 @@ group('11. 파산 전 리버 확인과 파산 모달');
 
   /* 버튼을 누른 효과: nextGame → setcleared. 이 시점에야 상환/파산 모달 내용이 나온다. */
   eq(E.nextGame(g), 'setcleared', '세트 정산 확인 버튼을 눌러야 setcleared');
-  var need = E.repaymentForSet(1);
+  var need = E.repaymentForSet(1, g.difficulty);
   g.chips = need - 50;   /* 50칩 부족한 파산 상황 */
   var s2 = E.snapshot(g);
   var bk = E.render.bankrupt(s2);
@@ -950,7 +965,7 @@ group('13. v10 파산 종료 보장 (파산 후 다음 게임으로 이어지지
   ok(bar2.indexOf('data-act="next"') < 0 && bar2.indexOf('data-act="repay"') < 0, '계속·상환 버튼 없음');
   var bk2 = E.render.bankrupt(s2);
   ok(bk2.indexOf('파산') >= 0, '파산 모달');
-  ok(bk2.indexOf(E.repaymentForSet(1) + '칩 부족') >= 0, '부족 금액 ' + E.repaymentForSet(1) + '칩');
+  ok(bk2.indexOf(E.repaymentForSet(1, g2.difficulty) + '칩 부족') >= 0, '부족 금액 ' + E.repaymentForSet(1, g2.difficulty) + '칩');
   ok(bk2.indexOf('마지막 5게임') >= 0, '마지막 5게임 요약');
   ok(bk2.indexOf('data-act="restart"') >= 0, '다시 시작 버튼');
   eq(E.nextGame(g2), null, '파산 뒤 nextGame 불가');
@@ -963,7 +978,7 @@ group('13. v10 파산 종료 보장 (파산 후 다음 게임으로 이어지지
   g3.gameIndex = 5;
   E.advance(g3); E.advance(g3); E.advance(g3);
   eq(g3.stage, 4, '5게임 리버 (베팅 없음)');
-  g3.chips = E.repaymentForSet(1) - 50;
+  g3.chips = E.repaymentForSet(1, g3.difficulty) - 50;
   eq(E.nextGame(g3), 'bankrupt', '상환액 - 50칩 < 상환액 → 파산');
   eq(g3.bankruptReason, 'repay', '사유 repay');
   var bk3 = E.render.bankrupt(E.snapshot(g3));
@@ -1519,8 +1534,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
   /* 17-6. 캐시 쿼리 v=19 (v19에서 올림) */
-  ok(/style\.css\?v=19/.test(htmlFile), 'index.html style.css?v=19');
-  ok(/script\.js\?v=19/.test(htmlFile), 'index.html script.js?v=19');
+  ok(/style\.css\?v=20/.test(htmlFile), 'index.html style.css?v=20');
+  ok(/script\.js\?v=20/.test(htmlFile), 'index.html script.js?v=20');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1533,8 +1548,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
   /* 18-1. 캐시 쿼리 v=19 + BGM 파일 */
-  ok(/style\.css\?v=19/.test(htmlFile), 'index.html style.css?v=19');
-  ok(/script\.js\?v=19/.test(htmlFile), 'index.html script.js?v=19');
+  ok(/style\.css\?v=20/.test(htmlFile), 'index.html style.css?v=20');
+  ok(/script\.js\?v=20/.test(htmlFile), 'index.html script.js?v=20');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1668,7 +1683,7 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=19/.test(htmlFile) && /script\.js\?v=19/.test(htmlFile), 'index.html 캐시 쿼리 v=19');
+  ok(/style\.css\?v=20/.test(htmlFile) && /script\.js\?v=20/.test(htmlFile), 'index.html 캐시 쿼리 v=19');
   eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
@@ -1974,11 +1989,11 @@ group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매�
   ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
     'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
   ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
-  ok(/style\.css\?v=19/.test(htmlFile) && /script\.js\?v=19/.test(htmlFile), 'v18: 캐시 쿼리 v=19');
+  ok(/style\.css\?v=20/.test(htmlFile) && /script\.js\?v=20/.test(htmlFile), 'v18: 캐시 쿼리 v=19');
 })();
 
-/* ------------------------------------ 21. v19 양방 차단(1차<1.0 · 50% 핸드 한도) + 밸런스 */
-group('21. v19 1차 반환계수 <1.0 · 한 판 50% 핸드 한도 · 밸런스 재튜닝');
+/* ------------------------------------ 21. 한 판 50% 핸드 한도 (v19 규칙 유지) + v20 빚 */
+group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v20)');
 (function () {
   var fs = require('fs');
   var dir = path.join(__dirname, '..', 'docs', 'holdem-bettor');
@@ -1986,25 +2001,15 @@ group('21. v19 1차 반환계수 <1.0 · 한 판 50% 핸드 한도 · 밸런스 
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
   var scriptSrc = fs.readFileSync(path.join(dir, 'script.js'), 'utf8');
 
-  /* 21-1. 방법 A — 1차 반환 계수 < 1.0 + 단계 격차 + 하한/상한/간격 */
-  ok(E.ODDS_RETURN[1] < 1.0, 'v19: 1차 반환 계수 < 1.0 (' + E.ODDS_RETURN[1] + ')');
-  eq(E.ODDS_RETURN.slice(1), [0.95, 0.68, 0.44], 'v19: 단계 반환 계수 = 0.95 / 0.68 / 0.44');
-  ok(E.ODDS_RETURN[1] > E.ODDS_RETURN[2] && E.ODDS_RETURN[2] > E.ODDS_RETURN[3],
-    'v19: 1차 > 2차 > 3차 반환 계수 격차');
-  ok(E.ODDS_FLOOR[1] > E.ODDS_FLOOR[2] && E.ODDS_FLOOR[2] > E.ODDS_FLOOR[3] && E.ODDS_FLOOR[3] > 1,
-    'v19: 하한 1.50 > 1.38 > 1.22 > 1 (' + E.ODDS_FLOOR.slice(1).join(' > ') + ')');
-  ok(E.ODDS_CAP[1] > E.ODDS_CAP[2] && E.ODDS_CAP[2] > E.ODDS_CAP[3],
-    'v19: 상한 32 > 9 > 4.5 (' + E.ODDS_CAP.slice(1).join(' > ') + ')');
-  ok(E.ODDS_GAP[2] < 1 && E.ODDS_GAP[3] < 1, 'v19: 단계 간격 0.75 / 0.80 < 1');
-
-  /* 1차 반환 계수가 1 미만 → 하한/상한이 닿지 않는 승률 구간에서 승률비례 베팅의
-   * 기대 회수(승률 × 배당)가 항상 1.0(투입 원금) 미만이다. */
-  var maxEv1 = 0;
-  for (var pv = 0.03; pv <= 0.63; pv += 0.01) {
-    var ev1 = pv * E.oddsFor(1, pv);
-    if (ev1 > maxEv1) maxEv1 = ev1;
-  }
-  ok(maxEv1 < 1.0, 'v19: 1차 승률비례 기대 회수 < 원금 (최대 ' + maxEv1.toFixed(3) + ')');
+  /* 21-1. v20: 고정 배율 · oddsFor 제거 · 난이도별 빚 */
+  ok(typeof E.oddsFor === 'undefined', 'v20: oddsFor(동적 배율) 제거');
+  ok(E.ODDS_RETURN === undefined && E.ODDS_FLOOR === undefined && E.ODDS_CAP === undefined && E.ODDS_GAP === undefined,
+    'v20: v19 반환계수·하한·상한·간격 상수 제거');
+  ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
+    var o = E.FIXED_ODDS[k], N = E.DIFFICULTIES[k].hands;
+    ok(o[1] / N >= 0.94 && o[1] / N <= 1.0, 'v20 ' + k + ': 1차 평균 EV = ' + (o[1] / N).toFixed(3));
+    ok(o[1] > o[2] && o[2] > o[3], 'v20 ' + k + ': 1차 > 2차 > 3차');
+  });
 
   /* 21-2. 방법 B — maxBetHands(n) = floor(n/2) */
   eq(E.maxBetHands(2), 1, 'v19: maxBetHands(2) = 1 (쉬움)');
@@ -2128,31 +2133,147 @@ group('21. v19 1차 반환계수 <1.0 · 한 판 50% 핸드 한도 · 밸런스 
     eq(E.placeBet(g3, al3[2], 10), 0, 'v19: 상한 2 초과 새 핸드 차단');
   }
 
-  /* 21-7. 10세트 빚 상환 밸런스 — 새 규칙에 맞춘 상환표 */
-  eq(E.repaymentSchedule(), [70, 80, 95, 105, 120, 140, 160, 185, 215, 245],
-    'v19: 상환표 70→80→95→105→120→140→160→185→215→245');
-  eq(E.totalDebt(), 1415, 'v19: 총 빚 1,415칩');
-  ok(E.totalDebt() > E.START_CHIPS, 'v19: 총 빚이 시작 칩(1,000)보다 커서 베팅으로 벌어야 한다');
+  /* 21-7. v20: 난이도별 10세트 빚 상환표 — 1회 올인 승리(시작 칩 × 1차 배율) 초과 */
+  eq(E.repaymentSchedule('easy'), [135, 160, 195, 235, 280, 335, 405, 485, 580, 695], 'v20 쉬움 상환표 (총 3,505)');
+  eq(E.repaymentSchedule('normal4'), [800, 960, 1150, 1380, 1660, 1990, 2390, 2865, 3440, 4130], 'v20 보통 상환표 (총 20,765)');
+  eq(E.repaymentSchedule('normal'), [2000, 2400, 2880, 3455, 4145, 4975, 5970, 7165, 8600, 10320], 'v20 어려움 상환표 (총 51,910)');
+  eq(E.repaymentSchedule('hell'), [3800, 4560, 5470, 6565, 7880, 9455, 11345, 13615, 16340, 19605], 'v20 매우 어려움 상환표 (총 98,635)');
+  eq(E.totalDebt('easy'), 3505, 'v20: 쉬움 총 빚 3,505칩');
+  eq(E.totalDebt('normal4'), 20765, 'v20: 보통 총 빚 20,765칩');
+  eq(E.totalDebt('normal'), 51910, 'v20: 어려움 총 빚 51,910칩');
+  eq(E.totalDebt('hell'), 98635, 'v20: 매우 어려움 총 빚 98,635칩');
+  ok(E.totalDebt('easy') < E.totalDebt('normal4') && E.totalDebt('normal4') < E.totalDebt('normal') &&
+     E.totalDebt('normal') < E.totalDebt('hell'), 'v20: 난이도 순(쉬움 < 보통 < 어려움 < 매우 어려움) 빚 총액 상승');
+  ok(E.REPAY_GROWTH === 1.20, 'v20: 세트마다 상환액 증가율 1.20 (+20%)');
+  ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
+    var oneWin = E.START_CHIPS * E.FIXED_ODDS[k][1];
+    ok(E.totalDebt(k) > oneWin, 'v20 ' + k + ': 총 빚 ' + E.totalDebt(k) + ' > 1회 올인 승리 최대 칩 ' + oneWin + ' → 첫 판 1승 후 존버(D) 수학적 0%');
+    ok(E.totalDebt(k) > E.START_CHIPS, 'v20 ' + k + ': 총 빚이 시작 칩 1,000보다 커서 베팅으로 벌어야 한다');
+    /* 1승 후 무베팅으로 상환을 시도하면 10세트를 채우기 전에 반드시 모자라 파산한다 */
+    var chips = oneWin, survived = 0, sched = E.repaymentSchedule(k);
+    for (var s = 0; s < 10; s++) {
+      if (chips < sched[s]) break;
+      chips -= sched[s]; survived++;
+    }
+    ok(survived < 10, 'v20 ' + k + ': 1회 올인 승리 칩(' + oneWin + ')으로는 ' + survived + '세트까지만 상환 가능(10세트 불가)');
+  });
 
-  /* 21-8. 시작 화면·도움말 문구 + CSS + 캐시 쿼리 */
+  /* 21-8. v20 시작 화면·도움말 문구 + CSS + 캐시 쿼리 */
   ok(scriptSrc.indexOf('한 판(1·2·3차 전체)에서 전체 핸드의 <b>50% 이하</b>까지만 베팅할 수 있습니다') >= 0,
-    'v19: 시작 화면 규칙에 50% 이하 한도 문구');
+    'v20: 시작 화면 규칙에 50% 이하 한도 문구 유지');
   ok(scriptSrc.indexOf('쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4개') >= 0,
-    'v19: 난이도별 최대 핸드 수 안내 (1·2·3·4개)');
-  ok(scriptSrc.indexOf('배당 구조') >= 0 && scriptSrc.indexOf('1차 <b>0.95</b>(1 미만)') >= 0 &&
-     scriptSrc.indexOf('2차 <b>0.68</b>') >= 0 && scriptSrc.indexOf('3차 <b>0.44</b>') >= 0,
-    'v19: 시작 화면 규칙에 새 배당 구조(0.95/0.68/0.44) 설명');
-  ok(scriptSrc.indexOf('1차 반환 계수는 0.95로 1 미만') >= 0 && scriptSrc.indexOf('반환 계수 0.68') >= 0 &&
-     scriptSrc.indexOf('반환 계수 0.44') >= 0, 'v19: 도움말 모달에 새 배당 구조 설명');
+    'v20: 난이도별 최대 핸드 수 안내 (1·2·3·4개) 유지');
+  ok(scriptSrc.indexOf('고정 배율') >= 0 && scriptSrc.indexOf('살아 있는 평균 핸드의 기대값') >= 0,
+    'v20: 시작 화면 규칙에 고정 배율·평균 EV 설명');
+  ok(scriptSrc.indexOf('난이도별 고정 배율 (1차 · 2차 · 3차)') >= 0 && scriptSrc.indexOf('fmtOddsTable') >= 0,
+    'v20: 시작 화면에 난이도별 고정 배율표');
+  ok(scriptSrc.indexOf('난이도별 10세트 빚') >= 0 && scriptSrc.indexOf('fmtDebtTable') >= 0,
+    'v20: 시작 화면·도움말에 난이도별 10세트 빚 표기');
+  ok(scriptSrc.indexOf('20%씩') >= 0, 'v20: 세트마다 20% 상환액 상승 안내');
   ok(scriptSrc.indexOf('이번 판 최대 ') >= 0 && scriptSrc.indexOf('핸드까지 베팅 가능') >= 0,
-    'v19: 한도 안내 문구');
-  ok(scriptSrc.indexOf('베팅 핸드') >= 0 && scriptSrc.indexOf('bet-count') >= 0, 'v19: 베팅 핸드 카운터');
-  ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0, 'v19: index.html 메타 설명에 50% 한도');
-  ok(/style\.css\?v=19/.test(htmlFile) && /script\.js\?v=19/.test(htmlFile), 'v19: 캐시 쿼리 v=19');
+    'v20: 한도 안내 문구');
+  ok(scriptSrc.indexOf('베팅 핸드') >= 0 && scriptSrc.indexOf('bet-count') >= 0, 'v20: 베팅 핸드 카운터');
+  ok(scriptSrc.indexOf('stage-odds') >= 0 && scriptSrc.indexOf('고정 배율</i>') >= 0, 'v20: HUD 고정 배율 배지');
+  ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0 && htmlFile.indexOf('고정 배율') >= 0, 'v20: index.html 메타 설명에 50% 한도·고정 배율');
+  ok(/style\.css\?v=20/.test(htmlFile) && /script\.js\?v=20/.test(htmlFile), 'v20: 캐시 쿼리 v=20');
   ok(/\.bet-count\s*\{/.test(css) && /\.bet-count\.full\s*\{/.test(css),
-    'v19 CSS: .bet-count · .bet-count.full');
+    'v20 CSS: .bet-count · .bet-count.full');
   ok(/\.bet-cap-note\s*\{/.test(css) && /\.bet-row\.capped\s+\.bet-btn\s*\{/.test(css),
-    'v19 CSS: .bet-cap-note · .bet-row.capped .bet-btn');
+    'v20 CSS: .bet-cap-note · .bet-row.capped .bet-btn');
+  ok(/\.stage-odds\s*\{/.test(css) && /\.stage-odds\s+b\s*\{/.test(css), 'v20 CSS: .stage-odds · .stage-odds b');
+})();
+
+/* ------------------------------------ 22. v20 고정 배율 UI·스냅샷·확률 비노출 */
+group('22. v20 고정 배율 — HUD 공통 배율·스냅샷·승률 비노출·프리플랍 계산 제거');
+(function () {
+  ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
+    var o = E.FIXED_ODDS[k];
+    var g = E.createGame({ difficulty: k, seed: 'v20-ui-' + k });
+    /* 1차: 프리플랍 승률(몬테카를로) 계산 없음 — prob 0, 배율은 모두 1차 고정값 */
+    ok(g.hands.every(function (h) { return h.prob === 0; }), k + ': 1차 프리플랍은 승률 계산을 하지 않는다(prob=0)');
+    ok(g.hands.every(function (h) { return h.odds[0] === o[1]; }), k + ': 1차 모든 핸드 배율 = ' + o[1]);
+    var s1 = E.snapshot(g);
+    eq(s1.stageOdds, o[1], k + ': 스냅샷 stageOdds(1차) = ' + o[1]);
+    eq(s1.fixedOdds, o, k + ': 스냅샷 fixedOdds = 고정 배율표');
+    var hud1 = E.render.hud(s1);
+    ok(hud1.indexOf('stage-odds') >= 0 && hud1.indexOf('data-stage-odds="' + o[1] + '"') >= 0, k + ': HUD에 1차 공통 배율 배지');
+    ok(hud1.indexOf('×' + o[1].toFixed(2)) >= 0, k + ': HUD 배지에 ×' + o[1].toFixed(2));
+    var hands1 = E.render.hands(s1);
+    ok(hands1.indexOf('×' + o[1].toFixed(2)) >= 0, k + ': 1차 핸드 카드에도 같은 ×' + o[1].toFixed(2));
+    /* 각 핸드 odds 가 모두 같아서 '×' 표기가 동일 */
+    var cnt = (hands1.match(new RegExp('×' + o[1].toFixed(2).replace('.', '\\.'), 'g')) || []).length;
+    eq(cnt, E.DIFFICULTIES[k].hands, k + ': 모든 핸드 카드에 같은 고정 배율 표기(' + cnt + '개)');
+
+    /* 스냅샷에 승률(prob) 키가 없다 */
+    var json = JSON.stringify(s1);
+    ok(json.indexOf('prob') < 0, k + ': 스냅샷에 prob 키 없음');
+
+    /* 플랍·턴으로 넘어가면 stageOdds가 단계 고정 배율로 내려간다 */
+    E.advance(g);
+    if (!g.decidedEarly) {
+      eq(E.snapshot(g).stageOdds, o[2], k + ': 스냅샷 stageOdds(2차) = ' + o[2]);
+      var hud2 = E.render.hud(E.snapshot(g));
+      ok(hud2.indexOf('data-stage-odds="' + o[2] + '"') >= 0 && hud2.indexOf('×' + o[2].toFixed(2)) >= 0, k + ': HUD 2차 고정 배율 ×' + o[2].toFixed(2));
+      E.advance(g);
+      if (!g.decidedEarly) {
+        eq(E.snapshot(g).stageOdds, o[3], k + ': 스냅샷 stageOdds(3차) = ' + o[3]);
+        var hud3 = E.render.hud(E.snapshot(g));
+        ok(hud3.indexOf('data-stage-odds="' + o[3] + '"') >= 0 && hud3.indexOf('×' + o[3].toFixed(2)) >= 0, k + ': HUD 3차 고정 배율 ×' + o[3].toFixed(2));
+      }
+    }
+    /* 리버 정산 단계에는 단계 배율 배지 없음 */
+    if (g.stage === 2 || g.stage === 3) E.advance(g);
+    if (g.stage === 2) E.advance(g);
+    eq(g.stage, 4, k + ': 리버 정산 단계 도달');
+    var s4 = E.snapshot(g);
+    eq(s4.stageOdds, 0, k + ': 리버 정산 stageOdds = 0');
+    ok(E.render.hud(s4).indexOf('stage-odds') < 0, k + ': 리버 정산 HUD에는 단계 배율 배지 없음');
+  });
+
+  /* 정산: 1차 베팅 × 1차 고정 배율 */
+  var gf = E.createGame({ difficulty: 'normal', seed: 'v20-payout' });
+  var oN = E.FIXED_ODDS.normal;
+  E.placeBet(gf, 0, 100);
+  E.advance(gf); E.advance(gf); E.advance(gf);
+  eq(gf.stage, 4, 'v20 정산 단계');
+  var expPay = 0;
+  gf.winners.forEach(function (w) { if (w === 0) expPay += 100 * oN[1] / gf.winners.length; });
+  eq(gf.payout, Math.round(expPay), 'v20: 1차 베팅 회수 = 베팅 × 1차 고정 배율(동률 나눔 포함)');
+
+  /* 승리 확정(1핸드 생존)은 배율 없이 자동 종료 규칙 유지 */
+  var found = null;
+  for (var sd = 0; sd < 400 && !found; sd++) {
+    var gp = E.createGame({ difficulty: 'easy', seed: 'v20-dec-' + sd });
+    E.advance(gp);
+    if (gp.decidedEarly) found = { g: gp, stage: 2 };
+    else {
+      E.advance(gp);
+      if (gp.decidedEarly) found = { g: gp, stage: 3 };
+    }
+  }
+  ok(!!found, 'v20: 승부 확정 시드 준비');
+  if (found) {
+    var gdec = found.g;
+    eq(gdec.hands[gdec.decidedWinner].odds[found.stage - 1], null, 'v20: 승리 확정 핸드 배율 null');
+    var decSnap = E.snapshot(gdec);
+    ok(E.render.hands(decSnap).indexOf('승리 확정') >= 0, 'v20: 승리 확정 뱃지 표시');
+    eq(E.placeBet(gdec, gdec.decidedWinner, 10), 0, 'v20: 승부 확정 상태 추가 베팅 차단');
+  }
+
+  /* 평균 EV 실측 — 4개 난이도 × 3단계 모두 0.94~1.00 (표본 300판) */
+  ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
+    var N = E.DIFFICULTIES[k].hands, s2 = 0, n2 = 0, s3 = 0, n3 = 0;
+    for (var d = 0; d < 300; d++) {
+      var gv = E.createGame({ difficulty: k, seed: 'v20-ev-' + k + '-' + d });
+      E.advance(gv);
+      for (var i = 0; i < N; i++) if (gv.hands[i].prob > 0) { s2 += gv.hands[i].prob; n2++; }
+      E.advance(gv);
+      for (var j = 0; j < N; j++) if (gv.hands[j].prob > 0) { s3 += gv.hands[j].prob; n3++; }
+    }
+    var ev2 = E.FIXED_ODDS[k][2] * (s2 / n2), ev3 = E.FIXED_ODDS[k][3] * (s3 / n3);
+    ok(ev2 >= 0.94 && ev2 <= 1.0, k + ': 2차 평균 EV ' + ev2.toFixed(4));
+    ok(ev3 >= 0.94 && ev3 <= 1.0, k + ': 3차 평균 EV ' + ev3.toFixed(4));
+  });
 })();
 
 /* ------------------------------------------------------------ 요약 */
