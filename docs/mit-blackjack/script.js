@@ -677,6 +677,7 @@
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
     $('checkOverlay').classList.remove('show');
+    $('manualOverlay').classList.remove('show');
     flash(decks + '덱 테이블 · ' + money(M.START_BANKROLL) + ' 입장');
     render();
   }
@@ -684,14 +685,18 @@
   function cinemaIsOpen() { return $('cinemaOverlay').classList.contains('show'); }
   function introVideo() { return $('introVideo'); }
 
+  var CUE_ENDS = [3.1, 6.3, 9.1, 12.6]; // v4: 5구간 전환 시각 (0~3.1 / 3.1~6.3 / 6.3~9.1 / 9.1~12.6 / 12.6~16.0)
   function syncIntroCue() {
     var v = introVideo();
     if (!v) return;
     var t = v.currentTime || 0;
-    var idx = (v.ended || t >= 6.6) ? 2 : (t >= 3.2 ? 1 : 0);
+    var idx = 0;
+    if (v.ended) idx = CUE_ENDS.length;
+    else for (var k = 0; k < CUE_ENDS.length; k++) { if (t >= CUE_ENDS[k]) idx = k + 1; }
     var cues = $('cinemaCues').querySelectorAll('.cue');
     Array.prototype.forEach.call(cues, function (c, i) { c.classList.toggle('on', i === idx); });
-    var cta = !!(v.ended || t >= 9.0);
+    var dur = (isFinite(v.duration) && v.duration > 0) ? v.duration : 16.0;
+    var cta = !!(v.ended || t >= dur - 1.2);
     $('introEnter').classList.toggle('show', cta);
     $('cinemaOverlay').classList.toggle('cta-on', cta);
   }
@@ -769,6 +774,24 @@
     $('introEnter').classList.remove('show');
   }
 
+  /* ── v4: 게임 매뉴얼 (용어 · 기본 전략표) ─────────────── */
+  function selectManualTab(name) {
+    $('manualTabs').querySelectorAll('.manual-tab').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-tab') === name);
+    });
+    $('manualPaneTerms').classList.toggle('on', name === 'terms');
+    $('manualPaneStrategy').classList.toggle('on', name === 'strategy');
+    var body = $('manualOverlay').querySelector('.manual-body');
+    if (body) body.scrollTop = 0;
+  }
+  function openManual(tab) {
+    selectManualTab(tab || 'terms');
+    $('manualOverlay').classList.add('show');
+  }
+  function closeManual() {
+    $('manualOverlay').classList.remove('show');
+  }
+
   function initIntro() {
     var v = introVideo();
     if (!v || v.error) { closeIntroToSetup(); return; }
@@ -840,6 +863,25 @@
     $('sheetRestart').addEventListener('click', function () {
       $('sheetOverlay').classList.remove('show');
       startGame(G.decks);
+    });
+
+    $('btnHelp').addEventListener('click', function () { openManual('terms'); });
+    $('sheetManual').addEventListener('click', function () {
+      $('sheetOverlay').classList.remove('show');
+      openManual('terms');
+    });
+    $('manualClose').addEventListener('click', closeManual);
+    $('manualOverlay').addEventListener('click', function (e) {
+      if (e.target === $('manualOverlay')) closeManual();
+    });
+    $('manualTabs').addEventListener('click', function (e) {
+      var b = e.target.closest('.manual-tab'); if (!b) return;
+      Snd.chip();
+      selectManualTab(b.getAttribute('data-tab'));
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!$('manualOverlay').classList.contains('show')) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeManual(); }
     });
 
     $('segColors').addEventListener('click', function (e) {

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#100c0b">
 <title>MIT BLACKJACK · LAS VEGAS 1994</title>
 <meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀의 스포터로 조용히 앉아 카드를 세다가 빅 플레이어로 판돈을 키워 목표 뱅크롤을 노리는 4·6·8덱 블랙잭.">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div class="app four" id="app">
@@ -19,6 +19,7 @@
         <button class="tool" id="btnColors" title="카드 무늬 색">4색</button>
         <button class="tool" id="btnSound" title="소리">♪</button>
         <button class="tool" id="btnMore" title="설정">⋯</button>
+        <button class="tool tool-help" id="btnHelp" title="게임 매뉴얼" aria-label="게임 매뉴얼">?</button>
       </div>
     </div>
     <div class="stats">
@@ -71,10 +72,10 @@
   <footer class="bar" id="bar"></footer>
 </div>
 
-<!-- 오프닝 영상 컷신 (v3) -->
+<!-- 오프닝 영상 컷신 (v4) -->
 <div class="overlay cinema show" id="cinemaOverlay">
   <div class="cinema-frame">
-    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=3" poster="assets/intro-poster.jpg?v=3"
+    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=4" poster="assets/intro-poster.jpg?v=4"
       playsinline muted autoplay preload="auto" aria-label="MIT 블랙잭 오프닝 스토리 영상"></video>
     <div class="cinema-shade top" aria-hidden="true"></div>
     <div class="cinema-shade bottom" aria-hidden="true"></div>
@@ -93,10 +94,18 @@
         <span>똑똑하지만 가난했던 대학생들이 밤마다 모였다.</span>
       </div>
       <div class="cue" data-cue="1">
-        <b>“이길 수 없는 게임?<br>계산해 보면 달라.”</b>
-        <span>수학으로 카지노를 꺾을 계획을 세우고, 팀을 꾸렸다.</span>
+        <b>“모든 기술을 쓰면, 승률은 51%가 된다.”</b>
+        <span>나온 카드를 세는 RC, 남은 덱으로 나눈 TC에<br>더블·스플릿·보험까지 합쳐 카지노를 뒤집는다.</span>
       </div>
       <div class="cue" data-cue="2">
+        <b>숫자로 설득해 투자를 받아냈다</b>
+        <span>확률표와 시뮬레이션을 들고 투자자를 찾아가<br>첫 종잣돈 $20,000을 손에 쥐었다.</span>
+      </div>
+      <div class="cue" data-cue="3">
+        <b>철저히 준비된 팀, 이제 실전</b>
+        <span>팀을 꾸려 가방에 칩과 시드머니를 채우고<br>완벽한 역할을 나눠 떠났다.</span>
+      </div>
+      <div class="cue" data-cue="4">
         <b>라스베이거스, 오늘 밤 출발</b>
         <span>목표는 $30,000. 이제 진짜 판으로 들어간다.</span>
       </div>
@@ -199,10 +208,50 @@
       <span>이번 슈<br><span class="hint" id="sheetShoeInfo">—</span></span>
       <span class="mult" id="sheetRounds">0판</span>
     </div>
+    <button class="manual-link" id="sheetManual"><span>게임 매뉴얼 <small>용어 · 전략표</small></span><i>›</i></button>
     <div class="actions" style="margin-top:14px">
       <button class="btn ghost" id="sheetClose">닫기</button>
       <button class="btn" id="sheetRestart">새 게임</button>
     </div>
+  </div>
+</div>
+
+<!-- 게임 매뉴얼 (v4: 용어 · 기본 전략표) -->
+<div class="overlay" id="manualOverlay" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
+  <div class="panel sheet manual">
+    <div class="kicker">Game Manual</div>
+    <h1 id="manualTitle">게임 매뉴얼</h1>
+    <div class="manual-tabs" id="manualTabs">
+      <button class="manual-tab on" data-tab="terms">용어 설명</button>
+      <button class="manual-tab" data-tab="strategy">기본 전략표</button>
+    </div>
+    <div class="manual-body">
+      <section class="manual-pane on" id="manualPaneTerms">
+        <ul class="term-list">
+          <li><b>RC (러닝 카운트)</b><span><em>2~6</em> = +1 · <em>7~9</em> = 0 · <em>10~A</em> = −1 누적 합계</span></li>
+          <li><b>TC (트루 카운트)</b><span><em>RC ÷ 남은 덱 수</em> — 진짜 유리한 정도 (<em>TC +2 이상</em> = 빅 플레이어 타이밍!)</span></li>
+          <li><b>보험 (Insurance)</b><span>딜러가 <em>A</em>일 때 판돈 절반 걸기 (평소 <em>아니오</em>, <em>TC +3 이상</em>일 때만 유리)</span></li>
+          <li><b>더블 (Double)</b><span>판돈 2배 + 카드 딱 1장 더</span></li>
+          <li><b>스플릿 (Split)</b><span>같은 숫자 2장을 두 패로 쪼개기 (<em>A-A</em>, <em>8-8</em>은 항상 스플릿)</span></li>
+          <li><b>항복 (Surrender)</b><span>처음 2장에서 판돈 절반만 잃고 포기</span></li>
+          <li><b>스포터 / 빅 플레이어</b><span>평소 <em>$25</em>로 카운트(감시 −1.5 냉각) → 유리할 때 <em>$250~$5,000</em> 투입</span></li>
+          <li><b>감시 (Heat)</b><span>큰 베팅·승리로 상승, <em>100%</em>면 백오프</span></li>
+        </ul>
+      </section>
+      <section class="manual-pane" id="manualPaneStrategy">
+        <div class="strat-legend">
+          <span><i class="lg h">H</i> 히트</span>
+          <span><i class="lg s">S</i> 스탠드</span>
+          <span><i class="lg d">D</i> 더블</span>
+          <span><i class="lg p">P</i> 스플릿</span>
+          <span><i class="lg r">R</i> 항복</span>
+        </div>
+        <div class="strat-note-top">딜러의 오픈 카드(2~A)별 최적 행동 · S17 · 4~8덱 · DAS · 늦은 항복</div>
+        <div class="strat-block"><div class="strat-title">하드 합계</div><table class="strat"><thead><tr><th></th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>A</th></tr></thead><tbody><tr><th>≤8</th><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>9</th><td class="h">H</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>10</th><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td></tr><tr><th>11</th><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td></tr><tr><th>12</th><td class="h">H</td><td class="h">H</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>13</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>14</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>15</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="r">R</td><td class="h">H</td></tr><tr><th>16</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="h">H</td><td class="h">H</td><td class="r">R</td><td class="r">R</td><td class="r">R</td></tr><tr><th>17+</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td></tr></tbody></table></div><div class="strat-block"><div class="strat-title">소프트 합계</div><table class="strat"><thead><tr><th></th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>A</th></tr></thead><tbody><tr><th>A2</th><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>A3</th><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>A4</th><td class="h">H</td><td class="h">H</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>A5</th><td class="h">H</td><td class="h">H</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>A6</th><td class="h">H</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>A7</th><td class="s">S</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="s">S</td><td class="s">S</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>A8</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td></tr><tr><th>A9</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td></tr></tbody></table></div><div class="strat-block"><div class="strat-title">페어</div><table class="strat"><thead><tr><th></th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>A</th></tr></thead><tbody><tr><th>2,2</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>3,3</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>4,4</th><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="p">P</td><td class="p">P</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>5,5</th><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="d">D</td><td class="h">H</td><td class="h">H</td></tr><tr><th>6,6</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>7,7</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="h">H</td><td class="h">H</td><td class="h">H</td><td class="h">H</td></tr><tr><th>8,8</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td></tr><tr><th>9,9</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="s">S</td><td class="p">P</td><td class="p">P</td><td class="s">S</td><td class="s">S</td></tr><tr><th>10,10</th><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td><td class="s">S</td></tr><tr><th>A,A</th><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td><td class="p">P</td></tr></tbody></table></div>
+        <div class="strat-note">D는 더블이 불가한 상황(스플릿 후 등)이면 히트로, R은 처음 두 장에만·스플릿 후엔 불가.<br>표는 게임 엔진의 <em>basicStrategy</em> 계산 결과와 동일합니다.</div>
+      </section>
+    </div>
+    <button class="btn ghost manual-close" id="manualClose">닫기</button>
   </div>
 </div>
 
@@ -220,7 +269,7 @@
   </div>
 </div>
 
-<script src="engine.js?v=3"></script>
-<script src="script.js?v=3"></script>
+<script src="engine.js?v=4"></script>
+<script src="script.js?v=4"></script>
 </body>
 </html>
