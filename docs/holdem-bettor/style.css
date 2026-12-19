@@ -582,6 +582,13 @@ body {
 }
 .hand.selectable { cursor: pointer; }
 .hand.selectable:active { transform: scale(0.994); }
+/* v22 옵션 A: 2·3차에서 1차에 베팅하지 않은 생존 핸드 — 차분한 회색 점선 테두리 + '1차 미진입' 뱃지 */
+.hand.notentered {
+  border-style: dashed;
+  border-color: rgba(143, 166, 154, 0.34);
+  background: linear-gradient(180deg, rgba(20, 34, 30, 0.92), rgba(10, 22, 19, 0.92));
+}
+.hand.notentered .pcards .pcard { opacity: 0.76; }
 /* v17: 선택된 핸드 — 금빛 강조 테두리 + H# 앞 체크 표시 */
 .hand.selected {
   border-color: rgba(240, 215, 159, 0.95);
@@ -660,6 +667,16 @@ body {
   text-overflow: ellipsis;
 }
 .hodds.dim { color: var(--muted); background: none; border-color: transparent; font-size: 10px; }
+/* v22: 1차 미진입 생존 핸드 뱃지 — 차분한 회색 */
+.hodds.notentered {
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  background: rgba(143, 166, 154, 0.08);
+  border-color: rgba(143, 166, 154, 0.22);
+}
 .hodds.final {
   font-family: var(--font);
   font-size: 10.5px;
@@ -764,6 +781,7 @@ body {
 .hprob b { font-family: var(--mono); color: var(--ink); font-weight: 600; }
 .hret b { font-family: var(--mono); color: var(--gold-soft); font-weight: 600; }
 .hret.ok { color: var(--green); font-family: var(--mono); font-weight: 600; font-size: 11.5px; }
+.hret.hnoentry { color: var(--muted); opacity: 0.92; }
 .hlabel { color: var(--ink); }
 .hlabel .ok { color: var(--green); }
 
@@ -910,6 +928,16 @@ body {
 .bet-row.capped .bet-btn {
   opacity: 0.55;
   filter: grayscale(0.3);
+}
+/* v22: 1차 미진입 핸드를 고른 상태 — 같은 비활성 모양 + 차분한 안내 */
+.bet-row.noentry .bet-btn {
+  opacity: 0.55;
+  filter: grayscale(0.3);
+}
+.bet-cap-note.noentry-note {
+  background: rgba(143, 166, 154, 0.08);
+  border-color: rgba(143, 166, 154, 0.24);
+  color: var(--muted);
 }
 .bet-cap-note {
   margin: 0 0 7px;
