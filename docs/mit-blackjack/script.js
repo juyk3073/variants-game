@@ -600,7 +600,7 @@
     } else if (kind === 'goal') {
       mark.textContent = 'Target Cleared';
       title.textContent = '목표 달성';
-      lede.innerHTML = '뱅크롤 $10,000 → ' + money(t.bankroll) + '. 팀의 목표를 넘겼다.';
+      lede.innerHTML = '뱅크롤 $10,000 → ' + money(t.bankroll) + '. 팀 목표 $12,000을 넘겼다.';
     } else {
       mark.textContent = 'Out of Chips';
       title.textContent = '뱅크롤 소진';
@@ -624,7 +624,7 @@
   function startGame(decks) {
     G.decks = decks;
     G.table = new M.Table({
-      decks: decks, bankroll: 10000, goal: 25000, minBet: 25, maxBet: 400, rng: Math.random
+      decks: decks, bankroll: 10000, goal: 12000, minBet: 25, maxBet: 400, rng: Math.random
     });
     G.round = null;
     G.bet = 0;
@@ -745,45 +745,11 @@
     }
   }
 
-  /* 임시 데모 훅 (검증 후 제거) */
-  function demo(kind) {
-    startGame(6);
-    var C = M.makeCard;
-    if (kind === 'split') {
-      G.table.shoe.load([C('8','S'), C('6','H'), C('8','D'), C('10','C'), C('2','S'), C('3','H'), C('10','D'), C('9','H')]);
-      G.bet = 100; deal(); act('split');
-    } else if (kind === 'four') {
-      G.table.shoe.load([C('8','S'), C('6','H'), C('8','D'), C('10','C'),
-        C('8','H'), C('8','C'), C('8','S'), C('8','D'), C('2','S'), C('2','H'), C('2','D'), C('2','C')]);
-      G.bet = 100; deal();
-      act('split'); act('split'); act('split');
-    } else if (kind === 'settle') {
-      G.table.shoe.load([C('10','S'), C('6','H'), C('J','D'), C('10','C'), C('5','H'), C('6','D')]);
-      G.bet = 200; deal(); act('stand');
-    } else if (kind === 'blackjack') {
-      G.table.shoe.load([C('A','S'), C('6','H'), C('K','D'), C('10','C')]);
-      G.bet = 200; deal();
-    } else if (kind === 'backoff') {
-      G.table.shoe.load([C('10','S'), C('6','H'), C('J','D'), C('10','C'), C('5','H'), C('6','D')]);
-      G.bet = 200; deal(); act('stand');
-      G.table.heat = 100; G.table.backedOff = true; G.phase = 'ended'; render(); showEnd();
-    } else if (kind === 'check') {
-      openCheck(); setGuess(3);
-    } else if (kind === 'sheet') {
-      syncSheet(); $('sheetOverlay').classList.add('show');
-    } else if (kind === 'insurance') {
-      G.table.shoe.load([C('10','S'), C('A','H'), C('9','D'), C('5','C'), C('10','H')]);
-      G.bet = 100; deal();
-    }
-  }
-
   document.addEventListener('DOMContentLoaded', function () {
     loadSettings();
     bindAll();
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '');
     render();
     syncSheet();
-    var dm = new URLSearchParams(location.search).get('demo');
-    if (dm) setTimeout(function () { demo(dm); }, 80);
   });
 })();

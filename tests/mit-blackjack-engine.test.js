@@ -335,6 +335,34 @@ function shoeWith(decks, cards) {
 })();
 
 (function () {
+  /* 감시 페이스: 무모한 8배 베팅은 빨리, 최소 베팅만 하면 끝까지 버틴다 */
+  function playProfile(kind, maxRounds, seed) {
+    var table = new MITB.Table({
+      decks: 6, bankroll: 200000, minBet: 25, maxBet: 400, rng: MITB.makeRng(seed)
+    });
+    for (var i = 0; i < maxRounds; i++) {
+      if (table.shoe.cutReached()) table.shuffleShoe();
+      var tc = table.shoe.trueCount();
+      var bet = kind === 'reckless' ? 200
+        : kind === 'sharp' ? (tc <= 1 ? 25 : tc === 2 ? 50 : tc === 3 ? 100 : 200)
+        : 25;
+      var r = table.startRound(bet);
+      while (r && r.phase === 'insurance') { table.takeInsurance(false); }
+      while (r && r.phase === 'play') { table.act(SIM.chooseAction(r)); }
+      if (table.backedOff) return i + 1;
+    }
+    return null;
+  }
+  var reckless = playProfile('reckless', 60, 5);
+  ok(reckless !== null && reckless <= 30, '매 판 8배 베팅은 30판 안에 백오프 (' + reckless + '판)');
+  ok(reckless === null || reckless >= 5, '첫 판에 바로 쫓겨나지는 않는다 (' + reckless + '판)');
+  var flat = playProfile('flat', 300, 6);
+  eq(flat, null, '최소 베팅만 하면 300판을 버틴다');
+  var sharp = playProfile('sharp', 400, 7);
+  ok(sharp === null || sharp > 40, '카운트 스프레드는 최소 40판은 버틴다 (' + sharp + '판)');
+})();
+
+(function () {
   var table = new MITB.Table({ decks: 6, bankroll: 1000, minBet: 25, maxBet: 400, rng: MITB.makeRng(21) });
   var r = table.startRound(100);
   eq(table.bankroll, 900, '베팅 시 뱅크롤 차감');

@@ -376,20 +376,29 @@
   };
 
   /* ── 카지노 테이블 (뱅크롤 · 감시(Heat) · 백오프) ───────── */
+  /* 감시(Heat) 상승량 — 큰 베팅이 눈에 띄고, 이기면 더 눈에 띈다.
+   *  · 스프레드가 클수록 크게 오른다 (2배 1, 4배 4, 8배 11, 12배 15)
+   *  · 같은 베팅에서 이기면 +2.2, 크게 따면 추가
+   *  · 테이블에 앉은 첫 몇 판은 눈에 덜 띈다(그 뒤로는 그대로)
+   *  · 감시가 높을수록 같은 베팅도 더 빨리 오른다
+   */
   function heatDelta(info) {
-    /* info: { bet, minBet, net, heat, decks } */
     var spread = info.bet / info.minBet;
     var heat = Math.max(0, info.heat || 0);
+    var rounds = info.rounds == null ? 10 : info.rounds;
     var d = 0;
-    if (spread >= 8) d += 2.2;
-    else if (spread >= 6) d += 1.7;
-    else if (spread >= 4) d += 1.1;
-    else if (spread >= 2) d += 0.45;
-    if (info.net > 0 && spread >= 4) d += 0.8;
-    if (info.net >= info.bet * 4) d += 1.1;
-    if (spread < 2 && info.net <= 0) d -= 0.55;
-    var scale = 1 + heat / 85;
-    return d * scale;
+    if (spread >= 12) d = 15;
+    else if (spread >= 8) d = 11;
+    else if (spread >= 6) d = 7;
+    else if (spread >= 4) d = 4;
+    else if (spread >= 2) d = 1;
+    if (d > 0) {
+      if (info.net > 0) d += 2.2;
+      if (info.net >= info.bet * 3) d += 2;
+      var cap = 4 + rounds * 1.5;
+      d = Math.min(d, cap);
+    }
+    return d * (1 + heat / 45);
   }
 
   function Table(cfg) {
@@ -399,7 +408,7 @@
     this.maxBet = cfg.maxBet || this.minBet * 16;
     this.bankroll = cfg.bankroll == null ? 10000 : cfg.bankroll;
     this.startBankroll = this.bankroll;
-    this.goal = cfg.goal || 25000;
+    this.goal = cfg.goal || 12000;
     this.heat = 0;
     this.rounds = 0;
     this.backedOff = false;
@@ -455,7 +464,7 @@
     r.settledApplied = true;
     this.bankroll += r.returnAmount;
     this.rounds++;
-    var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, decks: this.decks });
+    var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds });
     this.heat = Math.max(0, Math.min(100, this.heat + d));
     if (this.heat >= 100) this.backedOff = true;
     if (this.bankroll >= this.goal) this.goalReached = true;
