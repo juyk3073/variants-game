@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#100c0b">
+<title>MIT BLACKJACK · LAS VEGAS 1994</title>
+<meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀이 되어 슈를 세고 피트보스를 피하는 4·6·8덱 블랙잭.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app four" id="app">
+
+  <header class="hud">
+    <div class="hud-top">
+      <div class="brand"><b>MIT BLACKJACK</b><span>'94 LAS VEGAS</span></div>
+      <div class="tools">
+        <button class="tool" id="btnMode" title="카운트 보조">연습</button>
+        <button class="tool" id="btnColors" title="카드 무늬 색">4색</button>
+        <button class="tool" id="btnSound" title="소리">♪</button>
+        <button class="tool" id="btnMore" title="설정">⋯</button>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><span class="k">뱅크롤</span><span class="v" id="vBank">$10,000</span></div>
+      <div class="stat bet"><span class="k">베팅</span><span class="v" id="vBet">$25</span></div>
+      <div class="stat heat">
+        <div class="heat-wrap">
+          <span class="k">감시</span>
+          <span class="v" id="vHeat" style="font-size:12px">0%</span>
+        </div>
+        <div class="heat-bar" id="heatBar"><i id="heatFill"></i></div>
+      </div>
+    </div>
+    <div class="count-row" id="countRow">
+      <span class="pill" id="pRC">RC +0</span>
+      <span class="pill" id="pTC">TC +0</span>
+      <span class="pill" id="pDecks">3.6덱</span>
+      <div class="shoe">
+        <div class="shoe-bar"><i id="shoeFill"></i><b></b></div>
+        <span class="lbl" id="pShoe">0%</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="felt">
+    <div class="dealer">
+      <div class="zone-label">딜러 <b id="dealerTotal">—</b></div>
+      <div class="hand" id="dealerHand"></div>
+    </div>
+
+    <div class="table-mark">
+      <span>BLACKJACK PAYS 3 TO 2</span>
+      <span>DEALER MUST DRAW TO 16 AND STAND ON ALL 17s</span>
+    </div>
+
+    <div class="player">
+      <div class="hands" id="playerHands" data-count="1"></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </main>
+
+  <footer class="bar" id="bar"></footer>
+</div>
+
+<!-- 시작 화면 -->
+<div class="overlay show" id="introOverlay">
+  <div class="panel">
+    <div class="kicker">Las Vegas · 1994</div>
+    <h1>MIT BLACKJACK<span>팀으로 테이블을 이겨라</span></h1>
+    <p class="lede">
+      당신은 MIT 블랙잭 팀의 플레이어다. 슈를 세고, 카운트가 오르면 베팅을 벌리고,
+      피트보스의 눈을 피해 <em>$25,000</em>까지 불려라.
+      덱이 적을수록 트루 카운트가 크게 흔들려 고카운트가 자주 온다.
+    </p>
+    <div class="deck-opts" id="deckOpts">
+      <button class="deck-opt" data-decks="4">
+        <span class="name"><b>쉬움 · 4덱</b><span>고카운트가 가장 자주 온다</span></span>
+        <span class="mult">TC≥+3 11.2%</span>
+      </button>
+      <button class="deck-opt sel" data-decks="6">
+        <span class="name"><b>보통 · 6덱</b><span>표준적인 팀 테이블</span></span>
+        <span class="mult">TC≥+3 8.3%</span>
+      </button>
+      <button class="deck-opt" data-decks="8">
+        <span class="name"><b>어려움 · 8덱</b><span>카운트가 좀처럼 벌어지지 않는다</span></span>
+        <span class="mult">TC≥+3 6.4%</span>
+      </button>
+    </div>
+    <div class="basis">
+      2,000만 판 시뮬레이션: 덱이 적을수록 트루 카운트 진폭이 커져 <b>TC≥+3</b> 구간이
+      4덱 11.2% · 8덱 6.4%. 같은 스프레드로 100판 기대값은 <b>+1.41</b> 대 <b>+0.48</b>유닛.
+    </div>
+    <div class="rule-line">
+      S17 · 블랙잭 3:2 · 더블 · 스플릿 · 늦은 항복 · 보험 · 컷 카드 75%<br>
+      시작 뱅크롤 $10,000 · 최소 $25 · 최대 $400
+    </div>
+    <button class="btn primary wide" id="btnStart" style="margin-top:14px">테이블 입장 — $10,000</button>
+  </div>
+</div>
+
+<!-- 카운트 체크 -->
+<div class="overlay" id="checkOverlay">
+  <div class="panel sheet">
+    <div class="kicker">Count Check</div>
+    <h1 style="font-size:22px">지금 러닝 카운트는?</h1>
+    <div class="stepper">
+      <button id="guessMinus">−</button>
+      <span class="num" id="guessNum">0</span>
+      <button id="guessPlus">+</button>
+    </div>
+    <div class="reveal" id="checkReveal">세어 둔 숫자를 맞춰 보세요.</div>
+    <div class="actions">
+      <button class="btn ghost" id="checkClose">닫기</button>
+      <button class="btn gold" id="checkSubmit">정답 보기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 설정 -->
+<div class="overlay" id="sheetOverlay">
+  <div class="panel sheet">
+    <div class="kicker">Table Settings</div>
+    <h1 style="font-size:20px">설정</h1>
+    <div class="row">
+      <span>카드 무늬 색<br><span class="hint">♦ 노랑 · ♣ 파랑</span></span>
+      <div class="seg" id="segColors">
+        <button data-colors="2">2색</button>
+        <button data-colors="4" class="on">4색</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>카운트 보조<br><span class="hint">실전에서는 숫자를 숨깁니다</span></span>
+      <div class="seg" id="segAssist">
+        <button data-assist="1" class="on">연습</button>
+        <button data-assist="0">실전</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>효과음<br><span class="hint">칩 · 카드 · 셔플</span></span>
+      <div class="seg" id="segSound">
+        <button data-sound="1" class="on">켜짐</button>
+        <button data-sound="0">꺼짐</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>라운지 BGM<br><span class="hint">은은한 재즈 루프</span></span>
+      <div class="seg" id="segBgm">
+        <button data-bgm="1">켜짐</button>
+        <button data-bgm="0" class="on">꺼짐</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>이번 슈<br><span class="hint" id="sheetShoeInfo">—</span></span>
+      <span class="mult" id="sheetRounds">0판</span>
+    </div>
+    <div class="actions" style="margin-top:14px">
+      <button class="btn ghost" id="sheetClose">닫기</button>
+      <button class="btn" id="sheetRestart">새 게임</button>
+    </div>
+  </div>
+</div>
+
+<!-- 백오프 / 목표 / 파산 -->
+<div class="overlay" id="endOverlay">
+  <div class="panel">
+    <div class="backoff-mark" id="endMark">Backed Off</div>
+    <h1 id="endTitle">출입 금지</h1>
+    <p class="lede" id="endLede"></p>
+    <div class="stat-grid" id="endStats"></div>
+    <div class="actions">
+      <button class="btn ghost" id="endAgain">새 게임</button>
+      <button class="btn primary" id="endClose">테이블 보기</button>
+    </div>
+  </div>
+</div>
+
+<script src="engine.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
