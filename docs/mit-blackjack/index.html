@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#100c0b">
 <title>MIT BLACKJACK · LAS VEGAS 1994</title>
-<meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀이 되어 슈를 세고 피트보스를 피하는 4·6·8덱 블랙잭.">
-<link rel="stylesheet" href="style.css?v=6">
+<meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀의 스포터로 조용히 앉아 카드를 세다가 빅 플레이어로 판돈을 키워 목표 뱅크롤을 노리는 4·6·8덱 블랙잭.">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div class="app four" id="app">
@@ -22,7 +22,7 @@
       </div>
     </div>
     <div class="stats">
-      <div class="stat"><span class="k">뱅크롤</span><span class="v" id="vBank">$10,000</span></div>
+      <div class="stat"><span class="k">뱅크롤</span><span class="v" id="vBank">$20,000</span></div>
       <div class="stat bet"><span class="k">베팅</span><span class="v" id="vBet">$25</span></div>
       <div class="stat heat">
         <div class="heat-wrap">
@@ -40,6 +40,9 @@
         <div class="shoe-bar"><i id="shoeFill"></i><b></b></div>
         <span class="lbl" id="pShoe">0%</span>
       </div>
+    </div>
+    <div class="bp-signal" id="bpSignal" aria-live="polite">
+      <div class="bp-badge"><span class="bp-dot"></span><b>BP 투입 타이밍</b><span id="bpSignalTc">TC +2</span></div>
     </div>
   </header>
 
@@ -68,14 +71,57 @@
   <footer class="bar" id="bar"></footer>
 </div>
 
-<!-- 시작 화면 -->
-<div class="overlay show" id="introOverlay">
+<!-- 시작 스토리 (3장, 건너뛰기 가능) -->
+<div class="overlay show" id="storyOverlay">
+  <div class="panel story-panel">
+    <div class="story-top">
+      <span class="kicker">MIT BLACKJACK · 1994</span>
+      <button class="story-skip" id="storySkip">건너뛰기</button>
+    </div>
+    <div class="story-deck" id="storyDeck">
+      <section class="story-slide active" data-step="0">
+        <div class="story-visual">
+          <div class="sv-shoe" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="sv-tag">4–8 DECK · 75% CUT</span>
+        </div>
+        <div class="story-kicker">01 · LAS VEGAS, 1994</div>
+        <h2>슈는 75%에서 멈춘다</h2>
+        <p>카지노는 아직 4~8덱 슈를 손으로 섞었다. 75% 컷 카드가 꽂힐 때까지, 카드는 한 장도 다시 돌아오지 않는다.</p>
+      </section>
+      <section class="story-slide" data-step="1">
+        <div class="story-visual">
+          <div class="sv-chip" aria-hidden="true">$25</div>
+          <span class="sv-tag">SPOTTER · 감시 −1.5 / 판</span>
+        </div>
+        <div class="story-kicker">02 · THE SPOTTER</div>
+        <h2>스포터의 자리</h2>
+        <p>카운트가 낮을 땐 최소 판돈 $25로 조용히 앉아 카드만 센다. 피트보스는 소액 손님에겐 눈길도 주지 않는다.</p>
+      </section>
+      <section class="story-slide" data-step="2">
+        <div class="story-visual">
+          <div class="sv-chip big" aria-hidden="true">$5,000</div>
+          <span class="sv-tag">1–200× SPREAD · TC ≥ +2</span>
+        </div>
+        <div class="story-kicker">03 · THE BIG PLAYER</div>
+        <h2>빅 플레이어 투입</h2>
+        <p>트루 카운트가 오르면 $500~$5,000+, 판돈을 20~200배로 키워 쓸어 담는다. 감시 100%가 되기 전에 목표 뱅크롤을 채우고 떠나라!</p>
+      </section>
+    </div>
+    <div class="story-foot">
+      <div class="story-dots" id="storyDots"><i class="on"></i><i></i><i></i></div>
+      <button class="btn primary" id="storyNext">다음 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- 시작 화면 (난이도 선택) -->
+<div class="overlay" id="introOverlay">
   <div class="panel">
     <div class="kicker">Las Vegas · 1994</div>
     <h1>MIT BLACKJACK<span class="small">팀으로 테이블을 이겨라</span></h1>
     <p class="lede">
-      당신은 MIT 블랙잭 팀의 플레이어다. 슈를 세고, 카운트가 오르면 베팅을 벌리고,
-      피트보스의 눈을 피해 뱅크롤을 <em>$12,000</em>까지 불려라.
+      스포터 $25로 조용히 카드를 세다가, 트루 카운트가 오르면 빅 플레이어 $500~$5,000로 판돈을 키워
+      뱅크롤을 <em>$30,000</em>까지 불려라. 감시가 100%가 되면 백오프다.
       덱이 적을수록 트루 카운트가 크게 흔들려 고카운트가 자주 온다.
     </p>
     <div class="deck-opts" id="deckOpts">
@@ -98,9 +144,10 @@
     </div>
     <div class="rule-line">
       S17 · 블랙잭 3:2 · 더블 · 스플릿 · 늦은 항복 · 보험 · 컷 카드 75%<br>
-      시작 뱅크롤 $10,000 · 팀 목표 $12,000<br>최소 $25 · 최대 $400
+      시작 뱅크롤 $20,000 · 팀 목표 $30,000<br>스포터 $25 · 빅 플레이어 최대 $5,000 (1–200배)
     </div>
-    <button class="btn primary wide" id="btnStart" style="margin-top:14px">테이블 입장 — $10,000</button>
+    <button class="btn primary wide" id="btnStart" style="margin-top:14px">테이블 입장 — $20,000</button>
+    <button class="story-replay" id="storyReplay">← 스토리 다시 보기</button>
   </div>
 </div>
 
@@ -180,7 +227,7 @@
   </div>
 </div>
 
-<script src="engine.js?v=6"></script>
-<script src="script.js?v=6"></script>
+<script src="engine.js?v=2"></script>
+<script src="script.js?v=2"></script>
 </body>
 </html>

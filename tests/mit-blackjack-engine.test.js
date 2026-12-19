@@ -2,7 +2,7 @@
  * 실행: node tests/mit-blackjack-engine.test.js
  *
  *  슈 · Hi-Lo · 컷 카드 · 기본전략 · 블랙잭 3:2 · 더블/스플릿/인슈어런스/항복
- *  S17 · Heat 백오프 · 뱅크롤 · 4/6/8덱 시뮬 비교
+ *  S17 · v2 Heat(스포터 냉각·빅 플레이어) · 백오프 · 뱅크롤 · 목표 $30,000 · 4/6/8덱 시뮬 비교
  */
 'use strict';
 
@@ -313,53 +313,137 @@ function shoeWith(decks, cards) {
   near(r.net, -10, 0.001, '버스트 손실');
 })();
 
-/* ── 14. Heat · 백오프 ────────────────────────────── */
+/* ── 14. Heat · 백오프 — v2 스포터 ↔ 빅 플레이어 ────── */
 (function () {
-  var base = MITB.heatDelta({ bet: 25, minBet: 25, net: 0, heat: 0 });
-  var mid = MITB.heatDelta({ bet: 100, minBet: 25, net: 0, heat: 0 });
-  var big = MITB.heatDelta({ bet: 200, minBet: 25, net: 0, heat: 0 });
-  ok(base <= 0, '최소 베팅은 감시가 오르지 않는다(오히려 식는다)');
-  ok(mid > 0, '4배 스프레드는 감시 상승');
-  ok(big > mid, '8배 스프레드가 4배보다 더 오른다');
-  var withWin = MITB.heatDelta({ bet: 200, minBet: 25, net: 400, heat: 0 });
-  ok(withWin > big, '큰 베팅에서 이기면 감시가 더 오른다');
-  var scale = MITB.heatDelta({ bet: 200, minBet: 25, net: 0, heat: 80 });
-  ok(scale > big, '감시가 높을수록 더 빨리 오른다');
+  /* 스포터 $25: 승패와 무관하게 판당 −1.5 냉각 */
+  eq(MITB.COOL_PER_ROUND, -1.5, '스포터 냉각 상수 −1.5');
+  eq(MITB.heatDelta({ bet: 25, minBet: 25, net: 0, heat: 50 }), -1.5, '$25 스포터 베팅은 판당 −1.5 냉각');
+  eq(MITB.heatDelta({ bet: 25, minBet: 25, net: 500, heat: 50 }), -1.5, '$25 베팅은 이겨도 감시가 식는다');
+  eq(MITB.heatDelta({ bet: 25, minBet: 25, net: -5000, heat: 50 }), -1.5, '$25 베팅은 져도 감시가 식는다');
 
-  var table = new MITB.Table({ decks: 6, bankroll: 10000, minBet: 25, maxBet: 400 });
+  /* 큰 베팅: 판돈이 클수록 더 오르고, 손실보다 승리가 더 눈에 띈다 */
+  var l250 = MITB.heatDelta({ bet: 250, minBet: 25, net: -250, heat: 0 });
+  var l500 = MITB.heatDelta({ bet: 500, minBet: 25, net: -500, heat: 0 });
+  var l1000 = MITB.heatDelta({ bet: 1000, minBet: 25, net: -1000, heat: 0 });
+  var l2500 = MITB.heatDelta({ bet: 2500, minBet: 25, net: -2500, heat: 0 });
+  var l5000 = MITB.heatDelta({ bet: 5000, minBet: 25, net: -5000, heat: 0 });
+  ok(l250 > 0, '$250 베팅도 감시가 오른다');
+  ok(l500 > l250 && l1000 > l500 && l2500 > l1000 && l5000 > l2500, '큰 베팅일수록 감시 상승이 크다');
+  ok(l5000 < 10, '큰 베팅 손실은 승리의 절반 수준 (' + l5000.toFixed(1) + ')');
+
+  /* 브리프 목표 구간: $1,000 승리 +8~12, $5,000 승리 +18~24 (감시 0 기준) */
+  var w1000 = MITB.heatDelta({ bet: 1000, minBet: 25, net: 1000, heat: 0 });
+  var w5000 = MITB.heatDelta({ bet: 5000, minBet: 25, net: 5000, heat: 0 });
+  ok(w1000 >= 8 && w1000 <= 12, '$1,000 승리 감시 +8~12 (' + w1000.toFixed(1) + ')');
+  ok(w5000 >= 18 && w5000 <= 24, '$5,000 승리 감시 +18~24 (' + w5000.toFixed(1) + ')');
+  ok(w5000 > w1000, '$5,000 승리가 $1,000 승리보다 더 오른다');
+  ok(w1000 > l1000, '이기면 같은 베팅 손실보다 더 오른다');
+
+  /* 블랙잭(베팅의 1.5배 순이익)은 +1 더, 연승이면 조금 더 */
+  var bj1000 = MITB.heatDelta({ bet: 1000, minBet: 25, net: 1500, heat: 0 });
+  ok(bj1000 > w1000, '블랙잭으로 크게 따면 감시가 더 오른다');
+  var streak = MITB.heatDelta({ bet: 1000, minBet: 25, net: 1000, heat: 0, streak: 2 });
+  ok(streak > w1000, '연승 중 큰 베팅 승리는 감시가 더 오른다');
+  var scaled = MITB.heatDelta({ bet: 1000, minBet: 25, net: 1000, heat: 80 });
+  ok(scaled > w1000, '감시가 높을수록 같은 베팅도 더 빨리 오른다');
+
+  /* $5,000 연속 승리: 한 번에 바로 백오프되지 않고 최소 4판은 버틴다 */
+  var heat = 0, streakN = 0, wins = 0;
+  while (heat < 100 && wins < 12) {
+    heat = Math.min(100, heat + MITB.heatDelta({ bet: 5000, minBet: 25, net: 5000, heat: heat, streak: streakN }));
+    wins++; streakN++;
+  }
+  ok(wins >= 4, '$5,000 연속 승리 ' + wins + '판 만에 백오프 (최소 4판 여유)');
+  ok(wins <= 6, '$5,000 매판 승리는 6판 안에 백오프 (' + wins + '판)');
+
+  /* Table: 스포터 냉각 · 백오프 */
+  var table = new MITB.Table({ decks: 6, bankroll: 20000, minBet: 25, maxBet: 5000 });
+  table.heat = 50;
+  table.bankroll -= 25;
+  table.round = { bet: 25, net: 25, returnAmount: 50, settledApplied: false };
+  table.finishRound();
+  near(table.heat, 48.5, 0.001, '$25 한 판은 감시를 1.5 내린다');
+  eq(table.lastHeatDelta, -1.5, 'lastHeatDelta −1.5');
+  eq(table.winStreak, 0, '$25 판은 연승에 포함되지 않는다');
+
   table.heat = 98;
-  table.round = { bet: 400, net: 500, returnAmount: 0, settledApplied: false };
+  table.round = { bet: 5000, net: 5000, returnAmount: 10000, settledApplied: false };
   table.finishRound();
   ok(table.backedOff, '감시 100% 도달 시 백오프');
   eq(table.heat, 100, '감시 상한 100%');
 })();
 
+/* ── 14b. v2 뱅크롤 · 목표 · 베팅 한도 ────────────── */
 (function () {
-  /* 감시 페이스: 무모한 8배 베팅은 빨리, 최소 베팅만 하면 끝까지 버틴다 */
+  eq(MITB.START_BANKROLL, 20000, '시작 뱅크롤 $20,000');
+  eq(MITB.MIN_BET, 25, '최소 베팅 $25');
+  eq(MITB.MAX_BET, 5000, '최대 베팅 $5,000');
+  eq(MITB.MAX_BET / MITB.MIN_BET, 200, '최대 1-200배 스프레드');
+  eq(MITB.BET_PRESETS.join(','), '25,250,500,1000,2500,5000', '베팅 프리셋 6단계');
+  [4, 6, 8].forEach(function (d) {
+    eq(MITB.goalForDecks(d), 30000, d + '덱 팀 목표 $30,000');
+  });
+
+  var t4 = new MITB.Table({ decks: 4 });
+  eq(t4.goal, 30000, '4덱 기본 목표');
+  eq(t4.bankroll, 20000, '기본 뱅크롤 $20,000');
+  eq(t4.maxBet, 5000, '기본 최대 베팅 $5,000');
+  eq(t4.minBet, 25, '기본 최소 베팅 $25');
+  eq(t4.canBet(25), true, '$25 베팅 가능');
+  eq(t4.canBet(5000), true, '$5,000 베팅 가능');
+  eq(t4.canBet(5100), false, '$5,000 초과 베팅 불가');
+  eq(t4.canBet(0), false, '$0 베팅 불가');
+
+  var t = new MITB.Table({ decks: 6, bankroll: 25000 });
+  t.bankroll = 26000;
+  t.round = { bet: 250, net: 0, returnAmount: 0, settledApplied: false };
+  t.finishRound();
+  ok(!t.goalReached, '$26,000은 아직 목표 미달');
+  t.bankroll = 30000;
+  t.round = { bet: 25, net: 0, returnAmount: 0, settledApplied: false };
+  t.finishRound();
+  ok(t.goalReached, '$30,000 도달 시 목표 달성');
+
+  /* 뱅크롤이 모자라면 스플릿·더블은 테이블 액션에서 빠진다 */
+  var tb = new MITB.Table({ decks: 6, bankroll: 5000, minBet: 25, maxBet: 5000, rng: MITB.makeRng(9) });
+  var shoe = shoeWith(4, [C('8', 'S'), C('6', 'H'), C('8', 'D'), C('10', 'C'), C('10', 'H'), C('10', 'D')]);
+  var r = new MITB.Round({ shoe: shoe, bet: 5000 });
+  eq(r.availableActions().indexOf('split') >= 0, true, '규칙상으로는 8,8 스플릿 가능');
+  tb.bankroll = 1000; tb.round = r;
+  eq(tb.availableActions().indexOf('split') >= 0, false, '뱅크롤이 모자라면 스플릿 불가');
+  eq(tb.availableActions().indexOf('double') >= 0, false, '뱅크롤이 모자라면 더블 불가');
+  tb.bankroll = 5000;
+  eq(tb.availableActions().indexOf('split') >= 0, true, '뱅크롤이 충분하면 스플릿 가능');
+})();
+
+(function () {
+  /* 감시 페이스: 매판 $5,000은 빨리, 최소 베팅만 하면 끝까지 버틴다 */
   function playProfile(kind, maxRounds, seed) {
     var table = new MITB.Table({
-      decks: 6, bankroll: 200000, minBet: 25, maxBet: 400, rng: MITB.makeRng(seed)
+      decks: 6, bankroll: 200000, minBet: 25, maxBet: 5000, rng: MITB.makeRng(seed)
     });
     for (var i = 0; i < maxRounds; i++) {
       if (table.shoe.cutReached()) table.shuffleShoe();
       var tc = table.shoe.trueCount();
-      var bet = kind === 'reckless' ? 200
-        : kind === 'sharp' ? (tc <= 1 ? 25 : tc === 2 ? 50 : tc === 3 ? 100 : 200)
+      var bet = kind === 'reckless' ? 5000
+        : kind === 'sharp' ? (tc <= 1 ? 25 : tc === 2 ? 250 : tc === 3 ? 500 : tc === 4 ? 1000 : tc === 5 ? 2500 : 5000)
         : 25;
       var r = table.startRound(bet);
-      while (r && r.phase === 'insurance') { table.takeInsurance(false); }
-      while (r && r.phase === 'play') { table.act(SIM.chooseAction(r)); }
+      if (!r) return i + 1;
+      while (r.phase === 'insurance') { table.takeInsurance(false); }
+      while (r.phase === 'play') { table.act(SIM.chooseAction(r)); }
       if (table.backedOff) return i + 1;
+      if (table.bankrupt) return -1;
     }
     return null;
   }
   var reckless = playProfile('reckless', 60, 5);
-  ok(reckless !== null && reckless <= 30, '매 판 8배 베팅은 30판 안에 백오프 (' + reckless + '판)');
-  ok(reckless === null || reckless >= 5, '첫 판에 바로 쫓겨나지는 않는다 (' + reckless + '판)');
+  ok(reckless !== null && reckless <= 30, '매 판 $5,000 베팅은 30판 안에 백오프 (' + reckless + '판)');
+  ok(reckless === null || reckless >= 4, '첫 판 몇 번에 바로 쫓겨나지는 않는다 (' + reckless + '판)');
   var flat = playProfile('flat', 300, 6);
   eq(flat, null, '최소 베팅만 하면 300판을 버틴다');
   var sharp = playProfile('sharp', 400, 7);
-  ok(sharp === null || sharp > 40, '카운트 스프레드는 최소 40판은 버틴다 (' + sharp + '판)');
+  ok(sharp === null || sharp > 20, '카운트 스프레드는 최소 20판은 버틴다 (' + sharp + '판)');
 })();
 
 (function () {

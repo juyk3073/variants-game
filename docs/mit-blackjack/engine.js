@@ -24,6 +24,19 @@
     dealerPeeks: true
   };
 
+  /* ── v2: 스포터 ↔ 빅 플레이어 베팅 스케일 ─────────────────
+   * 90년대 MIT 팀처럼 $25(스포터)로 조용히 앉아 있다가 TC가 오르면
+   * $250~$5,000(빅 플레이어, 최대 1-200배)로 판돈을 키운다.
+   */
+  var MIN_BET = 25;
+  var MAX_BET = 5000;
+  var START_BANKROLL = 20000;
+  var BET_PRESETS = [25, 250, 500, 1000, 2500, 5000];
+  var GOALS = { 4: 30000, 6: 30000, 8: 30000 }; // v2 시뮬 튜닝: 뱅크롤 $20,000 → 팀 목표 $30,000 (덱이 많을수록 고카운트 빈도가 낮아 달성률이 떨어진다)
+  var COOL_PER_ROUND = -1.5; // 스포터 $25 베팅 시 판당 감시 냉각
+
+  function goalForDecks(decks) { return GOALS[decks] || GOALS[6]; }
+
   function makeCard(r, s) { return { r: r, s: s }; }
 
   function rankValue(r) {
@@ -376,44 +389,50 @@
   };
 
   /* ── 카지노 테이블 (뱅크롤 · 감시(Heat) · 백오프) ───────── */
-  /* 감시(Heat) 상승량 — 큰 베팅이 눈에 띄고, 이기면 더 눈에 띈다.
-   *  · 스프레드가 클수록 크게 오른다 (2배 1, 4배 4, 8배 11, 12배 15)
-   *  · 같은 베팅에서 이기면 +2.2, 크게 따면 추가
-   *  · 테이블에 앉은 첫 몇 판은 눈에 덜 띈다(그 뒤로는 그대로)
-   *  · 감시가 높을수록 같은 베팅도 더 빨리 오른다
+  /* v2 감시(Heat) 모델 — 스포터의 작은 판돈은 식히고, 빅 플레이어의 큰 판돈은 눈에 띈다.
+   *  · 스포터 최소 베팅($25): 승패와 관계없이 판당 −1.5 냉각 (피트보스가 시선을 거둔다)
+   *  · 큰 베팅의 기본 노출 = 판돈(최소 베팅 대비 스프레드)에 따른 로그 스케일
+   *      $250(10×) 2.0 · $500(20×) 3.75 · $1,000(40×) 5.5 · $2,500(100×) 7.84 · $5,000(200×) 9.56
+   *    - 진 판은 기본 노출의 절반만 오르고(그냥 큰 손님이 겪은 손실), 이긴 판은 기본 노출의 2배가 오른다
+   *      → 감시 0 기준 $1,000 승리 +11.0, $5,000 승리 +19.1
+   *    - 블랙잭·더블처럼 베팅보다 많이 딴 판은 +1, 연승(큰 베팅 연속 승리)이면 판당 +0.5(최대 +2)
+   *  · 감시가 높을수록 같은 베팅도 조금 더 빨리 오른다 (×(1 + heat/300))
+   *  · 그래서 $5,000을 크게 이겨도 연속 4판까지는 버티고, 사이에 $25로 숨을 고르면 다시 기회가 온다.
    */
   function heatDelta(info) {
-    var spread = info.bet / info.minBet;
+    var minBet = info.minBet || MIN_BET;
+    var bet = info.bet == null ? minBet : info.bet;
     var heat = Math.max(0, info.heat || 0);
-    var rounds = info.rounds == null ? 10 : info.rounds;
-    var d = 0;
-    if (spread >= 12) d = 15;
-    else if (spread >= 8) d = 11;
-    else if (spread >= 6) d = 7;
-    else if (spread >= 4) d = 4;
-    else if (spread >= 2) d = 1;
-    if (d > 0) {
-      if (info.net > 0) d += 2.2;
-      if (info.net >= info.bet * 3) d += 2;
-      var cap = 4 + rounds * 1.5;
-      d = Math.min(d, cap);
+    var streak = Math.max(0, info.streak || 0);
+    if (bet <= minBet) return COOL_PER_ROUND;
+    var spread = bet / minBet;
+    var base = spread <= 10
+      ? 2 * Math.log2(Math.max(1.01, spread)) / Math.log2(10)
+      : 2 + 1.75 * Math.log2(spread / 10);
+    var d = base * 0.5;
+    if (info.net > 0) {
+      d = base * 2;
+      if (info.net > bet) d += 1;
+      if (streak >= 1) d += Math.min(2, streak * 0.5);
     }
-    return d * (1 + heat / 45);
+    return d * (1 + heat / 300);
   }
 
   function Table(cfg) {
     cfg = cfg || {};
     this.decks = cfg.decks || 6;
-    this.minBet = cfg.minBet || 25;
-    this.maxBet = cfg.maxBet || this.minBet * 16;
-    this.bankroll = cfg.bankroll == null ? 10000 : cfg.bankroll;
+    this.minBet = cfg.minBet || MIN_BET;
+    this.maxBet = cfg.maxBet || MAX_BET;
+    this.bankroll = cfg.bankroll == null ? START_BANKROLL : cfg.bankroll;
     this.startBankroll = this.bankroll;
-    this.goal = cfg.goal || 12000;
+    this.goal = cfg.goal || goalForDecks(this.decks);
     this.heat = 0;
     this.rounds = 0;
     this.backedOff = false;
     this.goalReached = false;
     this.bankrupt = false;
+    this.winStreak = 0;      // 빅 베팅 연속 승리 수
+    this.lastHeatDelta = 0;  // 직전 판 감시 변화량
     this.rng = cfg.rng || Math.random;
     this.shoe = new Shoe(this.decks, { rng: this.rng, penetration: cfg.penetration });
     this.resetShoeCount = 0;
@@ -464,8 +483,11 @@
     r.settledApplied = true;
     this.bankroll += r.returnAmount;
     this.rounds++;
-    var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds });
+    var prevStreak = this.winStreak;
+    var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds, streak: prevStreak });
+    this.lastHeatDelta = d;
     this.heat = Math.max(0, Math.min(100, this.heat + d));
+    this.winStreak = (r.net > 0 && r.bet > this.minBet) ? prevStreak + 1 : 0;
     if (this.heat >= 100) this.backedOff = true;
     if (this.bankroll >= this.goal) this.goalReached = true;
     if (this.bankroll < this.minBet) this.bankrupt = true;
@@ -473,6 +495,21 @@
   };
 
   Table.prototype.needsShuffle = function () { return this.shoe.cutReached(); };
+
+  /* 테이블에서 지금 고를 수 있는 액션 — 뱅크롤이 모자라는 더블·스플릿은 빼준다 */
+  Table.prototype.availableActions = function () {
+    var r = this.round;
+    if (!r) return [];
+    var acts = r.availableActions();
+    var h = r.currentHand();
+    if (!h) return acts;
+    var self = this;
+    return acts.filter(function (a) {
+      if (a === 'double') return self.bankroll >= h.bet;
+      if (a === 'split') return self.bankroll >= r.baseBet;
+      return true;
+    });
+  };
 
   /* 보이는 카드만으로 계산한 러닝 카운트(딜러 히든 카드 제외) */
   Table.prototype.visibleCount = function () {
@@ -495,6 +532,9 @@
   return {
     RANKS: RANKS, SUITS: SUITS, SUIT_NAMES: SUIT_NAMES, SUIT_SYMBOLS: SUIT_SYMBOLS,
     DEFAULT_RULES: DEFAULT_RULES,
+    MIN_BET: MIN_BET, MAX_BET: MAX_BET, START_BANKROLL: START_BANKROLL,
+    BET_PRESETS: BET_PRESETS, GOALS: GOALS, COOL_PER_ROUND: COOL_PER_ROUND,
+    goalForDecks: goalForDecks,
     makeCard: makeCard, rankValue: rankValue, handValue: handValue,
     hiLo: hiLo, trueCount: trueCount,
     makeRng: makeRng, shuffleInPlace: shuffleInPlace, buildCards: buildCards,

@@ -14,6 +14,15 @@
     checks: 0, hits: 0, note: '', lastNet: null, heatWarn: 0, shoeEnded: false,
     selectedDecks: 6
   };
+  var storyIndex = 0;
+  var BET_PRESETS = [
+    { v: 25, tag: '스포터' },
+    { v: 250 },
+    { v: 500 },
+    { v: 1000 },
+    { v: 2500 },
+    { v: 5000, tag: 'BP 맥스' }
+  ];
 
   /* ── 사운드 ──────────────────────────────────────── */
   var Snd = {
@@ -217,7 +226,7 @@
     var t = G.table;
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '');
 
-    $('vBank').textContent = t ? money(t.bankroll) : '$10,000';
+    $('vBank').textContent = t ? money(t.bankroll) : money(M.START_BANKROLL);
     $('vBet').textContent = G.bet > 0 ? money(G.bet) : '—';
 
     var heat = t ? t.heat : 0;
@@ -234,10 +243,12 @@
     $('btnSound').textContent = '♪';
     $('btnSound').classList.toggle('muted', !settings.sound);
 
+    var tcNow = null;
     if (t) {
       var rc = t.visibleCount();
       var decksLeft = t.shoe.decksRemaining();
       var tc = M.trueCount(rc, decksLeft);
+      tcNow = tc;
       $('pRC').textContent = 'RC ' + (rc > 0 ? '+' : '') + rc;
       $('pTC').textContent = 'TC ' + (tc > 0 ? '+' : '') + tc;
       $('pDecks').textContent = decksLeft.toFixed(1) + '덱';
@@ -246,6 +257,14 @@
       var prog = Math.min(100, t.shoe.progress() * 100);
       $('shoeFill').style.width = prog + '%';
       $('pShoe').textContent = Math.round(prog) + '%';
+    }
+
+    /* 고카운트 신호: 연습 모드에서 TC ≥ +2이고 베팅 차례일 때 은은한 골드 표시 (승률%는 숨김) */
+    var bpOn = !!(t && assist && tcNow != null && tcNow >= 2 && G.phase === 'bet');
+    $('bpSignal').classList.toggle('show', bpOn);
+    if (bpOn) {
+      $('bpSignalTc').textContent = 'TC +' + tcNow;
+      $('app').classList.add('bp-mode');
     }
 
     renderDealer();
@@ -320,7 +339,7 @@
       val.textContent = hv.total > 21 ? hv.total + ' 버스트' : (hand.blackjack ? 'BLACKJACK' : hv.total);
       var stake = document.createElement('span');
       stake.className = 'stake';
-      stake.textContent = '$' + hand.bet;
+      stake.textContent = money(hand.bet);
       meta.appendChild(val);
       meta.appendChild(stake);
 
@@ -366,16 +385,17 @@
       note.innerHTML = '딜러 A — 보험 <b>' + money(r.baseBet / 2) + '</b>을 들까요?';
       var acts1 = document.createElement('div');
       acts1.className = 'actions';
+      var canIns = t.bankroll >= r.baseBet / 2;
       acts1.innerHTML =
         '<button class="btn ghost" data-act="noins" style="flex:1">아니오</button>' +
-        '<button class="btn gold" data-act="ins">보험 든다</button>';
+        '<button class="btn gold" data-act="ins"' + (canIns ? '' : ' disabled') + '>보험 든다</button>';
       bar.appendChild(acts1);
       bindBar(bar);
       return;
     }
 
     if (G.phase === 'play') {
-      var acts = G.round.availableActions();
+      var acts = G.table.availableActions();
       note.innerHTML = G.round.hands.length > 1
         ? '핸드 ' + (G.round.currentIndex + 1) + ' / ' + G.round.hands.length + ' — ' +
           M.handValue(G.round.currentHand().cards).total + ' vs ' + M.handValue([G.round.dealer[0]]).total
@@ -399,38 +419,47 @@
     /* 베팅 */
     var noteTxt;
     if (G.lastNet != null) {
-      noteTxt = '지난 판 <b>' + signed(G.lastNet) + '</b> · 뱅크롤 ' + money(t.bankroll);
+      var hd = t.lastHeatDelta || 0;
+      var hdTxt = (hd > 0 ? '+' : hd < 0 ? '−' : '') + Math.abs(Math.round(hd * 10) / 10);
+      noteTxt = '지난 판 <b>' + signed(G.lastNet) + '</b> · 감시 <b>' + hdTxt + '</b> · 뱅크롤 ' + money(t.bankroll);
     } else {
-      noteTxt = '최소 $25 · 최대 $400 · 컷 카드 75%';
+      noteTxt = '스포터 $25 · 빅 플레이어 최대 $5,000 · 컷 카드 75%';
     }
     if (t.shoe.cutReached()) noteTxt = '컷 카드 — 이번 슈 종료 · 셔플 후 시작';
     note.innerHTML = noteTxt;
 
-    var chips = document.createElement('div');
-    chips.className = 'chips';
-    [25, 50, 100, 200, 400].forEach(function (v) {
+    var grid = document.createElement('div');
+    grid.className = 'presets';
+    var cap = Math.min(t.maxBet, t.bankroll);
+    BET_PRESETS.forEach(function (p) {
       var b = document.createElement('button');
-      b.className = 'chip c' + v;
-      b.setAttribute('data-chip', v);
-      b.textContent = '$' + v;
-      b.disabled = G.bet >= Math.min(t.maxBet, t.bankroll) || t.bankroll < v;
-      chips.appendChild(b);
+      b.className = 'preset' + (G.bet === p.v ? ' sel' : '');
+      b.setAttribute('data-bet', p.v);
+      var amt = document.createElement('b');
+      amt.textContent = '$' + p.v.toLocaleString('en-US');
+      b.appendChild(amt);
+      if (p.tag) {
+        var tag = document.createElement('span');
+        tag.textContent = p.tag;
+        b.appendChild(tag);
+      }
+      b.disabled = p.v > cap;
+      grid.appendChild(b);
     });
-    bar.appendChild(chips);
+    bar.appendChild(grid);
 
     var acts3 = document.createElement('div');
     acts3.className = 'actions';
     var countBtn = (!settings.assist || G.shoeEnded) ? '<button class="btn ghost" data-act="check">카운트</button>' : '';
     acts3.innerHTML = countBtn +
-      '<button class="btn ghost" data-act="reset">리셋</button>' +
       '<button class="btn primary" data-act="deal">' + (G.bet >= t.minBet ? '딜 · ' + money(G.bet) : '베팅하세요') + '</button>';
     bar.appendChild(acts3);
     bindBar(bar);
   }
 
   function bindBar(bar) {
-    bar.querySelectorAll('[data-chip]').forEach(function (b) {
-      b.addEventListener('click', function () { addChip(parseInt(b.getAttribute('data-chip'), 10)); });
+    bar.querySelectorAll('[data-bet]').forEach(function (b) {
+      b.addEventListener('click', function () { chooseBet(parseInt(b.getAttribute('data-bet'), 10)); });
     });
     bar.querySelectorAll('[data-act]').forEach(function (b) {
       b.addEventListener('click', function () { onBarAction(b.getAttribute('data-act')); });
@@ -441,7 +470,6 @@
   function onBarAction(a) {
     Snd.resume();
     if (a === 'deal') return deal();
-    if (a === 'reset') { G.bet = 0; G.lastNet = null; Snd.chip(); render(); return; }
     if (a === 'ins') return insurance(true);
     if (a === 'noins') return insurance(false);
     if (a === 'check') return openCheck();
@@ -449,16 +477,15 @@
     if (['hit', 'stand', 'double', 'split', 'surrender'].indexOf(a) >= 0) return act(a);
   }
 
-  function addChip(v) {
+  /* 빠른 베팅 프리셋: 누르면 그 금액으로 바로 설정 ($25 스포터 … $5,000 BP 맥스) */
+  function chooseBet(v) {
     if (!G.table || G.phase !== 'bet') return;
-    var cap = Math.min(G.table.maxBet, G.table.bankroll);
-    if (G.bet + v > cap) {
-      if (G.bet >= cap) return;
-      G.bet = cap;
-    } else {
-      G.bet += v;
-    }
-    G.lastNet = null;
+    var t = G.table;
+    var cap = Math.min(t.maxBet, t.bankroll);
+    if (v > cap) return;
+    if (G.bet === v) return;
+    G.bet = v;
+    Snd.resume();
     Snd.chip();
     render();
   }
@@ -466,7 +493,7 @@
   function deal() {
     if (!G.table || G.phase !== 'bet') return;
     var t = G.table;
-    if (G.bet < t.minBet) { flash('최소 베팅 $25'); return; }
+    if (G.bet < t.minBet) { flash('최소 베팅 ' + money(t.minBet)); return; }
     if (G.bet > t.bankroll) { flash('뱅크롤이 부족합니다'); return; }
 
     var shuffled = false;
@@ -546,7 +573,7 @@
     else if (t.bankrupt) { G.phase = 'ended'; G.note = '뱅크롤 소진 — ' + money(t.bankroll); }
 
     if (t.bankroll < t.minBet) { G.bet = 0; }
-    else if (G.bet > t.bankroll) { G.bet = t.bankroll; }
+    else if (G.bet > t.bankroll) { G.bet = t.minBet; }
   }
 
   /* ── 토스트 ──────────────────────────────────────── */
@@ -600,7 +627,7 @@
     } else if (kind === 'goal') {
       mark.textContent = 'Target Cleared';
       title.textContent = '목표 달성';
-      lede.innerHTML = '뱅크롤 $10,000 → ' + money(t.bankroll) + '. 팀 목표 $12,000을 넘겼다.';
+      lede.innerHTML = '뱅크롤 ' + money(t.startBankroll) + ' → ' + money(t.bankroll) + '. 팀 목표 ' + money(t.goal) + '을 넘겼다.';
     } else {
       mark.textContent = 'Out of Chips';
       title.textContent = '뱅크롤 소진';
@@ -624,10 +651,11 @@
   function startGame(decks) {
     G.decks = decks;
     G.table = new M.Table({
-      decks: decks, bankroll: 10000, goal: 12000, minBet: 25, maxBet: 400, rng: Math.random
+      decks: decks, bankroll: M.START_BANKROLL, goal: M.goalForDecks(decks),
+      minBet: M.MIN_BET, maxBet: M.MAX_BET, rng: Math.random
     });
     G.round = null;
-    G.bet = 0;
+    G.bet = M.MIN_BET;
     G.phase = 'bet';
     G.animated = {};
     G.uid = 0;
@@ -640,12 +668,45 @@
     Snd.resume();
     if (settings.bgm) Snd.bgmStart();
 
+    $('storyOverlay').classList.remove('show');
     $('introOverlay').classList.remove('show');
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
     $('checkOverlay').classList.remove('show');
-    flash(decks + '덱 테이블 · ' + money(10000) + ' 입장');
+    flash(decks + '덱 테이블 · ' + money(M.START_BANKROLL) + ' 입장');
     render();
+  }
+
+  /* ── 스토리 인트로 (3장) ─────────────────────────── */
+  function storySlides() { return $('storyDeck').querySelectorAll('.story-slide'); }
+  function updateStory() {
+    var slides = storySlides();
+    Array.prototype.forEach.call(slides, function (s, i) {
+      s.classList.toggle('active', i === storyIndex);
+    });
+    var dots = $('storyDots').querySelectorAll('i');
+    Array.prototype.forEach.call(dots, function (d, i) { d.classList.toggle('on', i === storyIndex); });
+    $('storyNext').textContent = storyIndex >= slides.length - 1 ? '테이블 준비 →' : '다음 →';
+  }
+  function showStory(idx) {
+    storyIndex = idx || 0;
+    updateStory();
+    $('introOverlay').classList.remove('show');
+    $('storyOverlay').classList.add('show');
+  }
+  function storyNext() {
+    var slides = storySlides();
+    if (storyIndex < slides.length - 1) {
+      storyIndex++;
+      Snd.init(); Snd.resume(); Snd.chip();
+      updateStory();
+    } else {
+      storySkipToSetup();
+    }
+  }
+  function storySkipToSetup() {
+    $('storyOverlay').classList.remove('show');
+    $('introOverlay').classList.add('show');
   }
 
   /* ── 이벤트 연결 ─────────────────────────────────── */
@@ -657,6 +718,15 @@
       $('deckOpts').querySelectorAll('.deck-opt').forEach(function (x) { x.classList.toggle('sel', x === b); });
     });
     $('btnStart').addEventListener('click', function () { startGame(G.selectedDecks); });
+
+    $('storyNext').addEventListener('click', storyNext);
+    $('storySkip').addEventListener('click', storySkipToSetup);
+    $('storyReplay').addEventListener('click', function () { showStory(0); });
+    document.addEventListener('keydown', function (e) {
+      if (!$('storyOverlay').classList.contains('show')) return;
+      if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); storyNext(); }
+      else if (e.key === 'Escape') { storySkipToSetup(); }
+    });
 
     $('btnMode').addEventListener('click', function () {
       settings.assist = !settings.assist; saveSettings(); render();
@@ -749,6 +819,7 @@
     loadSettings();
     bindAll();
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '');
+    updateStory();
     render();
     syncSheet();
   });
