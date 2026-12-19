@@ -385,7 +385,7 @@
       var label = { hit: '히트', stand: '스탠드', double: '더블', split: '스플릿', surrender: '항복' };
       acts.forEach(function (a) {
         var b = document.createElement('button');
-        b.className = 'btn' + (a === 'stand' ? ' gold' : '');
+        b.className = 'btn' + (a === 'stand' ? ' stand' : '');
         b.setAttribute('data-act', a);
         b.textContent = label[a];
         if (a === 'double') b.innerHTML = '더블<span class="sub">' + money(G.round.currentHand().bet) + '</span>';
