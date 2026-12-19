@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#100c0b">
 <title>MIT BLACKJACK · LAS VEGAS 1994</title>
 <meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀의 스포터로 조용히 앉아 카드를 세다가 빅 플레이어로 판돈을 키워 목표 뱅크롤을 노리는 4·6·8덱 블랙잭.">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div class="app four" id="app">
@@ -71,46 +71,39 @@
   <footer class="bar" id="bar"></footer>
 </div>
 
-<!-- 시작 스토리 (3장, 건너뛰기 가능) -->
-<div class="overlay show" id="storyOverlay">
-  <div class="panel story-panel">
-    <div class="story-top">
-      <span class="kicker">MIT BLACKJACK · 1994</span>
-      <button class="story-skip" id="storySkip">건너뛰기</button>
+<!-- 오프닝 영상 컷신 (v3) -->
+<div class="overlay cinema show" id="cinemaOverlay">
+  <div class="cinema-frame">
+    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=3" poster="assets/intro-poster.jpg?v=3"
+      playsinline muted autoplay preload="auto" aria-label="MIT 블랙잭 오프닝 스토리 영상"></video>
+    <div class="cinema-shade top" aria-hidden="true"></div>
+    <div class="cinema-shade bottom" aria-hidden="true"></div>
+
+    <div class="cinema-top">
+      <span class="cinema-kicker">MIT BLACKJACK · 1994</span>
+      <div class="cinema-ctrls">
+        <button class="cinema-btn" id="introSound" aria-pressed="false">소리 켜기</button>
+        <button class="cinema-btn skip" id="introSkip">건너뛰기 ▶</button>
+      </div>
     </div>
-    <div class="story-deck" id="storyDeck">
-      <section class="story-slide active" data-step="0">
-        <div class="story-visual">
-          <div class="sv-shoe" aria-hidden="true"><i></i><i></i><i></i></div>
-          <span class="sv-tag">4–8 DECK · 75% CUT</span>
-        </div>
-        <div class="story-kicker">01 · LAS VEGAS, 1994</div>
-        <h2>슈는 75%에서 멈춘다</h2>
-        <p>카지노는 아직 4~8덱 슈를 손으로 섞었다. 75% 컷 카드가 꽂힐 때까지, 카드는 한 장도 다시 돌아오지 않는다.</p>
-      </section>
-      <section class="story-slide" data-step="1">
-        <div class="story-visual">
-          <div class="sv-chip" aria-hidden="true">$25</div>
-          <span class="sv-tag">SPOTTER · 감시 −1.5 / 판</span>
-        </div>
-        <div class="story-kicker">02 · THE SPOTTER</div>
-        <h2>스포터의 자리</h2>
-        <p>카운트가 낮을 땐 최소 판돈 $25로 조용히 앉아 카드만 센다. 피트보스는 소액 손님에겐 눈길도 주지 않는다.</p>
-      </section>
-      <section class="story-slide" data-step="2">
-        <div class="story-visual">
-          <div class="sv-chip big" aria-hidden="true">$5,000</div>
-          <span class="sv-tag">1–200× SPREAD · TC ≥ +2</span>
-        </div>
-        <div class="story-kicker">03 · THE BIG PLAYER</div>
-        <h2>빅 플레이어 투입</h2>
-        <p>트루 카운트가 오르면 $500~$5,000+, 판돈을 20~200배로 키워 쓸어 담는다. 감시 100%가 되기 전에 목표 뱅크롤을 채우고 떠나라!</p>
-      </section>
+
+    <div class="cinema-cues" id="cinemaCues" aria-live="polite">
+      <div class="cue" data-cue="0">
+        <b>1994년, MIT 기숙사</b>
+        <span>똑똑하지만 가난했던 대학생들이 밤마다 모였다.</span>
+      </div>
+      <div class="cue" data-cue="1">
+        <b>“이길 수 없는 게임?<br>계산해 보면 달라.”</b>
+        <span>수학으로 카지노를 꺾을 계획을 세우고, 팀을 꾸렸다.</span>
+      </div>
+      <div class="cue" data-cue="2">
+        <b>라스베이거스, 오늘 밤 출발</b>
+        <span>목표는 $30,000. 이제 진짜 판으로 들어간다.</span>
+      </div>
     </div>
-    <div class="story-foot">
-      <div class="story-dots" id="storyDots"><i class="on"></i><i></i><i></i></div>
-      <button class="btn primary" id="storyNext">다음 →</button>
-    </div>
+
+    <button class="cinema-cta" id="introEnter">목표 $30,000 · 테이블 입장 →</button>
+    <button class="cinema-tap" id="introTap">▶ 오프닝 재생</button>
   </div>
 </div>
 
@@ -147,7 +140,7 @@
       시작 뱅크롤 $20,000 · 팀 목표 $30,000<br>스포터 $25 · 빅 플레이어 최대 $5,000 (1–200배)
     </div>
     <button class="btn primary wide" id="btnStart" style="margin-top:14px">테이블 입장 — $20,000</button>
-    <button class="story-replay" id="storyReplay">← 스토리 다시 보기</button>
+    <button class="intro-replay" id="introReplay">← 오프닝 영상 다시 보기</button>
   </div>
 </div>
 
@@ -227,7 +220,7 @@
   </div>
 </div>
 
-<script src="engine.js?v=2"></script>
-<script src="script.js?v=2"></script>
+<script src="engine.js?v=3"></script>
+<script src="script.js?v=3"></script>
 </body>
 </html>

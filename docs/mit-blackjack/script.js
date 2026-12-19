@@ -14,7 +14,7 @@
     checks: 0, hits: 0, note: '', lastNet: null, heatWarn: 0, shoeEnded: false,
     selectedDecks: 6
   };
-  var storyIndex = 0;
+  var intro = { raf: 0, advanceTimer: 0 };
   var BET_PRESETS = [
     { v: 25, tag: '스포터' },
     { v: 250 },
@@ -668,7 +668,11 @@
     Snd.resume();
     if (settings.bgm) Snd.bgmStart();
 
-    $('storyOverlay').classList.remove('show');
+    clearTimeout(intro.advanceTimer); intro.advanceTimer = 0;
+    stopIntroClock();
+    var iv = introVideo();
+    if (iv) { try { iv.pause(); } catch (e) {} }
+    $('cinemaOverlay').classList.remove('show', 'cta-on');
     $('introOverlay').classList.remove('show');
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
@@ -677,36 +681,98 @@
     render();
   }
 
-  /* ── 스토리 인트로 (3장) ─────────────────────────── */
-  function storySlides() { return $('storyDeck').querySelectorAll('.story-slide'); }
-  function updateStory() {
-    var slides = storySlides();
-    Array.prototype.forEach.call(slides, function (s, i) {
-      s.classList.toggle('active', i === storyIndex);
-    });
-    var dots = $('storyDots').querySelectorAll('i');
-    Array.prototype.forEach.call(dots, function (d, i) { d.classList.toggle('on', i === storyIndex); });
-    $('storyNext').textContent = storyIndex >= slides.length - 1 ? '테이블 준비 →' : '다음 →';
+  function cinemaIsOpen() { return $('cinemaOverlay').classList.contains('show'); }
+  function introVideo() { return $('introVideo'); }
+
+  function syncIntroCue() {
+    var v = introVideo();
+    if (!v) return;
+    var t = v.currentTime || 0;
+    var idx = (v.ended || t >= 6.6) ? 2 : (t >= 3.2 ? 1 : 0);
+    var cues = $('cinemaCues').querySelectorAll('.cue');
+    Array.prototype.forEach.call(cues, function (c, i) { c.classList.toggle('on', i === idx); });
+    var cta = !!(v.ended || t >= 9.0);
+    $('introEnter').classList.toggle('show', cta);
+    $('cinemaOverlay').classList.toggle('cta-on', cta);
   }
-  function showStory(idx) {
-    storyIndex = idx || 0;
-    updateStory();
-    $('introOverlay').classList.remove('show');
-    $('storyOverlay').classList.add('show');
+
+  function stopIntroClock() {
+    if (intro.raf) { cancelAnimationFrame(intro.raf); intro.raf = 0; }
   }
-  function storyNext() {
-    var slides = storySlides();
-    if (storyIndex < slides.length - 1) {
-      storyIndex++;
-      Snd.init(); Snd.resume(); Snd.chip();
-      updateStory();
-    } else {
-      storySkipToSetup();
+  function tickIntro() {
+    intro.raf = 0;
+    if (!cinemaIsOpen()) return;
+    syncIntroCue();
+    var v = introVideo();
+    if (v && !v.paused && !v.ended) intro.raf = requestAnimationFrame(tickIntro);
+  }
+  function startIntroClock() {
+    stopIntroClock();
+    intro.raf = requestAnimationFrame(tickIntro);
+  }
+
+  function setIntroSoundLabel() {
+    var v = introVideo();
+    var muted = !v || v.muted;
+    var b = $('introSound');
+    b.textContent = muted ? '소리 켜기' : '소리 끄기';
+    b.setAttribute('aria-pressed', muted ? 'false' : 'true');
+    b.classList.toggle('on', !muted);
+  }
+  function tryPlayIntro() {
+    var v = introVideo();
+    if (!v) return;
+    var p = v.play();
+    if (p && p.catch) {
+      p.catch(function () {
+        if (cinemaIsOpen() && !v.ended) $('introTap').classList.add('show');
+      });
     }
   }
-  function storySkipToSetup() {
-    $('storyOverlay').classList.remove('show');
+  function toggleIntroSound() {
+    var v = introVideo();
+    if (!v) return;
+    v.muted = !v.muted;
+    if (!v.muted) {
+      try { v.volume = 1; } catch (e) {}
+      if (v.paused && !v.ended) tryPlayIntro();
+    }
+    setIntroSoundLabel();
+  }
+
+  function openIntro(restart) {
+    var v = introVideo();
+    clearTimeout(intro.advanceTimer); intro.advanceTimer = 0;
+    $('introOverlay').classList.remove('show');
+    if (!v) { closeIntroToSetup(); return; }
+    $('cinemaOverlay').classList.add('show');
+    $('cinemaOverlay').classList.remove('cta-on');
+    $('introTap').classList.remove('show');
+    $('introEnter').classList.remove('show');
+    if (restart) { try { v.currentTime = 0; } catch (e) {} }
+    v.muted = true;
+    setIntroSoundLabel();
+    syncIntroCue();
+    startIntroClock();
+    tryPlayIntro();
+  }
+
+  function closeIntroToSetup() {
+    var v = introVideo();
+    clearTimeout(intro.advanceTimer); intro.advanceTimer = 0;
+    stopIntroClock();
+    if (v) { try { v.pause(); } catch (e) {} }
+    $('cinemaOverlay').classList.remove('show', 'cta-on');
     $('introOverlay').classList.add('show');
+    $('introTap').classList.remove('show');
+    $('cinemaCues').querySelectorAll('.cue').forEach(function (c) { c.classList.remove('on'); });
+    $('introEnter').classList.remove('show');
+  }
+
+  function initIntro() {
+    var v = introVideo();
+    if (!v || v.error) { closeIntroToSetup(); return; }
+    openIntro(true);
   }
 
   /* ── 이벤트 연결 ─────────────────────────────────── */
@@ -719,13 +785,39 @@
     });
     $('btnStart').addEventListener('click', function () { startGame(G.selectedDecks); });
 
-    $('storyNext').addEventListener('click', storyNext);
-    $('storySkip').addEventListener('click', storySkipToSetup);
-    $('storyReplay').addEventListener('click', function () { showStory(0); });
+    $('introSkip').addEventListener('click', closeIntroToSetup);
+    $('introSound').addEventListener('click', toggleIntroSound);
+    $('introEnter').addEventListener('click', function () {
+      Snd.init(); Snd.resume(); Snd.chip();
+      closeIntroToSetup();
+    });
+    $('introTap').addEventListener('click', function () {
+      var v = introVideo(); if (!v) return;
+      v.muted = true; setIntroSoundLabel(); tryPlayIntro();
+    });
+    $('introReplay').addEventListener('click', function () { openIntro(true); });
+    (function () {
+      var v = introVideo();
+      if (!v) return;
+      v.addEventListener('playing', function () { $('introTap').classList.remove('show'); startIntroClock(); });
+      v.addEventListener('timeupdate', syncIntroCue);
+      v.addEventListener('ended', function () {
+        syncIntroCue();
+        stopIntroClock();
+        if (!cinemaIsOpen()) return;
+        $('cinemaOverlay').classList.add('cta-on');
+        $('introEnter').classList.add('show');
+        clearTimeout(intro.advanceTimer);
+        intro.advanceTimer = setTimeout(closeIntroToSetup, 1700);
+      });
+      v.addEventListener('error', function () { if (cinemaIsOpen()) closeIntroToSetup(); });
+    })();
     document.addEventListener('keydown', function (e) {
-      if (!$('storyOverlay').classList.contains('show')) return;
-      if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); storyNext(); }
-      else if (e.key === 'Escape') { storySkipToSetup(); }
+      if (!cinemaIsOpen()) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeIntroToSetup(); }
+      else if ((e.key === 'Enter' || e.key === ' ') && $('introEnter').classList.contains('show')) {
+        e.preventDefault(); Snd.init(); Snd.resume(); Snd.chip(); closeIntroToSetup();
+      }
     });
 
     $('btnMode').addEventListener('click', function () {
@@ -819,7 +911,7 @@
     loadSettings();
     bindAll();
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '');
-    updateStory();
+    initIntro();
     render();
     syncSheet();
   });
