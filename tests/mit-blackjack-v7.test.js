@@ -391,11 +391,12 @@ function C(r, s) { return MITB.makeCard(r, s); }
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=8 통일, v7·v6 없음 */
-  ok(html.indexOf('style.css?v=8') >= 0, 'index.html: style.css?v=8');
-  ok(html.indexOf('engine.js?v=8') >= 0, 'index.html: engine.js?v=8');
-  ok(html.indexOf('script.js?v=8') >= 0, 'index.html: script.js?v=8');
-  ok(html.indexOf('intro.mp4?v=8') >= 0, 'index.html: 오프닝 영상 v=8');
+  /* 캐시 쿼리 v=9 통일(v9 반영), v8·v7·v6 없음 */
+  ok(html.indexOf('style.css?v=9') >= 0, 'index.html: style.css?v=9');
+  ok(html.indexOf('engine.js?v=9') >= 0, 'index.html: engine.js?v=9');
+  ok(html.indexOf('script.js?v=9') >= 0, 'index.html: script.js?v=9');
+  ok(html.indexOf('intro.mp4?v=9') >= 0, 'index.html: 오프닝 영상 v=9');
+  eq(html.indexOf('?v=8'), -1, 'index.html: v=8 캐시 쿼리 없음');
   eq(html.indexOf('?v=7'), -1, 'index.html: v=7 캐시 쿼리 없음');
   eq(html.indexOf('?v=6'), -1, 'index.html: v=6 캐시 쿼리 없음');
 

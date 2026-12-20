@@ -269,6 +269,24 @@ body { height: 100dvh; }
   opacity: 0; pointer-events: none; white-space: nowrap; z-index: 4;
 }
 .toast.show { animation: toastUp 1.5s ease forwards; }
+/* v9: 잦은 테이블 이동 감시 알림 — 가운데 RC 1회 알림 배너(top 50%)와 겹치지 않는 위쪽 빈 영역 */
+.hop-toast {
+  position: absolute; left: 50%; top: 31%; transform: translate(-50%, -50%);
+  width: max-content; max-width: 90%; box-sizing: border-box; padding: 6px 12px; border-radius: 14px;
+  background: linear-gradient(180deg, #2a1512e6, #170d0ce6); border: 1px solid #c9a25a99;
+  font-family: var(--sans); font-size: 12px; line-height: 1.45; letter-spacing: .3px; color: #f4dcae;
+  text-align: center; white-space: normal; word-break: keep-all;
+  box-shadow: 0 6px 18px #0009; text-shadow: 0 1px 4px #000;
+  opacity: 0; pointer-events: none; z-index: 8;
+}
+.hop-toast.show { animation: hopUp 2.4s ease forwards; }
+@keyframes hopUp {
+  0% { opacity: 0; transform: translate(-50%, -40%) scale(.94); }
+  10% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -58%) scale(1); }
+}
+@media (max-width: 360px) { .hop-toast { font-size: 11px; padding: 5px 10px; } }
 @keyframes toastUp {
   0% { opacity: 0; transform: translate(-50%, -40%) scale(.92); }
   18% { opacity: 1; transform: translate(-50%, -50%) scale(1); }

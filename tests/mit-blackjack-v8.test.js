@@ -77,10 +77,11 @@ function eq(a, b, label) { ok(a === b, label + ' (기대 ' + b + ', 실제 ' + a
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=8 */
-  ['style.css?v=8', 'engine.js?v=8', 'script.js?v=8', 'intro.mp4?v=8', 'intro-poster.jpg?v=8'].forEach(function (q) {
+  /* 캐시 쿼리 v=9 (v9 반영) */
+  ['style.css?v=9', 'engine.js?v=9', 'script.js?v=9', 'intro.mp4?v=9', 'intro-poster.jpg?v=9'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
+  eq(html.indexOf('?v=8'), -1, 'index.html: v=8 캐시 쿼리 없음');
   eq(html.indexOf('?v=7'), -1, 'index.html: v=7 캐시 쿼리 없음');
 
   /* 카지노 떠나기 버튼: HUD + ··· 메뉴 동일 이름 */

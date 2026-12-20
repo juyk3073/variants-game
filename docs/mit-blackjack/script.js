@@ -975,6 +975,7 @@
     G.real.entry = null;
     G.real.lastResult = null;
     G.bet = M.BP_DEFAULT_BET;
+    G.table.changeTable('initial');
     realSeatSpotter(0, true);
   }
 
@@ -1008,26 +1009,52 @@
     return true;
   }
 
-  function realNextSpotter() {
+  /* reason: 'manual'(테이블 빠지기) | 'cut'(컷 카드로 자연 이동 — v9 페널티 0%) */
+  function realNextSpotter(reason) {
     if (!G.table || G.mode !== 'real') return;
     var team = G.real.team || [];
     if (!team.length) return;
     var next = M.nextSpotterIndex(G.real.index, team.length);
+    var nextLabel = team[next] ? team[next].label : 'A';
+    var hop = null;
+    if (reason === 'cut') {
+      G.table.changeTable('cut');
+    } else if (reason === 'manual') {
+      /* v9: 잦은 테이블 이동 감시 상승 — 이동 직후 100%면 백오프 정산 화면으로 */
+      hop = G.table.changeTable('manual');
+      if (G.table.backedOff) {
+        G.real.lastResult = null;
+        G.phase = 'ended';
+        G.note = '감시 100% — <b>백오프</b>' +
+          (hop.delta > 0 ? ' <span style="font-size:11px;color:#c9a36a">(잦은 테이블 이동 +' + hop.delta + '%)</span>' : '');
+        recordSession('backoff');
+        render();
+        Snd.warn();
+        showEnd();
+        return;
+      }
+    }
     if (realSeatSpotter(next, false)) {
       G.real.lastResult = null;
       render();
+      if (hop && hop.delta > 0) {
+        /* RC 1회 알림 배너(가운데)와 겹치지 않는 별도 알림 */
+        flashHop(M.tableHopToast(nextLabel, hop));
+        if (G.table.heat >= 80 && G.heatWarn < 80) { G.heatWarn = 80; Snd.warn(); }
+        else if (G.table.heat >= 60 && G.heatWarn < 60) { G.heatWarn = 60; Snd.warn(); }
+      }
     }
   }
 
   function realLeaveTable() {
     if (G.mode !== 'real' || !G.table || G.phase !== 'bet') return;
-    realNextSpotter();
+    realNextSpotter('manual');
   }
 
   function realDeal() {
     var t = G.table;
     if (!t || G.phase !== 'bet') return;
-    if (t.shoe.cutReached()) { realNextSpotter(); return; }
+    if (t.shoe.cutReached()) { realNextSpotter('cut'); return; }
     var cap = Math.min(t.maxBet, t.bankroll);
     if (G.bet < M.BP_MIN_BET || G.bet > cap) { flash('베팅을 확인하세요'); return; }
     /* 첫 딜을 시작하면 스포터 RC 알림은 닫힌다 — 다시 보여 주지 않는다 */
@@ -1067,9 +1094,9 @@
       return;
     }
 
-    /* 컷 카드에 닿으면 이 테이블은 끝 — 다음 스포터의 TC +3 호출 테이블로 옮겨 탄다 */
+    /* 컷 카드에 닿으면 이 테이블은 끝 — 다음 스포터의 TC +3 호출 테이블로 옮겨 탄다 (v9: 자연 이동 페널티 0%) */
     if (t.shoe.cutReached()) {
-      realNextSpotter();
+      realNextSpotter('cut');
       return;
     }
     var cap = Math.min(t.maxBet, t.bankroll);
@@ -1233,6 +1260,8 @@
     $('manualOverlay').classList.remove('show');
     clearTimeout(intro.advanceTimer); intro.advanceTimer = 0;
     stopIntroClock();
+    clearTimeout(hopTimer);
+    if ($('hopToast')) { $('hopToast').classList.remove('show'); $('hopToast').textContent = ''; }
     var v = introVideo();
     if (v) { try { v.pause(); } catch (e) {} }
     $('cinemaOverlay').classList.remove('show', 'cta-on', 'is-paused', 'is-ended');
@@ -1255,6 +1284,18 @@
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 1600);
+  }
+  /* v9: 잦은 테이블 이동 감시 알림 — 스포터 RC 알림(가운데)과 겹치지 않는 별도 토스트 */
+  var hopTimer = null;
+  function flashHop(msg) {
+    var el = $('hopToast');
+    if (!el || !msg) return;
+    el.textContent = msg;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(hopTimer);
+    hopTimer = setTimeout(function () { el.classList.remove('show'); el.textContent = ''; }, 2400);
   }
 
   /* ── 카운트 체크 ─────────────────────────────────── */
@@ -1441,6 +1482,8 @@
     G.prevHidden = true;
     G.sessionRecord = null;
     G.peakHeat = 0;
+    clearTimeout(hopTimer);
+    if ($('hopToast')) { $('hopToast').classList.remove('show'); $('hopToast').textContent = ''; }
     if (mode !== 'bp') { G.bp.feedback = null; G.bp.exit = null; G.bp.coldStayed = false; G.bp.lastNet = null; }
     if (mode !== 'real') { G.real.entry = null; G.real.team = []; }
 

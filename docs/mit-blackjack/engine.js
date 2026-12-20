@@ -433,6 +433,10 @@
     this.bankrupt = false;
     this.winStreak = 0;      // 빅 베팅 연속 승리 수
     this.lastHeatDelta = 0;  // 직전 판 감시 변화량
+    /* v9: 잦은 테이블 이동 감시 — 현재 테이블에서 친 판 수 · 연속 빠른 이동 횟수 */
+    this.roundsOnTable = 0;
+    this.hopStreak = 0;
+    this.lastHopDelta = 0;   // 직전 테이블 이동으로 오른 감시
     this.rng = cfg.rng || Math.random;
     this.practice = !!cfg.practice; // v6: 연습 모드 — 감시/백오프/목표/파산 없음
     this.coolAtMin = cfg.coolAtMin !== false; // v7: 실전 BP 테이블은 false — 최소 베팅($250)도 감시 냉각 없음(0)
@@ -485,6 +489,7 @@
     r.settledApplied = true;
     this.bankroll += r.returnAmount;
     this.rounds++;
+    this.roundsOnTable++;
     if (this.practice) { this.lastHeatDelta = 0; return r; }
     var prevStreak = this.winStreak;
     var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds, streak: prevStreak, coolMinBet: this.coolAtMin });
@@ -498,6 +503,69 @@
   };
 
   Table.prototype.needsShuffle = function () { return this.shoe.cutReached(); };
+
+  /* ── v9: 잦은 테이블 이동(방 옮기기) 감시 상승 ─────────────────
+   *  BP 실전에서 '테이블 빠지기'(다른 스포터의 TC +3 테이블로 이동) 를 눌렀을 때만 적용한다.
+   *   · 현재 테이블에서 친 판 수(roundsOnTable)로 기본 노출:
+   *       0~1판 +4%  ·  2~3판 +2%  ·  4판 이상 0%(자연스러운 이동)
+   *   · 3판 이하로 연속 이동(hopStreak)하면 2번째 빠른 이동부터 +1%씩 가산, 상한 +4%
+   *       0~1판 연속: +4 → +5 → +6 → +7 → +8 (가산 상한 +4)
+   *       2~3판 연속: +2 → +3 → +4 → +5 → +6
+   *   · 4판 이상 머무른 뒤 옮기면 hopStreak 리셋(페널티 0)
+   *   · 컷 카드로 자연스럽게 옮기는 경우('cut')와 첫 착석('initial')은 의도적 회피가 아니므로 0%,
+   *     연속 이동 횟수도 건드리지 않는다. 연습(practice) 테이블도 감시 없음(0%).
+   */
+  var HOP_BASE_0_1 = 4;
+  var HOP_BASE_2_3 = 2;
+  var HOP_STAY_ROUNDS = 4;
+  var HOP_STREAK_STEP = 1;
+  var HOP_STREAK_CAP = 4;
+
+  function tableHopPenalty(info) {
+    info = info || {};
+    var rounds = Math.max(0, Math.floor(info.roundsOnTable == null ? 0 : info.roundsOnTable));
+    var streak = Math.max(0, Math.floor(info.hopStreak == null ? 0 : info.hopStreak));
+    if (rounds >= HOP_STAY_ROUNDS) {
+      return { quick: false, base: 0, streakBonus: 0, delta: 0, hopStreak: 0, roundsOnTable: rounds };
+    }
+    var base = rounds <= 1 ? HOP_BASE_0_1 : HOP_BASE_2_3;
+    var nextStreak = streak + 1;
+    var bonus = Math.min(HOP_STREAK_CAP, (nextStreak - 1) * HOP_STREAK_STEP);
+    return {
+      quick: true, base: base, streakBonus: bonus, delta: base + bonus,
+      hopStreak: nextStreak, roundsOnTable: rounds
+    };
+  }
+
+  /* 테이블 이동 처리 — reason: 'manual'(테이블 빠지기) | 'cut'(컷 카드) | 'initial'(첫 착석) */
+  Table.prototype.changeTable = function (reason) {
+    var intentional = reason !== 'cut' && reason !== 'initial';
+    var out = {
+      reason: intentional ? 'manual' : (reason || 'cut'), exempt: !intentional || !!this.practice,
+      quick: false, base: 0, streakBonus: 0, delta: 0,
+      hopStreak: this.hopStreak, roundsOnTable: this.roundsOnTable,
+      heatBefore: this.heat, heat: this.heat, backedOff: this.backedOff
+    };
+    this.roundsOnTable = 0;
+    this.lastHopDelta = 0;
+    if (!intentional || this.practice) return out;
+    var p = tableHopPenalty({ roundsOnTable: out.roundsOnTable, hopStreak: this.hopStreak });
+    this.hopStreak = p.hopStreak;
+    this.lastHopDelta = p.delta;
+    this.heat = Math.max(0, Math.min(100, this.heat + p.delta));
+    if (this.heat >= 100) this.backedOff = true;
+    out.quick = p.quick; out.base = p.base; out.streakBonus = p.streakBonus; out.delta = p.delta;
+    out.hopStreak = this.hopStreak; out.heat = this.heat; out.backedOff = this.backedOff;
+    return out;
+  };
+
+  /* 이동 감시 알림 문구 — 감시가 오른 경우에만. 예: "스포터 B 테이블 입장 · 잦은 이동 감시 +4%" */
+  function tableHopToast(label, res) {
+    if (!res || !(res.delta > 0)) return null;
+    var msg = '스포터 ' + label + ' 테이블 입장 · 잦은 이동 감시 +' + res.delta + '%';
+    if (res.streakBonus > 0) msg += ' (연속 +' + res.streakBonus + '%)';
+    return msg;
+  }
 
   /* 테이블에서 지금 고를 수 있는 액션 — 뱅크롤이 모자라는 더블·스플릿은 빼준다 */
   Table.prototype.availableActions = function () {
@@ -886,6 +954,9 @@
     makeRng: makeRng, shuffleInPlace: shuffleInPlace, buildCards: buildCards,
     Shoe: Shoe, Round: Round, Table: Table,
     heatDelta: heatDelta, basicStrategy: basicStrategy, pairRank: pairRank,
+    HOP_BASE_0_1: HOP_BASE_0_1, HOP_BASE_2_3: HOP_BASE_2_3, HOP_STAY_ROUNDS: HOP_STAY_ROUNDS,
+    HOP_STREAK_STEP: HOP_STREAK_STEP, HOP_STREAK_CAP: HOP_STREAK_CAP,
+    tableHopPenalty: tableHopPenalty, tableHopToast: tableHopToast,
     PRACTICE_BANKROLL: PRACTICE_BANKROLL, SPOTTER_BET: SPOTTER_BET,
     BP_ONLY_PRESETS: BP_ONLY_PRESETS, BP_DEFAULT_BET: BP_DEFAULT_BET,
     BP_CALL_TC: BP_CALL_TC, INSURANCE_TC: INSURANCE_TC,
