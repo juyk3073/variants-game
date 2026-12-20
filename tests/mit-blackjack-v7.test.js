@@ -4,7 +4,7 @@
  *
  *  · 스포터 호출 조건 TC ≥ +3 (기존 +2 상향)
  *  · 실제 Hi-Lo 슈 워밍업으로 TC ≥ +3.0 테이블 생성 (가짜 숫자 금지) · 진입 RC 1회 알림 후 비노출 상태 전환
- *  · 쉬움(4덱)=TC만 / 보통(6덱)·어려움(8덱)=RC·TC·남은 덱 모두 숨김 노출 규칙
+ *  · (v8 반영) 실전 전 난이도 RC·TC·남은 덱 모두 숨김 노출 규칙
  *  · 디스카드 트레이 높이 비율 = 실제 버려진 카드 / (decks·52), 1덱=52장 눈금, 숫자 라벨 없음
  *  · 핵심 목표 2배 $20,000 → $40,000 · Heat(최소 베팅 $250 기준) · 백오프/파산
  *  · 연습 · 빅 플레이어 편(v6) 기존 기능 유지 · 밸런스 시뮬레이터 달성률 확인
@@ -150,18 +150,10 @@ function C(r, s) { return MITB.makeCard(r, s); }
 
 /* ── 5. 난이도별 표시 규칙 ───────────────────────────── */
 (function () {
-  var easy = MITB.realCountVisibility(4);
-  eq(easy.showTC, true, '쉬움(4덱): TC 표시 허용');
-  eq(easy.showRC, false, '쉬움(4덱): RC 숨김');
-  eq(easy.showDecksRemaining, false, '쉬움(4덱): 남은 덱 수 숨김');
-  eq(easy.showShoeProgress, false, '쉬움(4덱): 슈 진행률 숨김');
-  eq(easy.showBpSignal, false, '쉬움(4덱): BP 투입 타이밍 배지 숨김');
-  eq(easy.showDiscardTray, true, '쉬움(4덱): 디스카드 트레이 표시');
-
-  [6, 8].forEach(function (d) {
+  [4, 6, 8].forEach(function (d) {
     var v = MITB.realCountVisibility(d);
     eq(v.showRC, false, d + '덱: RC 숨김');
-    eq(v.showTC, false, d + '덱: TC 숨김');
+    eq(v.showTC, false, d + '덱: TC 숨김 (v8 전 난이도)');
     eq(v.showDecksRemaining, false, d + '덱: 남은 덱 수 숨김');
     eq(v.showShoeProgress, false, d + '덱: 슈 진행률 숨김');
     eq(v.showBpSignal, false, d + '덱: BP 투입 타이밍 배지 숨김');
@@ -399,11 +391,12 @@ function C(r, s) { return MITB.makeCard(r, s); }
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=7 통일, v6 없음 */
-  ok(html.indexOf('style.css?v=7') >= 0, 'index.html: style.css?v=7');
-  ok(html.indexOf('engine.js?v=7') >= 0, 'index.html: engine.js?v=7');
-  ok(html.indexOf('script.js?v=7') >= 0, 'index.html: script.js?v=7');
-  ok(html.indexOf('intro.mp4?v=7') >= 0, 'index.html: 오프닝 영상 v=7');
+  /* 캐시 쿼리 v=8 통일, v7·v6 없음 */
+  ok(html.indexOf('style.css?v=8') >= 0, 'index.html: style.css?v=8');
+  ok(html.indexOf('engine.js?v=8') >= 0, 'index.html: engine.js?v=8');
+  ok(html.indexOf('script.js?v=8') >= 0, 'index.html: script.js?v=8');
+  ok(html.indexOf('intro.mp4?v=8') >= 0, 'index.html: 오프닝 영상 v=8');
+  eq(html.indexOf('?v=7'), -1, 'index.html: v=7 캐시 쿼리 없음');
   eq(html.indexOf('?v=6'), -1, 'index.html: v=6 캐시 쿼리 없음');
 
   /* 모드 구성: 스포터 편 완전 삭제, 빅 플레이어 실전(쉬움/보통/어려움) · 연습 BP · 일단 방치 */
@@ -435,7 +428,7 @@ function C(r, s) { return MITB.makeCard(r, s); }
   /* 트레이 자체에는 숫자 라벨이 없다 (요소 내부에 텍스트 없음) */
   var trayHtml = html.slice(html.indexOf('id="discardTray"'), html.indexOf('</div>\n    </div>\n    <div class="dealer">'));
   ok(!/\d/.test(trayHtml.replace(/id="[^"]*\d[^"]*"/g, '')), '디스카드 트레이 마크업에 숫자 라벨 없음');
-  ok(css.indexOf('.count-row.easy-tc #pRC') >= 0, 'CSS: 쉬움 TC만 표시 규칙');
+  eq(css.indexOf('.count-row.easy-tc'), -1, 'CSS: 쉬움 TC만 표시 규칙 제거 (v8)');
   ok(css.indexOf('.count-row.off { display: none; }') >= 0, 'CSS: 숨김 행 완전 비표시');
 
   /* Hi-Lo 카운팅 매뉴얼 섹션 */
@@ -448,7 +441,10 @@ function C(r, s) { return MITB.makeCard(r, s); }
   ok(html.indexOf('디스카드 트레이') >= 0, 'Hi-Lo: 버려진 카드 더미로 남은 덱 추정 팁');
   ok(html.indexOf('스포터 호출은 <em>TC +3 이상</em>') >= 0, 'Hi-Lo: 진입 기준 TC +3 이상');
   ok(html.indexOf('TC 0 이하') >= 0, 'Hi-Lo: 퇴장 기준 TC 0 이하');
-  ok(html.indexOf('쉬움(4덱)</em>은 TC만 표시') >= 0, 'Hi-Lo: 실전 화면 표시 규칙 연결');
+  ok(html.indexOf('실전 전 난이도(쉬움·보통·어려움) = RC·TC·남은 덱 수 모두 숨김') >= 0, '용어: 실전 전 난이도 숨김 규칙 연결 (v8)');
+  ok(html.indexOf('실전은 난이도와 관계없이 RC·TC·남은 덱 모든 숫자를 숨긴다') >= 0, 'Hi-Lo: 실전 화면 표시 규칙 연결 (v8)');
+  eq(html.indexOf('TC만 표시'), -1, 'index.html: TC만 표시 문구 제거 (v8)');
+  eq(js.indexOf('easyTc'), -1, 'script.js: 쉬움 TC 예외 제거 (v8)');
   ok(js.indexOf("name === 'hilo'") >= 0, 'script.js: Hi-Lo 탭 전환');
   ok(js.indexOf('M.discardTrayInfo') >= 0, 'script.js: 트레이 높이 = discardTrayInfo.ratio');
   ok(js.indexOf("el.setAttribute('data-ratio'") >= 0, 'script.js: 트레이 data-ratio 기록');

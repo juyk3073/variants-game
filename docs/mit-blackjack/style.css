@@ -789,8 +789,30 @@ body { height: 100dvh; }
 /* ── v7: BP 실전(스포터 4명) · 디스카드 트레이 · 스포터 RC 알림 · Hi-Lo 매뉴얼 ── */
 .app.mode-real .mode-chip { color: #ffe0c2; border-color: #7a4a2c; background: #2a1810; }
 .count-row.off { display: none; }
-.count-row.easy-tc #pRC, .count-row.easy-tc #pDecks, .count-row.easy-tc .shoe { display: none; }
-.count-row.easy-tc #pTC { margin: 0 auto; font-size: 12px; padding: 3px 12px; }
+
+/* ── v8: 카지노 떠나기 버튼 · 정산 기록 ─────────────── */
+.tool.tool-quit {
+  color: #ffe6c8; background: #3a1d12; border-color: #a05a30;
+  font-weight: 700; letter-spacing: .4px;
+}
+.tool.tool-quit:active { background: #c9a25a; color: #1a1206; }
+.manual-link.quit-link { border-color: #6d3f25; color: #ffd9b5; }
+.manual-link.quit-link i { color: #b87846; }
+.record-line {
+  margin: -4px 0 12px; padding: 8px 10px; border-radius: 6px;
+  border: 1px dashed #5a4626; background: #1a120c;
+  text-align: center; font-size: 10px; line-height: 1.6; letter-spacing: .4px; color: #b9a68e;
+  word-break: keep-all;
+}
+.record-line b { font-family: var(--serif); font-size: 13px; color: #e8c988; letter-spacing: .5px; }
+#endStats .box:nth-child(6) .v { font-size: 13px; line-height: 1.35; word-break: keep-all; }
+.record-line span { font-size: 9px; color: #8a7761; }
+@media (max-width: 360px) {
+  .brand b { font-size: 10.5px; letter-spacing: 1.3px; }
+  .tool { font-size: 9px; padding: 4px 4px; }
+  .tool.tool-quit { padding: 4px 5px; }
+  .tools { gap: 3px; }
+}
 
 .spotter-tag {
   position: absolute; top: 8px; left: 9px; z-index: 3; display: none;

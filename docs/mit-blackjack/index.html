@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#100c0b">
 <title>MIT BLACKJACK · LAS VEGAS 1994</title>
 <meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀. 스포터 여러 명이 지켜보다 트루 카운트 +3 이상이 되면 빅 플레이어(나)를 부르고, 입장 시 RC를 한 번만 알려 준다. 버려진 카드 더미를 보고 직접 카운팅하며 시작 자금 $20,000을 2배 $40,000으로 불리는 4·6·8덱 블랙잭.">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <div class="app four" id="app">
@@ -15,6 +15,7 @@
     <div class="hud-top">
       <div class="brand"><b>MIT BLACKJACK</b><span>'94 LAS VEGAS</span><i class="mode-chip" id="modeChip">실전</i></div>
       <div class="tools">
+        <button class="tool tool-quit" id="btnQuit" title="카지노 떠나기 — 현재 금액 정산하고 나가기">카지노 떠나기</button>
         <button class="tool" id="btnMode" title="카운트 보조">연습</button>
         <button class="tool" id="btnColors" title="카드 무늬 색">4색</button>
         <button class="tool" id="btnSound" title="소리">♪</button>
@@ -87,7 +88,7 @@
 <!-- 오프닝 영상 컷신 (v5: 일시정지/재생 토글) -->
 <div class="overlay cinema show" id="cinemaOverlay">
   <div class="cinema-frame">
-    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=7" poster="assets/intro-poster.jpg?v=7"
+    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=8" poster="assets/intro-poster.jpg?v=8"
       playsinline muted autoplay preload="auto" aria-label="MIT 블랙잭 오프닝 스토리 영상"></video>
     <div class="cinema-shade top" aria-hidden="true"></div>
     <div class="cinema-shade bottom" aria-hidden="true"></div>
@@ -156,7 +157,7 @@
     </div>
     <div class="deck-opts" id="deckOpts">
       <button class="deck-opt" data-decks="4">
-        <span class="name"><b>쉬움 · 4덱</b><span>TC만 표시 · 고카운트가 가장 자주 온다</span></span>
+        <span class="name"><b>쉬움 · 4덱</b><span>RC·TC·남은 덱 숨김 · 고카운트가 가장 자주 온다</span></span>
         <span class="mult">TC≥+3 11.2%</span>
       </button>
       <button class="deck-opt sel" data-decks="6">
@@ -263,6 +264,7 @@
     </div>
     <button class="manual-link" id="sheetManual"><span>게임 매뉴얼 <small>용어 · 전략표</small></span><i>›</i></button>
     <button class="manual-link" id="sheetSummary" style="display:none"><span>오늘의 연습 요약 <small id="sheetSummarySub">기록 보기</small></span><i>›</i></button>
+    <button class="manual-link quit-link" id="sheetQuit"><span>카지노 떠나기 <small>금액 정산하고 시작 화면으로</small></span><i>›</i></button>
     <div class="actions" style="margin-top:14px">
       <button class="btn ghost" id="sheetClose">닫기</button>
       <button class="btn" id="sheetRestart">새 게임</button>
@@ -291,7 +293,7 @@
           <li><b>항복 (Surrender)</b><span>처음 2장에서 판돈 절반만 잃고 포기</span></li>
           <li><b>스포터 · 빅 플레이어 (실전)</b><span>스포터 4명이 테이블을 지켜보다 <em>TC ≥ +3</em>이면 호출. 나는 <em>$250~$5,000</em>로 베팅하는 빅 플레이어 전용. 입장 시 스포터가 <em>RC 1회</em>만 알려 주고 이후 카운팅은 직접</span></li>
           <li><b>디스카드 트레이</b><span>테이블 옆 <em>버려진 카드 더미</em>. 실제 버려진 장수 비율을 두께로 보여 주며 <em>1덱 = 52장</em> 단차 눈금이 있다. 숫자 라벨 없이 이 높이로 남은 덱 수를 어림한다</span></li>
-          <li><b>화면 표시 규칙 (실전)</b><span><em>쉬움(4덱)</em> = TC만 표시 · <em>보통(6덱)·어려움(8덱)</em> = RC·TC·남은 덱 수 모두 숨김. 연습 · 빅 플레이어 편은 RC·TC·남은 덱 모두 표시</span></li>
+          <li><b>화면 표시 규칙 (실전)</b><span>실전 전 난이도(쉬움·보통·어려움) = RC·TC·남은 덱 수 모두 숨김. <em>연습 · 빅 플레이어 편</em>만 RC·TC·남은 덱 모두 표시</span></li>
           <li><b>목표 · 감시 (Heat)</b><span>시작 <em>$20,000</em> → 목표 <em>$40,000</em>(2배). 큰 베팅·승리로 감시 상승, <em>100%</em>면 백오프. 식으면 <em>테이블 빠지기</em>로 다음 스포터 테이블로 이동</span></li>
           <li><b>연습 · 빅 플레이어 편</b><span>실제 슈를 <em>TC +2~+5</em>로 워밍업한 핫 테이블에서 RC·TC·남은 덱을 보며 베팅·기본 전략·<em>TC ≤ 0 퇴장</em> 연습</span></li>
         </ul>
@@ -311,7 +313,7 @@
           <li><b>트루 카운트(TC) 변환</b><span><em>TC = RC ÷ 남은 덱 수</em>. 소수점은 0 방향으로 버린다. 남은 덱 수는 <em>디스카드 트레이(버려진 카드 더미)</em> 높이로 추정한다.<br><em>예:</em> 6덱 테이블에서 절반쯤 버려졌으면 남은 덱 ≈ 3. RC +12라면 TC = 12 ÷ 3 = <em>+4</em>.</span></li>
           <li><b>진입 기준</b><span>스포터 호출은 <em>TC +3 이상</em>. 호출된 테이블에 입장하면 스포터가 현재 RC를 한 번만 알려 주고, 그 뒤로는 직접 센다.</span></li>
           <li><b>퇴장 기준</b><span>식어서 <em>TC 0 이하</em>가 되었다고 판단하면 <em>테이블 빠지기</em>로 빠져나와 다음 스포터의 <em>TC +3</em> 호출 테이블로 옮겨 탄다.</span></li>
-          <li><b>실전 화면 표시</b><span><em>쉬움(4덱)</em>은 TC만 표시(RC·남은 덱은 숨김), <em>보통(6덱)·어려움(8덱)</em>은 RC·TC·남은 덱 모든 숫자를 숨긴다. 디스카드 트레이 높이와 머릿속 RC로 계산하는 연습을 하자. <em>연습 · 빅 플레이어 편</em>은 항상 RC·TC·남은 덱을 보여 준다.</span></li>
+          <li><b>실전 화면 표시</b><span>실전은 난이도와 관계없이 RC·TC·남은 덱 모든 숫자를 숨긴다. 디스카드 트레이 높이와 머릿속 RC로 계산하는 연습을 하자. <em>연습 · 빅 플레이어 편</em>만 항상 RC·TC·남은 덱을 보여 준다.</span></li>
         </ol>
         <div class="hilo-note">버려진 카드 더미의 눈금은 1덱(52장)마다 한 칸. 숫자 덱 라벨은 없다.</div>
       </section>
@@ -332,21 +334,22 @@
   </div>
 </div>
 
-<!-- 백오프 / 목표 / 파산 -->
-<div class="overlay" id="endOverlay">
+<!-- v8: 카지노 떠나기 정산 / 백오프 / 목표 / 파산 -->
+<div class="overlay" id="endOverlay" role="dialog" aria-modal="true" aria-labelledby="endTitle">
   <div class="panel">
-    <div class="backoff-mark" id="endMark">Backed Off</div>
-    <h1 id="endTitle">출입 금지</h1>
+    <div class="backoff-mark" id="endMark">Casino Exit</div>
+    <h1 id="endTitle">정산 완료</h1>
     <p class="lede" id="endLede"></p>
     <div class="stat-grid" id="endStats"></div>
+    <div class="record-line" id="endRecord"></div>
     <div class="actions">
-      <button class="btn ghost" id="endAgain">새 게임</button>
-      <button class="btn primary" id="endClose">테이블 보기</button>
+      <button class="btn ghost" id="endHome">처음으로</button>
+      <button class="btn primary" id="endAgain">다시 입장</button>
     </div>
   </div>
 </div>
 
-<script src="engine.js?v=7"></script>
-<script src="script.js?v=7"></script>
+<script src="engine.js?v=8"></script>
+<script src="script.js?v=8"></script>
 </body>
 </html>

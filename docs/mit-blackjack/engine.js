@@ -575,21 +575,63 @@
   function discardTrayInfoFromShoe(shoe) {
     return discardTrayInfo(shoe.dealtCount, shoe.decks);
   }
-  /* 난이도별 실전 화면 표시 규칙 (v7)
-   *  쉬움(4덱): TC 만 표시 · RC·남은 덱 수·슈 진행률·BP 배지 숨김
-   *  보통(6덱)·어려움(8덱): RC·TC·남은 덱 수·슈 진행률·BP 배지 모두 숨김
+  /* 난이도별 실전 화면 표시 규칙 (v8)
+   *  실전(real) 전 난이도(4·6·8덱): RC·TC·남은 덱 수·슈 진행률·BP 배지 모두 숨김
    *  디스카드 트레이는 모든 실전 난이도에서 표시 */
   function realCountVisibility(decks) {
-    var easy = decks === 4;
     return {
       decks: decks,
       showRC: false,
-      showTC: easy,
+      showTC: false,
       showDecksRemaining: false,
       showShoeProgress: false,
       showBpSignal: false,
       showDiscardTray: true
     };
+  }
+
+  /* ── v8: 카지노 떠나기 정산 기록 (리더보드용 구조화 데이터) ───────── */
+  var RECORD_REASON_LABELS = {
+    leave: '카지노 퇴장 · 정산 완료',
+    goal: '목표 달성',
+    backoff: '백오프',
+    broke: '파산'
+  };
+  function settlementReasonLabel(reason) {
+    return RECORD_REASON_LABELS[reason] || RECORD_REASON_LABELS.leave;
+  }
+  function makeSettlementRecord(input) {
+    input = input || {};
+    var start = input.startBankroll == null ? START_BANKROLL : Number(input.startBankroll);
+    var finalAmt = input.finalBankroll == null ? start : Number(input.finalBankroll);
+    var reason = RECORD_REASON_LABELS[input.reason] ? input.reason : 'leave';
+    var ts = input.ts || new Date().toISOString();
+    var id = input.id || ('rec-' + (Date.parse(ts) || Date.now()) + '-' + Math.floor(Math.random() * 1e6).toString(36));
+    var deckCount = input.decks == null ? 6 : Number(input.decks);
+    var peak = Number(input.peakHeat || 0);
+    return {
+      id: id,
+      ts: ts,
+      mode: input.mode === 'full' ? 'full' : 'real',
+      decks: deckCount,
+      startBankroll: start,
+      finalBankroll: finalAmt,
+      profit: finalAmt - start,
+      hands: input.hands == null ? 0 : (input.hands | 0),
+      reason: reason,
+      peakHeat: Math.max(0, Math.min(100, Math.round(peak)))
+    };
+  }
+  function bestSettlementRecord(records) {
+    if (!Array.isArray(records) || !records.length) return null;
+    var best = null;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (!r || typeof r.finalBankroll !== 'number' || typeof r.startBankroll !== 'number') continue;
+      if (!best || r.finalBankroll > best.finalBankroll ||
+          (r.finalBankroll === best.finalBankroll && (r.profit || 0) > (best.profit || 0))) best = r;
+    }
+    return best;
   }
 
   /* 스포터 진입 알림 — 입장 직후 현재 RC 를 딱 한 번만 알려 준다. */
@@ -854,6 +896,10 @@
     shouldCallBP: shouldCallBP, bpCallVerdict: bpCallVerdict,
     discardTrayInfo: discardTrayInfo, discardTrayInfoFromShoe: discardTrayInfoFromShoe,
     realCountVisibility: realCountVisibility,
+    RECORD_REASON_LABELS: RECORD_REASON_LABELS,
+    settlementReasonLabel: settlementReasonLabel,
+    makeSettlementRecord: makeSettlementRecord,
+    bestSettlementRecord: bestSettlementRecord,
     spotterEntryText: spotterEntryText, SpotterEntry: SpotterEntry, nextSpotterIndex: nextSpotterIndex,
     spotterActual: spotterActual, spotterFormula: spotterFormula, judgeSpotterCheck: judgeSpotterCheck,
     SpotterStats: SpotterStats,
