@@ -44,16 +44,17 @@ body { height: 100dvh; }
   box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
 
-.hud-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hud-top { display: flex; align-items: center; justify-content: space-between; gap: 5px 8px; flex-wrap: wrap; }
 
-.brand { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.brand .mode-chip { flex: 0 0 auto; }
 .brand b {
   font-family: var(--serif); font-size: 13px; letter-spacing: 2.4px;
   color: var(--gold); font-weight: 700; white-space: nowrap;
 }
 .brand span { font-size: 9px; letter-spacing: 1.6px; color: #7d6a55; white-space: nowrap; }
 
-.tools { display: flex; gap: 5px; }
+.tools { display: flex; gap: 5px; flex: 0 0 auto; margin-left: auto; }
 .tool {
   font-family: var(--sans); font-size: 10px; letter-spacing: .6px;
   color: #c8b79f; background: #1e1617; border: 1px solid #382726;
@@ -80,6 +81,34 @@ body { height: 100dvh; }
 }
 .heat-bar.warn i { animation: heatPulse 1s infinite; }
 @keyframes heatPulse { 50% { opacity: .55; } }
+
+/* v10: 목표 진행 표시 (실전 난이도별 목표) */
+.goal-row {
+  display: flex; align-items: center; gap: 6px; margin-top: 5px;
+  padding-top: 5px; border-top: 1px dashed #2c1e1c;
+}
+.goal-row .k { font-size: 8.5px; letter-spacing: 1.2px; color: #8a7761; white-space: nowrap; }
+.goal-row .k b {
+  font-family: var(--serif); font-size: 11px; color: #e8c988;
+  letter-spacing: .4px; font-weight: 600;
+}
+.goal-bar {
+  position: relative; flex: 1; height: 4px; background: #241a18;
+  border-radius: 2px; overflow: hidden; border: 1px solid #33231f;
+}
+.goal-bar i {
+  position: absolute; inset: 0 auto 0 0; width: 0%;
+  background: linear-gradient(90deg, #8f7440, #c9a25a); transition: width .35s;
+}
+.goal-row .lbl {
+  font-family: var(--serif); font-size: 10px; color: #b99a63;
+  white-space: nowrap; min-width: 30px; text-align: right;
+}
+.goal-row.done .k b, .goal-row.done .lbl { color: #b6d19a; }
+.goal-row.done .goal-bar i { background: linear-gradient(90deg, #6f8a5a, #b6d19a); }
+.app.mode-bp .goal-row { display: none; }
+.goal-row.endless .goal-bar, .goal-row.endless .lbl { display: none; }
+.goal-row.endless .k b { color: #b6d19a; }
 
 .count-row {
   display: flex; align-items: center; gap: 5px; margin-top: 5px;
@@ -387,7 +416,7 @@ body { height: 100dvh; }
 
 .panel .lede {
   font-size: 11.5px; line-height: 1.65; color: #b9a68e; text-align: center;
-  margin: 12px 0 14px;
+  margin: 12px 0 14px; word-break: keep-all;
 }
 .panel .lede em { color: #e2cfa8; font-style: normal; }
 .rule-line {
@@ -405,6 +434,12 @@ body { height: 100dvh; }
 .deck-opt .name { display: flex; flex-direction: column; gap: 2px; }
 .deck-opt .name b { font-family: var(--serif); font-size: 14px; letter-spacing: 1.2px; }
 .deck-opt .name span { font-size: 9px; letter-spacing: .6px; color: #8a7761; }
+.deck-opt .name .goal-line {
+  font-family: var(--serif); font-size: 11.5px; letter-spacing: .5px; color: #c9a25a;
+}
+.deck-opt .name .goal-line em { font-style: normal; color: #f0dfbb; font-weight: 600; }
+.deck-opt .name .goal-line i { font-style: normal; color: #b6d19a; font-size: 10.5px; margin-left: 2px; }
+.deck-opt.sel .name .goal-line { color: #e8c988; }
 .deck-opt .mult { font-family: var(--serif); font-size: 12px; color: #b99a63; white-space: nowrap; }
 
 .basis {
@@ -447,6 +482,7 @@ body { height: 100dvh; }
 .stat-grid .box {
   background: #180f10; border: 1px solid #33231f; border-radius: 5px; padding: 9px 10px;
 }
+.stat-grid .box.wide { grid-column: span 2; }
 .stat-grid .box .k { font-size: 8.5px; letter-spacing: 1.2px; color: #8a7761; text-transform: uppercase; }
 .stat-grid .box .v { font-family: var(--serif); font-size: 17px; color: #f0dfbb; margin-top: 2px; }
 .stat-grid .box .v.pos { color: #b6d19a; }
@@ -744,11 +780,17 @@ body { height: 100dvh; }
 @media (max-width: 380px) {
   .mode-opt { padding: 7px 9px; }
   .mode-opt .name b { font-size: 12px; }
+  .deck-opt { padding: 9px 10px; gap: 8px; }
+  .deck-opt .name b { font-size: 13px; }
+  .deck-opt .name .goal-line { font-size: 11px; }
+  .deck-opt .mult { font-size: 11px; }
 }
 @media (max-width: 340px) {
-  .mode-chip { display: none; }
   .tools { gap: 3px; }
   .tool { padding: 4px 5px; }
+  .brand { gap: 4px; }
+  .brand b { font-size: 10.5px; letter-spacing: 1.1px; }
+  .mode-chip { font-size: 8px; padding: 2px 5px; }
 }
 
 .bar-note .fb { font-family: var(--serif); letter-spacing: .4px; font-size: 10.5px; }
@@ -806,6 +848,7 @@ body { height: 100dvh; }
 
 /* ── v7: BP 실전(스포터 4명) · 디스카드 트레이 · 스포터 RC 알림 · Hi-Lo 매뉴얼 ── */
 .app.mode-real .mode-chip { color: #ffe0c2; border-color: #7a4a2c; background: #2a1810; }
+.app.mode-solo .mode-chip { color: #e8c988; border-color: #6c5330; background: #241a12; }
 .count-row.off { display: none; }
 
 /* ── v8: 카지노 떠나기 버튼 · 정산 기록 ─────────────── */
@@ -823,8 +866,38 @@ body { height: 100dvh; }
   word-break: keep-all;
 }
 .record-line b { font-family: var(--serif); font-size: 13px; color: #e8c988; letter-spacing: .5px; }
-#endStats .box:nth-child(6) .v { font-size: 13px; line-height: 1.35; word-break: keep-all; }
+#endStats .box.wide .v { font-size: 13px; line-height: 1.35; word-break: keep-all; }
 .record-line span { font-size: 9px; color: #8a7761; }
+
+/* ── v10: 솔로 플레이 랭킹 (정산 화면 안) ─────────────── */
+.rank-list {
+  margin: -4px 0 12px; border: 1px solid #33231f; border-radius: 6px;
+  background: #150e0f; overflow: hidden;
+}
+.rank-list:empty { display: none; }
+.rank-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; border-bottom: 1px solid #271a18;
+  font-size: 8.5px; letter-spacing: 1px; color: #8a7761;
+}
+.rank-head b { font-family: var(--serif); font-size: 10px; color: #c9a25a; letter-spacing: 1.2px; }
+.rank-row {
+  display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+  border-bottom: 1px solid #201413; font-size: 10px; color: #cbb99f;
+}
+.rank-row:last-child { border-bottom: 0; }
+.rank-row.me { background: #241a12; box-shadow: inset 2px 0 0 var(--gold); }
+.rank-row .rk { flex: 0 0 auto; width: 11px; font-family: var(--serif); font-size: 11px; color: #b99a63; }
+.rank-row.me .rk { color: #e8c988; }
+.rank-row .amt { flex: 0 0 auto; font-family: var(--serif); font-size: 12px; color: #f0dfbb; letter-spacing: .3px; }
+.rank-row .pl { flex: 0 0 auto; min-width: 44px; font-size: 9.5px; color: #b6d19a; }
+.rank-row .pl.neg { color: #dd9c86; }
+.rank-row .meta { margin-left: auto; font-size: 8.5px; color: #8a7761; white-space: nowrap; }
+@media (max-width: 360px) {
+  .rank-row { padding: 5px 7px; gap: 4px; }
+  .rank-row .pl { min-width: 39px; }
+  .rank-row .meta { font-size: 8px; }
+}
 @media (max-width: 360px) {
   .brand b { font-size: 10.5px; letter-spacing: 1.3px; }
   .tool { font-size: 9px; padding: 4px 4px; }
@@ -889,7 +962,7 @@ body { height: 100dvh; }
   .tray-body { width: 26px; }
 }
 
-/* 설정 모드 3버튼(일단 방치 포함) 좁은 화면 대응 */
+/* 설정 모드 3버튼(솔로 플레이 포함) 좁은 화면 대응 */
 #segMode button { font-size: 10.5px; padding: 5px 7px; white-space: nowrap; }
 @media (max-width: 380px) {
   #segMode { gap: 3px; }

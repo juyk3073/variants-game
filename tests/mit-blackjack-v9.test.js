@@ -323,10 +323,11 @@ function newRealTable(seed, decks) {
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=9 */
-  ['style.css?v=9', 'engine.js?v=9', 'script.js?v=9', 'intro.mp4?v=9', 'intro-poster.jpg?v=9'].forEach(function (q) {
+  /* 캐시 쿼리 v=10 (v10 반영) */
+  ['style.css?v=10', 'engine.js?v=10', 'script.js?v=10', 'intro.mp4?v=10', 'intro-poster.jpg?v=10'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
+  eq(html.indexOf('?v=9'), -1, 'index.html: v=9 캐시 쿼리 없음');
   eq(html.indexOf('?v=8'), -1, 'index.html: v=8 캐시 쿼리 없음');
 
   /* 알림 요소: 가운데 RC 배너(.spotter-notice)와 별도 hopToast */
@@ -375,7 +376,7 @@ function newRealTable(seed, decks) {
   ok(html.indexOf('실전 전 난이도(쉬움·보통·어려움) = RC·TC·남은 덱 수 모두 숨김') >= 0, '보존: 실전 전 난이도 숨김 매뉴얼');
   ok(html.indexOf('id="discardTray"') >= 0, '보존: 디스카드 트레이');
   ok(html.indexOf('목표 $40,000 · 테이블 입장 →') >= 0, '보존: 오프닝 CTA 목표 $40,000');
-  ok(js.indexOf('BP_GOAL') >= 0 && MITB.BP_GOAL === 40000, '보존: 목표 $40,000');
+  ok(MITB.BP_GOAL === 40000 && MITB.bpGoalForDecks(6) === 40000, '보존: 6덱 기본 목표 $40,000 (BP_GOAL 상수 + 난이도별 헬퍼)');
 })();
 
 console.log('');

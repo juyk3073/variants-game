@@ -52,7 +52,7 @@ function eq(a, b, label) { ok(a === b, label + ' (기대 ' + b + ', 실제 ' + a
     hands: 3, reason: 'backoff', peakHeat: 100
   });
   eq(loss.profit, -1500, '손실 profit 음수');
-  eq(loss.mode, 'full', '일단 방치 mode 구분');
+  eq(loss.mode, 'solo', '솔로 플레이(legacy full) mode 구분 → solo 정규화');
   eq(loss.reason, 'backoff', '백오프 reason');
 
   eq(MITB.settlementReasonLabel('leave'), '카지노 퇴장 · 정산 완료', '퇴장 사유 문구: 카지노 퇴장 · 정산 완료');
@@ -77,10 +77,11 @@ function eq(a, b, label) { ok(a === b, label + ' (기대 ' + b + ', 실제 ' + a
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=9 (v9 반영) */
-  ['style.css?v=9', 'engine.js?v=9', 'script.js?v=9', 'intro.mp4?v=9', 'intro-poster.jpg?v=9'].forEach(function (q) {
+  /* 캐시 쿼리 v=10 (v10 반영) */
+  ['style.css?v=10', 'engine.js?v=10', 'script.js?v=10', 'intro.mp4?v=10', 'intro-poster.jpg?v=10'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
+  eq(html.indexOf('?v=9'), -1, 'index.html: v=9 캐시 쿼리 없음');
   eq(html.indexOf('?v=8'), -1, 'index.html: v=8 캐시 쿼리 없음');
   eq(html.indexOf('?v=7'), -1, 'index.html: v=7 캐시 쿼리 없음');
 
@@ -117,13 +118,13 @@ function eq(a, b, label) { ok(a === b, label + ' (기대 ' + b + ', 실제 ' + a
   ok(js.indexOf("var RECORDS_STORE = 'mitb.records.v1'") >= 0, 'localStorage 키 mitb.records.v1');
   ok(js.indexOf('M.makeSettlementRecord({') >= 0, '구조화 기록 생성기 사용');
   ok(js.indexOf("recordSession(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke')") >= 0, '목표·백오프·파산 시 기록 저장 (실전)');
-  ok((js.match(/recordSession\(t\.backedOff \? 'backoff' : t\.goalReached \? 'goal' : 'broke'\)/g) || []).length >= 2, '목표·백오프·파산 시 기록 저장 (일단 방치 포함)');
+  ok((js.match(/recordSession\(t\.backedOff \? 'backoff' : t\.goalReached \? 'goal' : 'broke'\)/g) || []).length >= 2, '목표·백오프·파산 시 기록 저장 (솔로 포함)');
   ok(js.indexOf("recordSession('leave')") >= 0, '카지노 떠나기 시 reason leave 기록');
   ok(js.indexOf("mode: G.mode") >= 0, '기록에 mode 저장');
   ok(js.indexOf('peakHeat: G.peakHeat') >= 0, '기록에 peakHeat 저장');
-  ok(js.indexOf("G.mode !== 'real' && G.mode !== 'full'") >= 0, '연습 BP는 실전 순위 기록과 분리');
+  ok(js.indexOf("G.mode !== 'real' && G.mode !== 'solo'") >= 0, '연습 BP는 실전·솔로 순위 기록과 분리');
   ok(js.indexOf('if (G.sessionRecord) return G.sessionRecord;') >= 0, '세션당 1회만 기록 (중복 방지)');
-  ok(js.indexOf('M.bestSettlementRecord(loadRecords())') >= 0, '내 최고 기록 계산');
+  ok(js.indexOf('M.bestSettlementRecord(allRecs)') >= 0, '내 최고 기록 계산');
   ok(js.indexOf("if (G.mode === 'bp') {") >= 0 && js.indexOf('openPracticeSummary();') >= 0, '연습 BP: 카지노 떠나기 → 연습 요약');
 
   /* TC 숨김: script에 easyTc 예외 없음 */

@@ -391,16 +391,17 @@ function C(r, s) { return MITB.makeCard(r, s); }
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=9 통일(v9 반영), v8·v7·v6 없음 */
-  ok(html.indexOf('style.css?v=9') >= 0, 'index.html: style.css?v=9');
-  ok(html.indexOf('engine.js?v=9') >= 0, 'index.html: engine.js?v=9');
-  ok(html.indexOf('script.js?v=9') >= 0, 'index.html: script.js?v=9');
-  ok(html.indexOf('intro.mp4?v=9') >= 0, 'index.html: 오프닝 영상 v=9');
+  /* 캐시 쿼리 v=10 통일(v10 반영), v9·v8·v7·v6 없음 */
+  ok(html.indexOf('style.css?v=10') >= 0, 'index.html: style.css?v=10');
+  ok(html.indexOf('engine.js?v=10') >= 0, 'index.html: engine.js?v=10');
+  ok(html.indexOf('script.js?v=10') >= 0, 'index.html: script.js?v=10');
+  ok(html.indexOf('intro.mp4?v=10') >= 0, 'index.html: 오프닝 영상 v=10');
+  eq(html.indexOf('?v=9'), -1, 'index.html: v=9 캐시 쿼리 없음');
   eq(html.indexOf('?v=8'), -1, 'index.html: v=8 캐시 쿼리 없음');
   eq(html.indexOf('?v=7'), -1, 'index.html: v=7 캐시 쿼리 없음');
   eq(html.indexOf('?v=6'), -1, 'index.html: v=6 캐시 쿼리 없음');
 
-  /* 모드 구성: 스포터 편 완전 삭제, 빅 플레이어 실전(쉬움/보통/어려움) · 연습 BP · 일단 방치 */
+  /* 모드 구성: 스포터 편 완전 삭제, 빅 플레이어 실전(쉬움/보통/어려움) · 연습 BP · 솔로 플레이 (v10: 일단 방치 → 솔로 플레이) */
   eq(html.indexOf('연습 · 스포터 편'), -1, '시작 화면: 연습 · 스포터 편 삭제');
   eq(html.indexOf('data-mode="spotter"'), -1, '··· 설정: spotter 모드 버튼 삭제');
   eq(html.indexOf('spCheckOverlay'), -1, '스포터 체크 오버레이 삭제');
@@ -408,17 +409,17 @@ function C(r, s) { return MITB.makeCard(r, s); }
   eq(js.indexOf('spotterDeal'), -1, 'script.js: 스포터 편 딜 함수 제거');
   ok(html.indexOf('data-mode="real"') >= 0, '시작 화면: 빅 플레이어 실전 모드');
   ok(html.indexOf('data-mode="bp"') >= 0, '시작 화면: 연습 · 빅 플레이어 편 유지');
-  ok(html.indexOf('data-mode="full"') >= 0, '시작 화면: 일단 방치 유지');
-  ok(/data-mode="full"[\s\S]*?<b>일단 방치<\/b>/.test(html), '일단 방치 카드 이름 정확히 "일단 방치"');
-  ok(/<b>일단 방치<\/b><span><\/span>/.test(html), '일단 방치 카드 부제 비움');
+  ok(html.indexOf('data-mode="solo"') >= 0, '시작 화면: 솔로 플레이 모드');
+  ok(/data-mode="solo"[\s\S]*?<b>솔로 플레이<\/b>/.test(html), '솔로 플레이 카드 이름 정확히 "솔로 플레이"');
+  ok(/data-mode="solo"[\s\S]*?<b>솔로 플레이<\/b><span>[^<]*스포터[^<]*빅 플레이어[^<]*<\/span>/.test(html), '솔로 플레이 카드: 스포터·빅 플레이어 역할 혼자 수행 설명');
   ok(html.indexOf('빅 플레이어 · 실전') >= 0, '메인 모드 이름: 빅 플레이어 · 실전');
   ok(html.indexOf('연습 · 빅 플레이어 편') >= 0, '연습 · 빅 플레이어 편 카드 유지');
   ['쉬움 · 4덱', '보통 · 6덱', '어려움 · 8덱'].forEach(function (t) {
     ok(html.indexOf(t) >= 0, '난이도 카드: ' + t);
   });
-  ok(html.indexOf('$20,000 → $40,000') >= 0, '시작 화면 목표 $20,000 → $40,000 표기');
-  ok(/id="segMode"[\s\S]*?>BP 실전<\/button>[\s\S]*?>BP 연습<\/button>[\s\S]*?>일단 방치<\/button>/.test(html),
-    '··· 메뉴 모드: BP 실전 / BP 연습 / 일단 방치');
+  ok(html.indexOf('$20,000 → 난이도별 목표') >= 0, '시작 화면 목표 $20,000 → 난이도별 목표 표기 (v10)');
+  ok(/id="segMode"[\s\S]*?>BP 실전<\/button>[\s\S]*?>BP 연습<\/button>[\s\S]*?>솔로 플레이<\/button>/.test(html),
+    '··· 메뉴 모드: BP 실전 / BP 연습 / 솔로 플레이');
 
   /* 디스카드 트레이 · 스포터 알림 요소 */
   ok(html.indexOf('id="discardTray"') >= 0, '디스카드 트레이 요소');

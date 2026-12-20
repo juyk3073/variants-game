@@ -37,16 +37,16 @@
   var ACT_LABEL = { hit: '히트', stand: '스탠드', double: '더블', split: '스플릿', surrender: '항복' };
   var MODE_INFO = {
     real: {
-      lede: '스포터 4명이 각기 다른 테이블을 지켜보다가 트루 카운트가 <em>TC +3</em> 이상이 되면 호출한다. 입장 직후 스포터가 <em>RC</em>를 딱 한 번 알려 주고, 그 뒤 베팅·카운팅·퇴장은 직접. 버려진 카드 더미로 남은 덱을 가늠하며 <em>$20,000 → $40,000</em>(2배)에 도전한다. 감시 100%면 백오프. 실전은 전 난이도에서 RC·TC·남은 덱을 모두 숨긴다.',
-      btn: 'BP 실전 입장 — $20,000'
+      lede: '스포터 4명이 각기 다른 테이블을 지켜보다가 트루 카운트가 <em>TC +3</em> 이상이 되면 호출한다. 입장 직후 스포터가 <em>RC</em>를 딱 한 번 알려 주고, 그 뒤 베팅·카운팅·퇴장은 직접. 버려진 카드 더미로 남은 덱을 가늠하며 <em>난이도별 목표(쉬움 $30,000 · 보통 $40,000 · 어려움 $50,000)</em>에 도전한다. 감시 100%면 백오프. 실전은 전 난이도에서 RC·TC·남은 덱을 모두 숨긴다.',
+      btn: 'BP 실전 입장 — 목표 $40,000'
     },
     bp: {
-      lede: '이미 뜨거운 테이블(<em>TC +2 ~ +5</em>)에 바로 투입된다. <em>$250~$5,000</em> 베팅과 기본 전략(히트·스탠드·더블·스플릿·항복·보험), 식으면 <em>테이블 빠지기(TC ≤ 0)</em>를 연습한다. RC·TC·남은 덱을 보며 가상 뱅크롤 · 감시 없음.',
+      lede: '이미 뜨거운 테이블(<em>TC +2 ~ +5</em>)에 바로 투입된다. <em>$250~$5,000</em> 베팅과 기본 전략(히트·스탠드·더블·스플릿·항복·보험)을 연습한다. RC·TC·남은 덱을 보며 가상 뱅크롤 · 감시 없음.',
       btn: '핫 테이블 입장 — BP 연습'
     },
-    full: {
-      lede: '추후 새 모드로 교체될 예정입니다. 지금은 기존 플레이(스포터 $25 ↔ 빅 플레이어, $20,000 → $30,000)로 동작합니다.',
-      btn: '테이블 입장 — $20,000'
+    solo: {
+      lede: '스포터와 빅 플레이어 역할을 혼자 한다. <em>$25</em> 최소 베팅으로 조용히 앉아 감시를 식히고, 뜨거울 때 <em>$250~$5,000</em> 고액 베팅으로 판돈을 키운다. <em>목표 금액 없이</em> 뱅크롤을 끝없이 쌓고, <em>카지노 떠나기</em>로 정산하면 솔로 랭킹에 기록된다.',
+      btn: '솔로 플레이 입장 — $20,000'
     }
   };
 
@@ -188,7 +188,7 @@
           settings.assist = o.assist !== false;
           settings.sound = o.sound !== false;
           settings.bgm = !!o.bgm;
-          settings.mode = (o.mode === 'bp' || o.mode === 'full') ? o.mode : 'real';
+          settings.mode = o.mode === 'bp' ? 'bp' : (o.mode === 'solo' || o.mode === 'full') ? 'solo' : 'real';
         }
       }
     } catch (e) { /* 저장소를 못 쓰면 기본값 */ }
@@ -303,12 +303,12 @@
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '') + ' mode-' + mode;
     document.body.classList.toggle('mode-bp', mode === 'bp');
     document.body.classList.toggle('mode-real', mode === 'real');
-    $('modeChip').textContent = mode === 'real' ? 'BP 실전' : mode === 'bp' ? 'BP 연습' : '일단 방치';
+    $('modeChip').textContent = mode === 'real' ? 'BP 실전' : mode === 'bp' ? 'BP 연습' : '솔로 플레이';
 
     var assist = settings.assist;
     var heat = t ? t.heat : 0;
     var tcNow = null;
-    if (t && (mode === 'real' || mode === 'full') && G.phase !== 'intro') {
+    if (t && (mode === 'real' || mode === 'solo') && G.phase !== 'intro') {
       if (t.heat > G.peakHeat) G.peakHeat = Math.round(t.heat);
     }
 
@@ -339,7 +339,7 @@
     /* 카운트 행 표시 규칙 (v8)
      *  실전(real): 난이도와 관계없이 RC·TC·남은 덱·진행률 모두 숨김
      *  연습 BP(bp): RC·TC·남은 덱 모두 표시
-     *  일단 방치(full): 기존 연습/실전 토글 유지 */
+     *  솔로 플레이(solo): 기존 연습/실전 토글 유지 (스포터·빅 플레이어 혼자 수행) */
     var showCounts = false;
     if (t) {
       if (mode === 'real') showCounts = false;
@@ -354,6 +354,32 @@
     $('btnColors').textContent = settings.colors === 4 ? '4색' : '2색';
     $('btnSound').textContent = '♪';
     $('btnSound').classList.toggle('muted', !settings.sound);
+
+    /* v10: 목표 진행 표시 (실전=난이도별 목표 · 솔로 플레이=무제한 · 연습 BP 는 숨김) */
+    var goalRowEl = $('goalRow');
+    if (goalRowEl) {
+      if (mode === 'bp') {
+        goalRowEl.style.display = 'none';
+        goalRowEl.classList.remove('endless', 'done');
+      } else if (mode === 'solo') {
+        goalRowEl.style.display = '';
+        goalRowEl.classList.add('endless');
+        goalRowEl.classList.remove('done');
+        $('pGoal').textContent = '무제한';
+        $('pGoalPct').textContent = '';
+        $('goalFill').style.width = '0%';
+      } else {
+        goalRowEl.style.display = '';
+        goalRowEl.classList.remove('endless');
+        var goalAmt = t ? t.goal : M.bpGoalForDecks(G.decks);
+        var bankNow = t ? t.bankroll : M.START_BANKROLL;
+        var goalPct = goalAmt > 0 ? Math.max(0, Math.min(100, Math.round(bankNow / goalAmt * 100))) : 0;
+        $('pGoal').textContent = money(goalAmt);
+        $('pGoalPct').textContent = goalPct + '%';
+        $('goalFill').style.width = goalPct + '%';
+        goalRowEl.classList.toggle('done', bankNow >= goalAmt);
+      }
+    }
 
     if (t && showCounts) {
       var rc = t.visibleCount();
@@ -694,10 +720,10 @@
     });
     bar.appendChild(grid);
 
+    /* v10: 연습 BP 에서는 '테이블 빠지기' 제거 — 새 핫 테이블 + 딜만 */
     var acts3 = document.createElement('div');
     acts3.className = 'actions bp-actions';
-    acts3.innerHTML = '<button class="btn ghost" data-act="leave">테이블 빠지기</button>' +
-      '<button class="btn ghost" data-act="bptable">새 핫 테이블</button>' +
+    acts3.innerHTML = '<button class="btn ghost" data-act="bptable">새 핫 테이블</button>' +
       '<button class="btn primary" data-act="deal">딜 · ' + money(G.bet) + '</button>';
     bar.appendChild(acts3);
     bindBar(bar);
@@ -959,10 +985,10 @@
    *  · 스포터 A~D 가 각기 다른 테이블을 지켜보다 TC ≥ +3 이 되면 호출한다 (실제 Hi-Lo 슈 워밍업).
    *  · 입장 직후 스포터가 현재 RC 를 딱 한 번 알려 준다 → 첫 딜 또는 확인으로 닫히면 다시 보지 않는다.
    *  · 이후 카운팅·베팅·퇴장은 플레이어가 직접. 화면의 카운트 표시는 쉬움(4덱)=TC만 / 보통·어려움=모두 숨김.
-   *  · 목표 $20,000 → $40,000 (2배), 감시 100% 백오프, 뱅크롤 $250 미만 파산. */
+   *  · v10: 목표 $20,000 → 난이도별 $30,000(4덱·+50%) / $40,000(6덱·+100%) / $50,000(8덱·+150%), 감시 100% 백오프, 뱅크롤 $250 미만 파산. */
   function realSetup(decks) {
     G.table = new M.Table({
-      decks: decks, bankroll: M.START_BANKROLL, goal: M.BP_GOAL,
+      decks: decks, bankroll: M.START_BANKROLL, goal: M.bpGoalForDecks(decks),
       minBet: M.BP_MIN_BET, maxBet: M.MAX_BET, rng: Math.random, coolAtMin: false
     });
     G.real.team = M.SPOTTER_LABELS.map(function (label) {
@@ -1086,7 +1112,7 @@
     else if (t.heat >= 80 && G.heatWarn < 80) { G.heatWarn = 80; Snd.warn(); flash('테이블 매니저 호출 · 감시 80%'); }
 
     if (t.backedOff) { G.phase = 'ended'; G.note = '감시 100% — <b>백오프</b>'; }
-    else if (t.goalReached) { G.phase = 'ended'; G.note = '목표 달성 — <b>' + money(t.bankroll) + '</b> (2배)'; }
+    else if (t.goalReached) { G.phase = 'ended'; G.note = '목표 달성 — <b>' + money(t.bankroll) + '</b> (목표 ' + money(t.goal) + ')'; }
     else if (t.bankrupt || t.bankroll < M.BP_MIN_BET) { G.phase = 'ended'; G.note = '뱅크롤 소진 — ' + money(t.bankroll); }
 
     if (G.phase === 'ended') {
@@ -1246,7 +1272,10 @@
   function refreshIntroMode() {
     var info = MODE_INFO[G.selectedMode] || MODE_INFO.real;
     $('introLede').innerHTML = info.lede;
-    $('btnStart').textContent = info.btn;
+    /* v10: BP 실전 버튼에 선택한 난이도의 목표 금액 표시 */
+    $('btnStart').textContent = G.selectedMode === 'real'
+      ? 'BP 실전 입장 — 목표 ' + money(M.bpGoalForDecks(G.selectedDecks))
+      : info.btn;
     $('modeOpts').querySelectorAll('.mode-opt').forEach(function (b) {
       b.classList.toggle('sel', b.getAttribute('data-mode') === G.selectedMode);
     });
@@ -1340,11 +1369,11 @@
     if (t.goalReached) return 'goal';
     if (t.bankrupt) return 'broke';
     if (G.mode === 'real' && t.bankroll < M.BP_MIN_BET) return 'broke';
-    if (G.mode === 'full' && t.bankroll < t.minBet) return 'broke';
+    if (G.mode === 'solo' && (t.bankroll < t.minBet || t.bankrupt)) return 'broke';
     return 'leave';
   }
   function recordSession(reason) {
-    if (G.mode !== 'real' && G.mode !== 'full') return null;
+    if (G.mode !== 'real' && G.mode !== 'solo') return null;
     if (!G.table) return null;
     if (G.sessionRecord) return G.sessionRecord;
     if (G.table.heat > G.peakHeat) G.peakHeat = Math.round(G.table.heat);
@@ -1352,6 +1381,7 @@
       mode: G.mode,
       decks: G.decks,
       startBankroll: G.table.startBankroll,
+      goal: G.table.goal,
       finalBankroll: G.table.bankroll,
       hands: G.table.rounds,
       reason: reason || reasonFromTable(G.table),
@@ -1364,7 +1394,7 @@
     saveRecords(arr);
     return rec;
   }
-  /* 카지노 떠나기: 실전/일단 방치 → 현재 금액 정산 화면 · 연습 BP → 연습 요약 */
+  /* 카지노 떠나기: 실전/솔로 플레이 → 현재 금액 정산 화면(+솔로 랭킹) · 연습 BP → 연습 요약 */
   function handleCasinoExit() {
     if (!G.table && G.phase === 'intro') return;
     Snd.init(); Snd.resume(); Snd.chip();
@@ -1408,7 +1438,7 @@
     } else if (rec.reason === 'goal') {
       mark.textContent = 'Target Cleared';
       title.textContent = '목표 달성';
-      lede.innerHTML = '뱅크롤 ' + money(rec.startBankroll) + ' → ' + money(rec.finalBankroll) + '. 목표 ' + money(t.goal) + '을 넘겼다.';
+      lede.innerHTML = '뱅크롤 ' + money(rec.startBankroll) + ' → ' + money(rec.finalBankroll) + '. 목표 ' + money(rec.goal) + '을 넘겼다.';
     } else if (rec.reason === 'broke') {
       mark.textContent = 'Out of Chips';
       title.textContent = '뱅크롤 소진';
@@ -1420,41 +1450,80 @@
     }
 
     var profit = rec.profit;
+    var soloMode = rec.mode === 'solo';
     stats.innerHTML =
       box('최종 뱅크롤', money(rec.finalBankroll), profit >= 0 ? 'pos' : 'neg') +
+      (soloMode ? box('최고 감시', Math.round(rec.peakHeat) + '%')
+                : box('목표', money(rec.goal), rec.reason === 'goal' ? 'pos' : '')) +
       box('손익', signed(profit), profit >= 0 ? 'pos' : 'neg') +
       box('시작 금액', money(rec.startBankroll)) +
       box('난이도', rec.decks + '덱') +
       box('진행 판 수', rec.hands + '판') +
       box('퇴장 사유', M.settlementReasonLabel(rec.reason),
-        rec.reason === 'goal' ? 'pos' : (rec.reason === 'broke' || rec.reason === 'backoff') ? 'neg' : '');
+        rec.reason === 'goal' ? 'pos' : (rec.reason === 'broke' || rec.reason === 'backoff') ? 'neg' : '', true);
 
-    var best = M.bestSettlementRecord(loadRecords());
-    $('endRecord').innerHTML = best
-      ? '내 최고 기록 — <b>' + money(best.finalBankroll) + '</b> (' + signed(best.profit) + ' · ' +
-        best.decks + '덱 · ' + M.settlementReasonLabel(best.reason) + ')<br><span>최고 감시 ' + rec.peakHeat + '%</span>'
-      : '';
+    var allRecs = loadRecords();
+    if (soloMode) {
+      /* v10: 솔로 플레이 최고 기록 + 랭킹 TOP N (내 기록 즉시 반영) */
+      var top = M.soloRanking(allRecs, 5);
+      var myRank = M.soloRankOf(allRecs, rec.id);
+      var topBest = top[0];
+      $('endRecord').innerHTML = topBest
+        ? '솔로 최고 기록 — <b>' + money(topBest.finalBankroll) + '</b> (' + signed(topBest.profit) + ' · ' +
+          topBest.hands + '판 · ' + M.settlementReasonLabel(topBest.reason) + ')' +
+          '<br><span>이번 판 최고 감시 ' + rec.peakHeat + '%' + (myRank ? ' · 내 순위 ' + myRank + '위' : '') + '</span>'
+        : '';
+      $('endRanking').innerHTML = soloRankingHtml(top, rec, myRank);
+    } else {
+      var best = M.bestSettlementRecord(allRecs);
+      $('endRecord').innerHTML = best
+        ? '내 최고 기록 — <b>' + money(best.finalBankroll) + '</b> (' + signed(best.profit) + ' · ' +
+          best.decks + '덱 · ' + M.settlementReasonLabel(best.reason) + ')<br><span>최고 감시 ' + rec.peakHeat + '%</span>'
+        : '';
+      $('endRanking').innerHTML = '';
+    }
 
     $('endOverlay').classList.add('show');
     if (rec.reason === 'backoff') Snd.warn();
   }
-  function box(k, v, cls) {
-    return '<div class="box"><div class="k">' + k + '</div><div class="v ' + (cls || '') + '">' + v + '</div></div>';
+  function box(k, v, cls, wide) {
+    return '<div class="box' + (wide ? ' wide' : '') + '"><div class="k">' + k + '</div><div class="v ' + (cls || '') + '">' + v + '</div></div>';
+  }
+  /* v10: 솔로 랭킹 한 줄 — 순위 · 최종 뱅크롤 · 손익 · (판 수 · 사유 · 날짜) */
+  function soloRankRow(r, rank, me) {
+    var shortReason = { leave: '퇴장', backoff: '백오프', broke: '파산', goal: '목표' }[r.reason] || '퇴장';
+    var date = '';
+    try { var d = new Date(r.ts); if (!isNaN(d.getTime())) date = (d.getMonth() + 1) + '/' + d.getDate(); } catch (e) {}
+    return '<div class="rank-row' + (me ? ' me' : '') + '">' +
+      '<span class="rk">' + rank + '</span>' +
+      '<span class="amt">' + money(r.finalBankroll) + '</span>' +
+      '<span class="pl' + ((r.profit || 0) < 0 ? ' neg' : '') + '">' + signed(r.profit || 0) + '</span>' +
+      '<span class="meta">' + (r.hands | 0) + '판 · ' + shortReason + (date ? ' · ' + date : '') + '</span></div>';
+  }
+  function soloRankingHtml(top, rec, myRank) {
+    if (!top || !top.length) return '';
+    var html = '<div class="rank-head"><b>솔로 랭킹 TOP ' + top.length + '</b><span>' +
+      (myRank ? '내 기록 ' + myRank + '위' : '최종 뱅크롤 순') + '</span></div>';
+    top.forEach(function (r, i) { html += soloRankRow(r, i + 1, rec && r.id === rec.id); });
+    if (myRank > top.length && rec) html += soloRankRow(rec, myRank, true);
+    return html;
   }
 
   /* ── 시작 · 재시작 ───────────────────────────────── */
   function startGame(decks, mode) {
-    mode = (mode === 'real' || mode === 'bp' || mode === 'full') ? mode : (G.selectedMode || 'real');
+    if (mode === 'full') mode = 'solo'; /* v10: legacy 'full' → 'solo' */
+    mode = (mode === 'real' || mode === 'bp' || mode === 'solo') ? mode : (G.selectedMode || 'real');
     G.mode = mode;
     G.decks = decks;
     if (mode === 'real') {
       /* v7 실전 BP: 스포터 4명 팀 구성 · 실제 Hi-Lo 슈를 TC ≥ +3 으로 워밍업한 호출 테이블에 착석 */
       G.real.team = [];
       realSetup(decks);
-    } else if (mode === 'full') {
+    } else if (mode === 'solo') {
+      /* v10: 솔로 플레이 — 스포터($25)·빅 플레이어($250~$5,000) 역할을 혼자, 목표 없이 무제한 누적 */
       G.table = new M.Table({
-        decks: decks, bankroll: M.START_BANKROLL, goal: M.goalForDecks(decks),
-        minBet: M.MIN_BET, maxBet: M.MAX_BET, rng: Math.random
+        decks: decks, bankroll: M.START_BANKROLL, goal: Infinity,
+        minBet: M.MIN_BET, maxBet: M.MAX_BET, rng: Math.random, coolAtMin: true
       });
       G.bet = M.MIN_BET;
     } else {
@@ -1681,6 +1750,7 @@
       if (!b) return;
       G.selectedDecks = parseInt(b.getAttribute('data-decks'), 10);
       $('deckOpts').querySelectorAll('.deck-opt').forEach(function (x) { x.classList.toggle('sel', x === b); });
+      refreshIntroMode();
     });
     $('modeOpts').addEventListener('click', function (e) {
       var b = e.target.closest('.mode-opt');
@@ -1772,7 +1842,7 @@
     $('btnMode').addEventListener('click', function () {
       if (G.mode === 'real') return;
       settings.assist = !settings.assist; saveSettings(); render();
-      if (G.mode === 'full') flash(settings.assist ? '연습 모드 — 카운트 표시' : '실전 모드 — 카운트 숨김');
+      if (G.mode === 'solo') flash(settings.assist ? '연습 모드 — 카운트 표시' : '실전 모드 — 카운트 숨김');
       else flash(settings.assist ? '연습 — 힌트 표시' : '실전 — 힌트 숨김');
     });
     $('btnColors').addEventListener('click', function () {
@@ -1860,7 +1930,7 @@
 
     $('endAgain').addEventListener('click', function () {
       $('endOverlay').classList.remove('show');
-      startGame(G.decks, G.mode === 'real' ? 'real' : 'full');
+      startGame(G.decks, G.mode === 'real' ? 'real' : 'solo');
     });
     $('endHome').addEventListener('click', function () {
       Snd.chip();
@@ -1892,7 +1962,7 @@
       b.classList.toggle('on', b.getAttribute('data-mode') === G.mode);
     });
     $('rowAssist').style.display = G.mode === 'real' ? 'none' : '';
-    $('assistHint').textContent = G.mode === 'full' ? '연습에서는 숫자를 표시합니다'
+    $('assistHint').textContent = G.mode === 'solo' ? '연습에서는 숫자를 표시합니다'
       : '연습: 정석 힌트 · 실전: 피드백만';
     $('sheetRestart').textContent = G.mode === 'bp' ? '연습 다시 시작' : '새 게임';
     $('sheetSummary').style.display = G.mode === 'bp' ? '' : 'none';

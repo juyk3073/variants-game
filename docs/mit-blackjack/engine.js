@@ -618,8 +618,11 @@
   var BP_WARM_MIN_DECKS = 1.5; // 워밍업 후 최소 남은 덱
   /* v7: 실전 BP 전용 테이블 — 스포터 여러 명 + 빅 플레이어, 목표 2배 */
   var BP_MIN_BET = 250;                 // 실전 BP 테이블 최소 베팅 ($250~$5,000)
-  var TARGET_MULTIPLIER = 2;            // 핵심 목표: 시작 자금의 2배
-  var BP_GOAL = START_BANKROLL * TARGET_MULTIPLIER; // $20,000 → $40,000
+  var TARGET_MULTIPLIER = 2;            // v7 핵심 목표: 시작 자금의 2배 (6덱 보통 기준)
+  var BP_GOAL = START_BANKROLL * TARGET_MULTIPLIER; // $20,000 → $40,000 (v7~v9 호환 상수 = BP_GOALS[6])
+  /* v10: BP 실전 난이도별 목표 — 시작 $20,000 유지, 4덱 +50% · 6덱 +100% · 8덱 +150% */
+  var BP_GOALS = { 4: 30000, 6: 40000, 8: 50000 };
+  function bpGoalForDecks(decks) { return BP_GOALS[decks] || BP_GOALS[6]; }
   var SPOTTER_COUNT = 4;                // 스포터 4명 (스포터 A~D), 각기 다른 테이블 모니터링
   var SPOTTER_LABELS = ['A', 'B', 'C', 'D'];
   var SPOTTER_WARM_MAX_TC = 5.5;        // 스포터 호출 테이블의 정확 TC 상한 (실제 슈 워밍업)
@@ -677,12 +680,19 @@
     var id = input.id || ('rec-' + (Date.parse(ts) || Date.now()) + '-' + Math.floor(Math.random() * 1e6).toString(36));
     var deckCount = input.decks == null ? 6 : Number(input.decks);
     var peak = Number(input.peakHeat || 0);
+    /* v10: 솔로 플레이(solo) — legacy 'full' 기록도 solo 로 정규화. 목표 없음(goal null) */
+    var recMode = (input.mode === 'solo' || input.mode === 'full') ? 'solo' : 'real';
+    /* v10: goal 저장 — 실전은 난이도별 목표(4덱 $30k·6덱 $40k·8덱 $50k), 솔로는 목표 없음(null) */
+    var goalAmt;
+    if (recMode === 'solo') goalAmt = (input.goal == null || !isFinite(input.goal)) ? null : Number(input.goal);
+    else goalAmt = input.goal == null ? bpGoalForDecks(deckCount) : Number(input.goal);
     return {
       id: id,
       ts: ts,
-      mode: input.mode === 'full' ? 'full' : 'real',
+      mode: recMode,
       decks: deckCount,
       startBankroll: start,
+      goal: goalAmt,
       finalBankroll: finalAmt,
       profit: finalAmt - start,
       hands: input.hands == null ? 0 : (input.hands | 0),
@@ -700,6 +710,33 @@
           (r.finalBankroll === best.finalBankroll && (r.profit || 0) > (best.profit || 0))) best = r;
     }
     return best;
+  }
+
+  /* ── v10: 솔로 플레이 랭킹 (최종 뱅크롤 내림차순 · legacy 'full' 기록 포함) ─────────
+   *  반환: 상위 limit 건 (limit <= 0 이면 전체). 최종 뱅크롤 → 손익 → 최신순 정렬. */
+  function soloRanking(records, limit) {
+    if (!Array.isArray(records)) return [];
+    var arr = [];
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (!r || (r.mode !== 'solo' && r.mode !== 'full')) continue;
+      if (typeof r.finalBankroll !== 'number' || !isFinite(r.finalBankroll)) continue;
+      arr.push(r);
+    }
+    arr.sort(function (a, b) {
+      if (b.finalBankroll !== a.finalBankroll) return b.finalBankroll - a.finalBankroll;
+      if ((b.profit || 0) !== (a.profit || 0)) return (b.profit || 0) - (a.profit || 0);
+      return (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0);
+    });
+    var n = limit == null ? 5 : (limit | 0);
+    return n > 0 ? arr.slice(0, n) : arr;
+  }
+  /* 전체 솔로 기록에서 해당 id 의 1-based 순위 (없으면 0) */
+  function soloRankOf(records, id) {
+    if (!id) return 0;
+    var all = soloRanking(records, 0);
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return i + 1;
+    return 0;
   }
 
   /* 스포터 진입 알림 — 입장 직후 현재 RC 를 딱 한 번만 알려 준다. */
@@ -960,7 +997,8 @@
     PRACTICE_BANKROLL: PRACTICE_BANKROLL, SPOTTER_BET: SPOTTER_BET,
     BP_ONLY_PRESETS: BP_ONLY_PRESETS, BP_DEFAULT_BET: BP_DEFAULT_BET,
     BP_CALL_TC: BP_CALL_TC, INSURANCE_TC: INSURANCE_TC,
-    BP_MIN_BET: BP_MIN_BET, BP_GOAL: BP_GOAL, TARGET_MULTIPLIER: TARGET_MULTIPLIER,
+    BP_MIN_BET: BP_MIN_BET, BP_GOAL: BP_GOAL, BP_GOALS: BP_GOALS, bpGoalForDecks: bpGoalForDecks,
+    TARGET_MULTIPLIER: TARGET_MULTIPLIER,
     SPOTTER_COUNT: SPOTTER_COUNT, SPOTTER_LABELS: SPOTTER_LABELS,
     SPOTTER_WARM_MAX_TC: SPOTTER_WARM_MAX_TC,
     BP_WARM_MIN_TC: BP_WARM_MIN_TC, BP_WARM_MAX_TC: BP_WARM_MAX_TC, BP_WARM_MIN_DECKS: BP_WARM_MIN_DECKS,
@@ -971,6 +1009,7 @@
     settlementReasonLabel: settlementReasonLabel,
     makeSettlementRecord: makeSettlementRecord,
     bestSettlementRecord: bestSettlementRecord,
+    soloRanking: soloRanking, soloRankOf: soloRankOf,
     spotterEntryText: spotterEntryText, SpotterEntry: SpotterEntry, nextSpotterIndex: nextSpotterIndex,
     spotterActual: spotterActual, spotterFormula: spotterFormula, judgeSpotterCheck: judgeSpotterCheck,
     SpotterStats: SpotterStats,
