@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#100c0b">
 <title>MIT BLACKJACK · LAS VEGAS 1994</title>
 <meta name="description" content="1994년 라스베이거스, MIT 블랙잭 팀. 스포터 여러 명이 지켜보다 트루 카운트 +3 이상이 되면 빅 플레이어(나)를 부르고, 입장 시 RC를 한 번만 알려 준다. 버려진 카드 더미를 보고 직접 카운팅하며 시작 자금 $20,000을 난이도별 목표 $30,000(쉬움) · $40,000(보통) · $50,000(어려움)까지 불리는 4·6·8덱 블랙잭.">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <div class="app four" id="app">
@@ -94,7 +94,7 @@
 <!-- 오프닝 영상 컷신 (v5: 일시정지/재생 토글) -->
 <div class="overlay cinema show" id="cinemaOverlay">
   <div class="cinema-frame">
-    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=10" poster="assets/intro-poster.jpg?v=10"
+    <video class="cinema-video" id="introVideo" src="assets/intro.mp4?v=11" poster="assets/intro-poster.jpg?v=11"
       playsinline muted autoplay preload="auto" aria-label="MIT 블랙잭 오프닝 스토리 영상"></video>
     <div class="cinema-shade top" aria-hidden="true"></div>
     <div class="cinema-shade bottom" aria-hidden="true"></div>
@@ -351,6 +351,7 @@
     <div class="stat-grid" id="endStats"></div>
     <div class="record-line" id="endRecord"></div>
     <div class="rank-list" id="endRanking"></div>
+    <button class="end-replay" id="endReplay" style="display:none">결말 영상 다시 보기</button>
     <div class="actions">
       <button class="btn ghost" id="endHome">처음으로</button>
       <button class="btn primary" id="endAgain">다시 입장</button>
@@ -358,7 +359,31 @@
   </div>
 </div>
 
-<script src="engine.js?v=10"></script>
-<script src="script.js?v=10"></script>
+<!-- v11: 결말 영상 (목표 달성 · 백오프 · 파산) — 기존 오프닝 컷신 스타일 재사용 -->
+<div class="overlay cinema ending" id="endingOverlay" role="dialog" aria-modal="true" aria-label="결말 영상">
+  <div class="cinema-frame ending-frame" id="endingFrame">
+    <video class="cinema-video ending-video" id="endingVideo" playsinline muted preload="auto" aria-label="MIT 블랙잭 결말 영상"></video>
+    <div class="cinema-shade top" aria-hidden="true"></div>
+    <div class="cinema-shade bottom" aria-hidden="true"></div>
+    <div class="cinema-paused" id="endingPausedBadge" aria-hidden="true">⏸ 일시정지됨 · 탭해서 재생</div>
+
+    <div class="cinema-top">
+      <span class="cinema-kicker" id="endingKicker">MIT BLACKJACK · 1994</span>
+      <div class="cinema-ctrls">
+        <button class="cinema-btn" id="endingPause" aria-pressed="false">일시정지</button>
+        <button class="cinema-btn" id="endingSound" aria-pressed="false">소리 켜기</button>
+        <button class="cinema-btn skip" id="endingSkip">건너뛰기 → 정산</button>
+      </div>
+    </div>
+
+    <div class="ending-cues" id="endingCues" aria-live="polite">
+      <div class="ending-cue" data-cue="0" id="endingCue0"></div>
+      <div class="ending-cue" data-cue="1" id="endingCue1"></div>
+    </div>
+  </div>
+</div>
+
+<script src="engine.js?v=11"></script>
+<script src="script.js?v=11"></script>
 </body>
 </html>

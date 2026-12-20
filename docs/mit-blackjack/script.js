@@ -25,6 +25,8 @@
     pr: { date: '', bp: null }
   };
   var intro = { raf: 0, advanceTimer: 0 };
+  /* v11: 결말 영상 (목표 달성 · 백오프 · 파산) */
+  var ending = { open: false, reason: null, raf: 0, timer: 0, closeTimer: 0 };
   var BET_PRESETS = [
     { v: 25, tag: '스포터' },
     { v: 250 },
@@ -975,7 +977,11 @@
     if (t.backedOff) { G.phase = 'ended'; G.note = '감시 100% — <b>백오프</b>'; }
     else if (t.goalReached) { G.phase = 'ended'; G.note = '목표 달성 — ' + money(t.bankroll); }
     else if (t.bankrupt) { G.phase = 'ended'; G.note = '뱅크롤 소진 — ' + money(t.bankroll); }
-    if (G.phase === 'ended') recordSession(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
+    if (G.phase === 'ended') {
+      recordSession(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
+      /* v11: 솔로 플레이도 백오프·파산이면 결말 영상 재생 */
+      startEnding(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
+    }
 
     if (t.bankroll < t.minBet) { G.bet = 0; }
     else if (G.bet > t.bankroll) { G.bet = t.minBet; }
@@ -1056,7 +1062,7 @@
         recordSession('backoff');
         render();
         Snd.warn();
-        showEnd();
+        if (!startEnding('backoff')) showEnd(); /* v11: 결말 영상 → 정산 */
         return;
       }
     }
@@ -1117,6 +1123,8 @@
 
     if (G.phase === 'ended') {
       recordSession(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
+      /* v11: 결말 영상 → 종료·건너뛰기 시 기존 정산 화면. 로드 실패 시 즉시 정산으로 fallback */
+      startEnding(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
       return;
     }
 
@@ -1282,6 +1290,7 @@
   }
 
   function backToModeSelect() {
+    resetEnding();
     $('practiceOverlay').classList.remove('show');
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
@@ -1484,6 +1493,13 @@
     }
 
     $('endOverlay').classList.add('show');
+    /* v11: 결말 영상(목표 달성·백오프·파산)이 있는 세션이면 정산 화면에 다시 보기 버튼 표시 */
+    var replayBtn = $('endReplay');
+    if (replayBtn) {
+      var canReplay = !!(M.endingVideoFor(rec.reason) && (rec.mode === 'real' || rec.mode === 'solo'));
+      replayBtn.style.display = canReplay ? '' : 'none';
+      replayBtn.textContent = '결말 영상 다시 보기';
+    }
     if (rec.reason === 'backoff') Snd.warn();
   }
   function box(k, v, cls, wide) {
@@ -1565,6 +1581,7 @@
     var iv = introVideo();
     if (iv) { try { iv.pause(); } catch (e) {} }
     $('cinemaOverlay').classList.remove('show', 'cta-on', 'is-paused', 'is-ended');
+    resetEnding();
     $('introOverlay').classList.remove('show');
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
@@ -1741,6 +1758,161 @@
     var v = introVideo();
     if (!v || v.error) { closeIntroToSetup(); return; }
     openIntro(true);
+  }
+
+  /* ── v11: 결말 영상 (목표 달성 · 백오프 · 파산) ─────────
+   *  · BP 실전(목표 달성·백오프·파산)과 솔로 플레이(백오프·파산)에서 오프닝 컷신 스타일로 재생.
+   *  · 자동재생은 muted playsinline 우선, 상단 소리/일시정지/건너뛰기 버튼.
+   *  · 0~3.0초 자막1 · 3.0~6.0초 자막2 (엔진 ENDING_VIDEOS).
+   *  · 영상 종료·건너뛰기·로드 실패 시 기존 정산 화면(showEnd)으로 전환.
+   *  · 기록(mitb.records.v1)은 결말 확정 시 recordSession 에서 이미 1회 저장 — 시청·스킵과 무관하게 재저장 없음. */
+  function endingVideo() { return $('endingVideo'); }
+  function endingIsOpen() { return $('endingOverlay').classList.contains('show'); }
+  function setEndingSoundLabel() {
+    var v = endingVideo();
+    var muted = !v || v.muted;
+    var b = $('endingSound');
+    if (!b) return;
+    b.textContent = muted ? '소리 켜기' : '소리 끄기';
+    b.setAttribute('aria-pressed', muted ? 'false' : 'true');
+    b.classList.toggle('on', !muted);
+  }
+  function refreshEndingPauseUi() {
+    var v = endingVideo();
+    var open = endingIsOpen();
+    var paused = !!(v && open && ending.open && v.paused && !v.ended);
+    var ended = !!(v && open && v.ended);
+    $('endingOverlay').classList.toggle('is-paused', paused);
+    $('endingOverlay').classList.toggle('is-ended', ended);
+    var b = $('endingPause');
+    if (!b) return;
+    b.textContent = (paused || ended) ? '재생' : '일시정지';
+    b.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    b.classList.toggle('on', paused);
+  }
+  function syncEndingCue() {
+    var v = endingVideo();
+    if (!v) return;
+    var idx = M.endingCueIndex(v.currentTime || 0);
+    var cues = $('endingCues').querySelectorAll('.ending-cue');
+    Array.prototype.forEach.call(cues, function (c, i) { c.classList.toggle('on', i === idx); });
+  }
+  function stopEndingClock() {
+    if (ending.raf) { cancelAnimationFrame(ending.raf); ending.raf = 0; }
+  }
+  function tickEnding() {
+    ending.raf = 0;
+    if (!endingIsOpen()) return;
+    syncEndingCue();
+    var v = endingVideo();
+    if (v && !v.paused && !v.ended) ending.raf = requestAnimationFrame(tickEnding);
+  }
+  function startEndingClock() {
+    stopEndingClock();
+    ending.raf = requestAnimationFrame(tickEnding);
+  }
+  function tryPlayEnding() {
+    var v = endingVideo();
+    if (!v) return;
+    var p = null;
+    try { p = v.play(); } catch (e) { p = null; }
+    if (p && p.then) {
+      p.then(function () { refreshEndingPauseUi(); }, function () { refreshEndingPauseUi(); });
+    } else refreshEndingPauseUi();
+  }
+  function toggleEndingPause() {
+    var v = endingVideo();
+    if (!v || !endingIsOpen() || !ending.open) return;
+    if (v.ended) {
+      try { v.currentTime = 0; } catch (e) {}
+      $('endingOverlay').classList.remove('is-ended');
+      syncEndingCue();
+      tryPlayEnding();
+      return;
+    }
+    if (v.paused) tryPlayEnding();
+    else { try { v.pause(); } catch (e) {} }
+    refreshEndingPauseUi();
+  }
+  function toggleEndingSound() {
+    var v = endingVideo();
+    if (!v) return;
+    v.muted = !v.muted;
+    if (!v.muted) {
+      try { v.volume = 1; } catch (e) {}
+      if (v.paused && !v.ended) tryPlayEnding();
+    }
+    setEndingSoundLabel();
+  }
+  function resetEnding() {
+    ending.open = false;
+    ending.reason = null;
+    stopEndingClock();
+    clearTimeout(ending.timer); ending.timer = 0;
+    clearTimeout(ending.closeTimer); ending.closeTimer = 0;
+    var v = endingVideo();
+    if (v) { try { v.pause(); } catch (e) {} }
+    var ov = $('endingOverlay');
+    if (ov) ov.classList.remove('show', 'closing', 'is-paused', 'is-ended');
+  }
+  function startEnding(reason) {
+    var info = M.endingVideoFor(reason);
+    if (!info) return false;
+    if (G.mode !== 'real' && G.mode !== 'solo') return false;
+    var v = endingVideo(), ov = $('endingOverlay');
+    if (!v || !ov) return false;
+    clearTimeout(ending.timer); ending.timer = 0;
+    clearTimeout(ending.closeTimer); ending.closeTimer = 0;
+    stopEndingClock();
+    ending.open = true;
+    ending.reason = reason;
+    $('endingCue0').textContent = info.cues[0];
+    $('endingCue1').textContent = info.cues[1];
+    $('endingKicker').textContent = 'MIT BLACKJACK · 1994';
+    ov.setAttribute('data-reason', reason);
+    v.muted = true;
+    v.poster = info.poster;
+    v.setAttribute('aria-label', 'MIT 블랙잭 결말 영상 — ' + info.label);
+    v.src = info.src;
+    try { v.load(); } catch (e) {}
+    $('endingCues').querySelectorAll('.ending-cue').forEach(function (c) { c.classList.remove('on'); });
+    $('endOverlay').classList.remove('show');
+    ov.classList.remove('closing', 'is-paused', 'is-ended');
+    ov.classList.add('show');
+    setEndingSoundLabel();
+    syncEndingCue();
+    if (settings.bgm) Snd.bgmStop();
+    refreshEndingPauseUi();
+    startEndingClock();
+    tryPlayEnding();
+    return true;
+  }
+  function closeEndingAndShowSettlement(instant) {
+    if (!ending.open) return;
+    var reason = ending.reason;
+    ending.open = false;
+    stopEndingClock();
+    clearTimeout(ending.timer); ending.timer = 0;
+    var v = endingVideo();
+    if (v) { try { v.pause(); } catch (e) {} }
+    var ov = $('endingOverlay');
+    $('endingCues').querySelectorAll('.ending-cue').forEach(function (c) { c.classList.remove('on'); });
+    /* 기록은 recordSession 이 세션당 1회만 저장하므로 여기서 다시 불러도 중복 저장되지 않는다 */
+    showEnd(reason || undefined);
+    if (settings.bgm && settings.sound) { Snd.resume(); Snd.bgmStart(); }
+    if (instant) {
+      clearTimeout(ending.closeTimer); ending.closeTimer = 0;
+      ov.classList.remove('show', 'closing', 'is-paused', 'is-ended');
+    } else {
+      ov.classList.remove('is-paused', 'is-ended');
+      ov.classList.add('closing');
+      clearTimeout(ending.closeTimer);
+      ending.closeTimer = setTimeout(function () {
+        ending.closeTimer = 0;
+        if (ending.open) return;
+        ov.classList.remove('show', 'closing');
+      }, 260);
+    }
   }
 
   /* ── 이벤트 연결 ─────────────────────────────────── */
@@ -1938,6 +2110,60 @@
     });
     $('endOverlay').addEventListener('click', function (e) {
       if (e.target === $('endOverlay')) { /* 정산 화면은 버튼으로만 닫는다 */ }
+    });
+
+    /* ── v11: 결말 영상 컨트롤 · 종료/스킵/오류 시 정산 전환 ── */
+    $('endingSkip').addEventListener('click', function () { Snd.chip(); closeEndingAndShowSettlement(false); });
+    $('endingSound').addEventListener('click', toggleEndingSound);
+    $('endingPause').addEventListener('click', function () { toggleEndingPause(); });
+    $('endReplay').addEventListener('click', function () {
+      var rec = G.sessionRecord;
+      if (!rec) return;
+      Snd.init(); Snd.resume(); Snd.chip();
+      startEnding(rec.reason);
+    });
+    (function () {
+      var frame = $('endingFrame');
+      if (frame) frame.addEventListener('click', function (e) {
+        if (!endingIsOpen() || !ending.open) return;
+        if (e.target.closest('button, a')) return;
+        var v = endingVideo();
+        if (!v || v.ended) return;
+        toggleEndingPause();
+      });
+      var v = endingVideo();
+      if (!v) return;
+      v.addEventListener('playing', function () { refreshEndingPauseUi(); startEndingClock(); });
+      v.addEventListener('play', function () { refreshEndingPauseUi(); startEndingClock(); });
+      v.addEventListener('pause', function () {
+        if (!endingIsOpen()) return;
+        if (!v.ended) { stopEndingClock(); syncEndingCue(); }
+        refreshEndingPauseUi();
+      });
+      v.addEventListener('timeupdate', function () { if (endingIsOpen()) syncEndingCue(); });
+      v.addEventListener('ended', function () {
+        if (!endingIsOpen() || !ending.open) return;
+        syncEndingCue();
+        stopEndingClock();
+        refreshEndingPauseUi();
+        clearTimeout(ending.timer);
+        ending.timer = setTimeout(function () {
+          ending.timer = 0;
+          if (!ending.open) return;
+          var vv = endingVideo();
+          if (vv && !vv.ended) return; /* 재생이 다시 시작됐으면 전환하지 않음 */
+          closeEndingAndShowSettlement(false);
+        }, 260);
+      });
+      /* v11: 영상 로드 실패 시 에러 없이 즉시 기존 정산 화면으로 fallback */
+      v.addEventListener('error', function () {
+        if (endingIsOpen() && ending.open) closeEndingAndShowSettlement(true);
+      });
+    })();
+    document.addEventListener('keydown', function (e) {
+      if (!endingIsOpen() || !ending.open) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeEndingAndShowSettlement(false); }
+      else if ((e.key === ' ' || e.code === 'Space') && !e.repeat) { e.preventDefault(); toggleEndingPause(); }
     });
 
     /* ── v6/v7: 연습 요약 · 스포터 RC 알림 확인 ─────────── */

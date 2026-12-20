@@ -671,6 +671,36 @@
   function settlementReasonLabel(reason) {
     return RECORD_REASON_LABELS[reason] || RECORD_REASON_LABELS.leave;
   }
+  /* ── v11: 결말 영상 3종 (목표 달성 · 백오프 · 파산) — 경로·포스터·2구간 한글 자막 ──
+   *  720×1280 · 24fps · 6.04초 · +faststart. 0~3.0초 자막1, 3.0~6.0초 자막2.
+   *  'leave'(카지노 떠나기 직접 퇴장)는 영상 없음 → 기존 정산 화면 바로 표시. */
+  var ENDING_CUE_SPLIT = 3.0;
+  var ENDING_VIDEOS = {
+    goal: {
+      key: 'goal', label: '목표 달성',
+      src: 'assets/ending-win.mp4?v=11',
+      poster: 'assets/ending-win-poster.jpg?v=11',
+      cues: ['목표 금액 달성 — 카지노는 끝내 눈치채지 못했다.', '가방을 챙겨, 조용히 라스베이거스를 빠져나왔다.']
+    },
+    backoff: {
+      key: 'backoff', label: '백오프',
+      src: 'assets/ending-backoff.mp4?v=11',
+      poster: 'assets/ending-backoff-poster.jpg?v=11',
+      cues: ['피트보스가 어깨에 손을 얹었다. 너무 눈에 띄었다.', '이 카지노의 출입은 오늘로 끝이다.']
+    },
+    broke: {
+      key: 'broke', label: '파산',
+      src: 'assets/ending-broke.mp4?v=11',
+      poster: 'assets/ending-broke-poster.jpg?v=11',
+      cues: ['마지막 칩마저 테이블 건너편으로 사라졌다.', '새벽의 스트립, 다음 기회를 기약하며 돌아섰다.']
+    }
+  };
+  function endingVideoFor(reason) {
+    return (reason && ENDING_VIDEOS[reason]) ? ENDING_VIDEOS[reason] : null;
+  }
+  function endingCueIndex(t) {
+    return (Number(t) || 0) >= ENDING_CUE_SPLIT ? 1 : 0;
+  }
   function makeSettlementRecord(input) {
     input = input || {};
     var start = input.startBankroll == null ? START_BANKROLL : Number(input.startBankroll);
@@ -1007,6 +1037,8 @@
     realCountVisibility: realCountVisibility,
     RECORD_REASON_LABELS: RECORD_REASON_LABELS,
     settlementReasonLabel: settlementReasonLabel,
+    ENDING_CUE_SPLIT: ENDING_CUE_SPLIT, ENDING_VIDEOS: ENDING_VIDEOS,
+    endingVideoFor: endingVideoFor, endingCueIndex: endingCueIndex,
     makeSettlementRecord: makeSettlementRecord,
     bestSettlementRecord: bestSettlementRecord,
     soloRanking: soloRanking, soloRankOf: soloRankOf,

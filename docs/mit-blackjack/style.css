@@ -1003,3 +1003,31 @@ body { height: 100dvh; }
   .hilo-cell span { font-size: 16px; }
   .hilo-steps li { font-size: 10.5px; }
 }
+
+/* ── v11: 결말 영상 (목표 달성 · 백오프 · 파산) ─────────── */
+.ending { background: #000; }
+.ending.show { animation: endingIn .45s ease both; }
+@keyframes endingIn { from { opacity: 0; } to { opacity: 1; } }
+.ending.show.closing { animation: none; opacity: 0; transition: opacity .26s ease; pointer-events: none; }
+.ending .cinema-shade.bottom { height: 54%; }
+.ending-cues {
+  position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 46px);
+  z-index: 4; display: grid; text-align: center; pointer-events: none; padding: 0 20px;
+}
+.ending-cue {
+  grid-area: 1 / 1; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transform: translateY(10px); transition: opacity .5s ease, transform .5s ease;
+  font-family: var(--serif); font-size: clamp(17px, 4.9vw, 23px); font-weight: 700;
+  letter-spacing: .8px; line-height: 1.42; color: #fcf2dd; word-break: keep-all;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .95), 0 0 30px rgba(0, 0, 0, .8);
+}
+.ending-cue.on { opacity: 1; transform: none; }
+
+/* 정산 화면: 결말 영상 다시 보기 작은 버튼 */
+.end-replay {
+  display: block; margin: 10px auto 2px; padding: 6px 12px; border-radius: 999px;
+  background: #1a1112; border: 1px solid #4a3630; color: #c9a25a;
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .8px; line-height: 1.2;
+  white-space: nowrap;
+}
+.end-replay:active { transform: translateY(1px); }
