@@ -1,0 +1,88 @@
+{
+  "generatedFor": "MIT BLACKJACK v7",
+  "startBankroll": 20000,
+  "goal": 40000,
+  "targetMultiplier": 2,
+  "bpMinBet": 250,
+  "maxBet": 5000,
+  "callTc": 3,
+  "spreadPerDeck": {
+    "4": "TC1 $250 · TC2 $500 · TC3 $1,000 · TC4 $2,500 · TC≥5 $5,000"
+  },
+  "heatModel": "table minBet = $250 (BP 전용 테이블). heatDelta({bet, minBet:250}) 그대로 사용, 판마다 누적(테이블 이동 시에도 유지)",
+  "sessionsPerCell": 1000,
+  "maxRoundsPerSession": 2000,
+  "seed": 19940129,
+  "rows": [
+    {
+      "decks": 4,
+      "sessions": 1000,
+      "maxRounds": 2000,
+      "goalPct": 26.6,
+      "backoffPct": 44.1,
+      "brokePct": 29.3,
+      "timeoutPct": 0,
+      "warmFailPct": 0,
+      "roundsMedian": 28,
+      "roundsP10": 10,
+      "roundsP90": 44,
+      "goalRoundsMedian": 16,
+      "peakBankP75": 40000,
+      "peakBankP90": 42500,
+      "peakHeatP90": 100
+    },
+    {
+      "decks": 6,
+      "sessions": 1000,
+      "maxRounds": 2000,
+      "goalPct": 22.4,
+      "backoffPct": 49.7,
+      "brokePct": 27.9,
+      "timeoutPct": 0,
+      "warmFailPct": 0,
+      "roundsMedian": 31,
+      "roundsP10": 11,
+      "roundsP90": 48,
+      "goalRoundsMedian": 18,
+      "peakBankP75": 39750,
+      "peakBankP90": 42375,
+      "peakHeatP90": 100
+    },
+    {
+      "decks": 8,
+      "sessions": 1000,
+      "maxRounds": 2000,
+      "goalPct": 21.5,
+      "backoffPct": 52.4,
+      "brokePct": 26.1,
+      "timeoutPct": 0,
+      "warmFailPct": 0,
+      "roundsMedian": 32,
+      "roundsP10": 12,
+      "roundsP90": 53,
+      "goalRoundsMedian": 17,
+      "peakBankP75": 39750,
+      "peakBankP90": 42250,
+      "peakHeatP90": 100
+    }
+  ],
+  "heatPacing": {
+    "trials": 200,
+    "backoffTrials": 200,
+    "roundsMin": 31,
+    "roundsMedian": 207,
+    "roundsP90": 430,
+    "consecutive5000WinsToBackoff": 10,
+    "deltas": {
+      "minBet": 250,
+      "win250At0": 0,
+      "win1000At0": 2.4082399653118496,
+      "win2500At0": 4,
+      "win5000At0": 7.5,
+      "lose1000At0": 0.6020599913279624,
+      "lose5000At0": 1.875,
+      "win1000AtV6Min25": 11,
+      "win5000AtV6Min25": 19.12674833210577
+    }
+  }
+}

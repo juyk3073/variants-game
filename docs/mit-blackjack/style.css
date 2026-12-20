@@ -489,10 +489,10 @@ body { height: 100dvh; }
 /* ── v2: 스토리 인트로 · BP 신호 · 베팅 프리셋 ───────────────── */
 .bp-signal {
   height: 0; margin-top: 0; opacity: 0; overflow: hidden;
-  display: flex; justify-content: center;
+  display: flex; justify-content: center; visibility: hidden;
   transition: height .28s ease, margin-top .28s ease, opacity .28s ease;
 }
-.bp-signal.show { height: 25px; margin-top: 6px; opacity: 1; }
+.bp-signal.show { height: 25px; margin-top: 6px; opacity: 1; visibility: visible; }
 .bp-badge {
   display: flex; align-items: center; justify-content: center; gap: 6px;
   width: 100%; padding: 5px 8px; border-radius: 4px; border: 1px solid #c9a25a80;
@@ -784,4 +784,109 @@ body { height: 100dvh; }
   .strat tbody th { width: 32px; font-size: 9px; }
   .strat td { font-size: 9.5px; height: 18px; }
   .tool { padding: 4px 5px; }
+}
+
+/* ── v7: BP 실전(스포터 4명) · 디스카드 트레이 · 스포터 RC 알림 · Hi-Lo 매뉴얼 ── */
+.app.mode-real .mode-chip { color: #ffe0c2; border-color: #7a4a2c; background: #2a1810; }
+.count-row.off { display: none; }
+.count-row.easy-tc #pRC, .count-row.easy-tc #pDecks, .count-row.easy-tc .shoe { display: none; }
+.count-row.easy-tc #pTC { margin: 0 auto; font-size: 12px; padding: 3px 12px; }
+
+.spotter-tag {
+  position: absolute; top: 8px; left: 9px; z-index: 3; display: none;
+  font-size: 8.5px; letter-spacing: 1.2px; color: #c9b98f;
+  background: #0b2e25cc; border: 1px solid #c9a25a33; border-radius: 999px; padding: 2px 7px;
+  white-space: nowrap;
+}
+.app.mode-real .spotter-tag { display: block; }
+
+.discard-tray {
+  position: absolute; left: 8px; top: 45%; transform: translateY(-50%); z-index: 3;
+  width: 34px; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none;
+}
+.tray-body {
+  position: relative; width: 30px; height: clamp(78px, 15vh, 128px);
+  border: 1px solid #c9a25a55; border-radius: 3px 3px 2px 2px;
+  background: linear-gradient(180deg, #072019cc, #0a2a22cc);
+  box-shadow: inset 0 0 10px #000a, 0 2px 4px #0007; overflow: hidden;
+}
+.tray-body::after {
+  content: ''; position: absolute; inset: 0; border-left: 4px solid #b9975a33; pointer-events: none;
+}
+.tray-fill {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+  background: repeating-linear-gradient(180deg, #efe6d8 0px, #efe6d8 1.5px, #b9ad99 1.5px, #b9ad99 3px);
+  box-shadow: 0 -2px 6px #0008; transition: height .3s ease;
+}
+.tray-marks { position: absolute; inset: 0; pointer-events: none; }
+.tray-marks i { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #c9a25acc; }
+.tray-marks i::after {
+  content: ''; position: absolute; right: 0; top: -3px; width: 4px; height: 5px; background: #c9a25acc; border-radius: 1px;
+}
+
+.spotter-notice {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 7;
+  display: flex; align-items: center; gap: 7px; max-width: 94%;
+  padding: 8px 10px 8px 12px; border-radius: 8px;
+  background: linear-gradient(180deg, #2b1f12f2, #17100cf2); border: 1px solid #c9a25a99;
+  box-shadow: 0 8px 26px #000b, 0 0 18px #c9a25a22; white-space: nowrap;
+  animation: snIn .28s ease both;
+}
+@keyframes snIn { from { opacity: 0; transform: translate(-50%, -44%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.sn-dot { width: 6px; height: 6px; border-radius: 50%; background: #e8c988; box-shadow: 0 0 8px #e8c988; flex: 0 0 auto; }
+.sn-text {
+  font-family: var(--serif); font-size: 13px; letter-spacing: .6px; color: #f6e3b8;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.sn-ok {
+  flex: 0 0 auto; font-family: var(--sans); font-size: 10.5px; letter-spacing: .6px; color: #201608;
+  background: linear-gradient(180deg, #c9a25a, #8f6c2c); border: 1px solid #e0c084; border-radius: 999px; padding: 4px 9px;
+}
+@media (max-width: 360px) {
+  .sn-text { font-size: 12px; }
+  .spotter-tag { font-size: 8px; padding: 2px 5px; top: 6px; left: 6px; }
+  .discard-tray { left: 5px; width: 30px; }
+  .tray-body { width: 26px; }
+}
+
+/* 설정 모드 3버튼(일단 방치 포함) 좁은 화면 대응 */
+#segMode button { font-size: 10.5px; padding: 5px 7px; white-space: nowrap; }
+@media (max-width: 380px) {
+  #segMode { gap: 3px; }
+  #segMode button { font-size: 9.5px; padding: 4px 5px; }
+  .sheet .row { gap: 6px; }
+}
+
+/* 매뉴얼: Hi-Lo 카운팅 탭 */
+.manual-tab { padding: 8px 4px; font-size: 11px; white-space: nowrap; }
+.hilo-card {
+  border: 1px solid #43302c; border-radius: 8px; background: #150e0f; padding: 10px 10px 8px; margin-bottom: 10px;
+}
+.hilo-title {
+  font-family: var(--serif); font-size: 12px; letter-spacing: 1.4px; color: var(--gold);
+  text-align: center; margin-bottom: 7px;
+}
+.hilo-grid { display: grid; grid-template-columns: 1.25fr 1fr 1.4fr; gap: 5px; }
+.hilo-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 3px 7px; border-radius: 6px; border: 1px solid #3a2925; background: #1a1112;
+}
+.hilo-cell b { font-family: var(--serif); font-size: 10.5px; letter-spacing: .2px; color: #e3d2b6; white-space: nowrap; }
+.hilo-cell span { font-family: var(--serif); font-size: 18px; font-weight: 700; line-height: 1; }
+.hilo-cell.low { border-color: #3f5a3c; background: #142014; }
+.hilo-cell.low span { color: #a8c48e; }
+.hilo-cell.mid { border-color: #4a443c; background: #1a1815; }
+.hilo-cell.mid span { color: #c8bda9; }
+.hilo-cell.high { border-color: #5e3930; background: #241312; }
+.hilo-cell.high span { color: #e0947e; }
+.hilo-tip { font-size: 9px; line-height: 1.55; color: #8a7761; text-align: center; margin-top: 7px; word-break: keep-all; }
+.hilo-steps { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 7px; }
+.hilo-steps li { font-size: 11px; line-height: 1.6; color: #c7b59c; word-break: keep-all; }
+.hilo-steps li b { display: block; font-family: var(--serif); font-size: 12px; letter-spacing: .6px; color: #e8c988; margin-bottom: 1px; }
+.hilo-steps em { font-style: normal; font-weight: 600; color: #f3dfae; padding: 0 4px; border-radius: 3px; background: #241a12; }
+.hilo-note { font-size: 8.5px; color: #7d6a55; text-align: center; margin-top: 9px; }
+@media (max-width: 360px) {
+  .hilo-cell b { font-size: 9.5px; }
+  .hilo-cell span { font-size: 16px; }
+  .hilo-steps li { font-size: 10.5px; }
 }

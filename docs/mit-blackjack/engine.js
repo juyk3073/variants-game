@@ -404,7 +404,7 @@
     var bet = info.bet == null ? minBet : info.bet;
     var heat = Math.max(0, info.heat || 0);
     var streak = Math.max(0, info.streak || 0);
-    if (bet <= minBet) return COOL_PER_ROUND;
+    if (bet <= minBet) return info.coolMinBet === false ? 0 : COOL_PER_ROUND; /* v7: BP 전용 테이블(최소 베팅=기준 베팅)은 최소 베팅도 냉각하지 않는다 */
     var spread = bet / minBet;
     var base = spread <= 10
       ? 2 * Math.log2(Math.max(1.01, spread)) / Math.log2(10)
@@ -435,6 +435,7 @@
     this.lastHeatDelta = 0;  // 직전 판 감시 변화량
     this.rng = cfg.rng || Math.random;
     this.practice = !!cfg.practice; // v6: 연습 모드 — 감시/백오프/목표/파산 없음
+    this.coolAtMin = cfg.coolAtMin !== false; // v7: 실전 BP 테이블은 false — 최소 베팅($250)도 감시 냉각 없음(0)
     this.shoe = new Shoe(this.decks, { rng: this.rng, penetration: cfg.penetration });
     this.resetShoeCount = 0;
   }
@@ -486,7 +487,7 @@
     this.rounds++;
     if (this.practice) { this.lastHeatDelta = 0; return r; }
     var prevStreak = this.winStreak;
-    var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds, streak: prevStreak });
+    var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds, streak: prevStreak, coolMinBet: this.coolAtMin });
     this.lastHeatDelta = d;
     this.heat = Math.max(0, Math.min(100, this.heat + d));
     this.winStreak = (r.net > 0 && r.bet > this.minBet) ? prevStreak + 1 : 0;
@@ -540,11 +541,83 @@
   var SPOTTER_BET = 25;
   var BP_ONLY_PRESETS = [250, 500, 1000, 2500, 5000];
   var BP_DEFAULT_BET = 500;
-  var BP_CALL_TC = 2;         // BP 투입 기준: TC ≥ +2
+  /* v7: 스포터 호출 기준을 TC ≥ +3 으로 상향 (v6 TC +2 에서). 연습 BP 의 자동 보조는 그대로. */
+  var BP_CALL_TC = 3;         // 스포터 BP 호출 기준: TC ≥ +3
   var INSURANCE_TC = 3;       // 보험 기준: TC ≥ +3
+  /* 연습 · 빅 플레이어 편 워밍업 (v6 그대로): 정확 TC +2.0 ~ +5.0 */
   var BP_WARM_MIN_TC = 2.0;   // 핫 테이블 워밍업 정확 TC 범위
   var BP_WARM_MAX_TC = 5.0;
   var BP_WARM_MIN_DECKS = 1.5; // 워밍업 후 최소 남은 덱
+  /* v7: 실전 BP 전용 테이블 — 스포터 여러 명 + 빅 플레이어, 목표 2배 */
+  var BP_MIN_BET = 250;                 // 실전 BP 테이블 최소 베팅 ($250~$5,000)
+  var TARGET_MULTIPLIER = 2;            // 핵심 목표: 시작 자금의 2배
+  var BP_GOAL = START_BANKROLL * TARGET_MULTIPLIER; // $20,000 → $40,000
+  var SPOTTER_COUNT = 4;                // 스포터 4명 (스포터 A~D), 각기 다른 테이블 모니터링
+  var SPOTTER_LABELS = ['A', 'B', 'C', 'D'];
+  var SPOTTER_WARM_MAX_TC = 5.5;        // 스포터 호출 테이블의 정확 TC 상한 (실제 슈 워밍업)
+
+  /* ── v7: 실전 BP 모드 도우미 ─────────────────────────────── */
+  /* 버려진 카드 더미(디스카드 트레이) 높이 비율 — 실제 dealt / (decks*52). 숫자 덱 라벨 없이 높이/눈금으로만 보여 준다. */
+  function discardTrayInfo(dealtCount, decks) {
+    var total = decks * 52;
+    var dealt = Math.max(0, Math.min(total, dealtCount == null ? 0 : dealtCount));
+    return {
+      dealt: dealt,
+      total: total,
+      ratio: total ? dealt / total : 0,
+      usedDecks: dealt / 52,
+      fullDecks: Math.floor(dealt / 52),
+      stepFraction: (dealt % 52) / 52,
+      remainingDecks: Math.max(0, (total - dealt) / 52),
+      deckMarks: Math.max(0, (decks | 0) - 1) // 1덱 = 52장 단차 눈금 (내부 경계)
+    };
+  }
+  function discardTrayInfoFromShoe(shoe) {
+    return discardTrayInfo(shoe.dealtCount, shoe.decks);
+  }
+  /* 난이도별 실전 화면 표시 규칙 (v7)
+   *  쉬움(4덱): TC 만 표시 · RC·남은 덱 수·슈 진행률·BP 배지 숨김
+   *  보통(6덱)·어려움(8덱): RC·TC·남은 덱 수·슈 진행률·BP 배지 모두 숨김
+   *  디스카드 트레이는 모든 실전 난이도에서 표시 */
+  function realCountVisibility(decks) {
+    var easy = decks === 4;
+    return {
+      decks: decks,
+      showRC: false,
+      showTC: easy,
+      showDecksRemaining: false,
+      showShoeProgress: false,
+      showBpSignal: false,
+      showDiscardTray: true
+    };
+  }
+
+  /* 스포터 진입 알림 — 입장 직후 현재 RC 를 딱 한 번만 알려 준다. */
+  function spotterEntryText(label, rc) {
+    return '스포터 ' + label + ': 현재 RC ' + (rc > 0 ? '+' : '') + rc;
+  }
+  function SpotterEntry(label, rc) {
+    this.label = label;
+    this.rc = rc;
+    this.text = spotterEntryText(label, rc);
+    this.visible = true;
+    this.shows = 1;   // 입장 시 1회 표시
+    this.closed = false;
+    this.closedBy = null;
+  }
+  SpotterEntry.prototype.canShow = function () { return this.visible && !this.closed; };
+  SpotterEntry.prototype.reveal = function () { return this.canShow() ? this.text : null; };
+  SpotterEntry.prototype.dismiss = function (by) {
+    if (this.closed) return this;
+    this.closed = true;
+    this.visible = false;
+    this.closedBy = by || 'confirm';
+    return this;
+  };
+  function nextSpotterIndex(index, count) {
+    var n = count || SPOTTER_COUNT;
+    return ((index | 0) + 1 + n) % n;
+  }
 
   /* 스포터 편 — BP 호출 판정: hit(적중) / missed(놓침) / false(오호출) / wait(정상 대기) */
   function shouldCallBP(tc) { return tc >= BP_CALL_TC; }
@@ -725,6 +798,20 @@
     return { ok: false, attempts: maxAttempts };
   }
 
+  /* v7: 스포터 호출 테이블 — 실제 Hi-Lo 슈를 TC ≥ +3.0 (남은 덱 충분) 이 될 때까지 딜해 만든다.
+   * 가짜 숫자가 아니라 실제로 딜된 카드의 RC 와 남은 덱 수로 계산된 상태다. */
+  function warmUpSpotterTable(table, opts) {
+    opts = opts || {};
+    return warmUpHotTable(table, {
+      minTc: opts.minTc == null ? BP_CALL_TC : opts.minTc,
+      maxTc: opts.maxTc == null ? SPOTTER_WARM_MAX_TC : opts.maxTc,
+      minDecks: opts.minDecks == null ? BP_WARM_MIN_DECKS : opts.minDecks,
+      rng: opts.rng,
+      maxAttempts: opts.maxAttempts || 500,
+      targetTc: opts.targetTc
+    });
+  }
+
   /* 스포터 편 자동 딜: 기본 전략(보험은 TC ≥ +3)으로 한 판을 끝까지 진행 */
   function autoPlayBasic(table) {
     var r = table.round;
@@ -760,12 +847,18 @@
     PRACTICE_BANKROLL: PRACTICE_BANKROLL, SPOTTER_BET: SPOTTER_BET,
     BP_ONLY_PRESETS: BP_ONLY_PRESETS, BP_DEFAULT_BET: BP_DEFAULT_BET,
     BP_CALL_TC: BP_CALL_TC, INSURANCE_TC: INSURANCE_TC,
+    BP_MIN_BET: BP_MIN_BET, BP_GOAL: BP_GOAL, TARGET_MULTIPLIER: TARGET_MULTIPLIER,
+    SPOTTER_COUNT: SPOTTER_COUNT, SPOTTER_LABELS: SPOTTER_LABELS,
+    SPOTTER_WARM_MAX_TC: SPOTTER_WARM_MAX_TC,
     BP_WARM_MIN_TC: BP_WARM_MIN_TC, BP_WARM_MAX_TC: BP_WARM_MAX_TC, BP_WARM_MIN_DECKS: BP_WARM_MIN_DECKS,
     shouldCallBP: shouldCallBP, bpCallVerdict: bpCallVerdict,
+    discardTrayInfo: discardTrayInfo, discardTrayInfoFromShoe: discardTrayInfoFromShoe,
+    realCountVisibility: realCountVisibility,
+    spotterEntryText: spotterEntryText, SpotterEntry: SpotterEntry, nextSpotterIndex: nextSpotterIndex,
     spotterActual: spotterActual, spotterFormula: spotterFormula, judgeSpotterCheck: judgeSpotterCheck,
     SpotterStats: SpotterStats,
     expectedBasicAction: expectedBasicAction, judgeBPAction: judgeBPAction,
     judgeInsurance: judgeInsurance, judgeExitTiming: judgeExitTiming, BPStats: BPStats,
-    warmUpHotTable: warmUpHotTable, autoPlayBasic: autoPlayBasic
+    warmUpHotTable: warmUpHotTable, warmUpSpotterTable: warmUpSpotterTable, autoPlayBasic: autoPlayBasic
   };
 });

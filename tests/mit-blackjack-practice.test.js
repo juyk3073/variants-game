@@ -1,4 +1,4 @@
-/* MIT BLACKJACK v6 — 스포터 편 / 빅 플레이어 편 연습 모드 단위 테스트
+/* MIT BLACKJACK v6→v7 — 연습 · 빅 플레이어 편 단위 테스트 (v7: 스포터 호출 기준 TC ≥ +3 반영)
  * 실행: node tests/mit-blackjack-practice.test.js
  *
  *  · RC/TC 실제 슈 일치 검증 (딜된 카드 Hi-Lo 합 = runningCount, TC = RC ÷ 남은 덱)
@@ -30,40 +30,44 @@ function C(r, s) { return MITB.makeCard(r, s); }
   eq(MITB.SPOTTER_BET, 25, '스포터 연습 고정 베팅 $25');
   eq(MITB.BP_ONLY_PRESETS.join(','), '250,500,1000,2500,5000', 'BP 베팅 프리셋 $250~$5,000');
   eq(MITB.BP_DEFAULT_BET, 500, 'BP 기본 베팅 $500');
-  eq(MITB.BP_CALL_TC, 2, 'BP 호출 기준 TC +2');
+  eq(MITB.BP_CALL_TC, 3, '스포터 BP 호출 기준 TC +3 (v7 상향)');
   eq(MITB.INSURANCE_TC, 3, '보험 기준 TC +3');
   ok(MITB.PRACTICE_BANKROLL >= 5000 * 10, '가상 연습 뱅크롤 충분 ($100,000)');
   eq(MITB.shouldCallBP(1), false, 'TC +1 → 대기');
-  eq(MITB.shouldCallBP(2), true, 'TC +2 → BP 투입');
+  eq(MITB.shouldCallBP(2), false, 'TC +2 → 대기 (기준 상향)');
+  eq(MITB.shouldCallBP(3), true, 'TC +3 → BP 투입');
   eq(MITB.shouldCallBP(5), true, 'TC +5 → BP 투입');
   eq(MITB.shouldCallBP(-3), false, 'TC −3 → 대기');
 })();
 
 /* ── 2. BP 호출 판정 ─────────────────────────────────── */
 (function () {
-  eq(MITB.bpCallVerdict(2, true), 'hit', 'TC +2에 호출 → 적중');
+  eq(MITB.bpCallVerdict(3, true), 'hit', 'TC +3에 호출 → 적중');
   eq(MITB.bpCallVerdict(4, true), 'hit', 'TC +4에 호출 → 적중');
-  eq(MITB.bpCallVerdict(2, false), 'missed', 'TC +2인데 대기 → 놓침');
+  eq(MITB.bpCallVerdict(3, false), 'missed', 'TC +3인데 대기 → 놓침');
+  eq(MITB.bpCallVerdict(2, true), 'false', 'TC +2에 호출 → 오호출 (기준은 +3)');
   eq(MITB.bpCallVerdict(1, true), 'false', 'TC +1에 호출 → 오호출');
   eq(MITB.bpCallVerdict(0, true), 'false', 'TC 0에 호출 → 오호출');
+  eq(MITB.bpCallVerdict(2, false), 'wait', 'TC +2에 대기 → 정상 대기');
   eq(MITB.bpCallVerdict(1, false), 'wait', 'TC +1에 대기 → 정상 대기');
   eq(MITB.bpCallVerdict(-2, false), 'wait', 'TC −2에 대기 → 정상 대기');
 })();
 
 /* ── 3. 스포터 체크 정답(RC/TC/계산식) ───────────────── */
 (function () {
-  var a = MITB.spotterActual(6, 3);
-  eq(a.rc, 6, '실제 RC 6');
-  eq(a.tc, 2, 'RC 6 ÷ 3덱 = TC +2');
-  eq(a.exactTrueCount, 2, '정확 TC 2');
-  eq(a.shouldCallBP, true, 'TC +2 → BP 호출');
+  var a = MITB.spotterActual(9, 3);
+  eq(a.rc, 9, '실제 RC 9');
+  eq(a.tc, 3, 'RC 9 ÷ 3덱 = TC +3');
+  eq(a.exactTrueCount, 3, '정확 TC 3');
+  eq(a.shouldCallBP, true, 'TC +3 → BP 호출');
   near(a.decksRemaining, 3, 1e-9, '남은 덱 3');
   var f = MITB.spotterFormula(a);
-  ok(f.indexOf('RC +6') >= 0 && f.indexOf('3.0덱') >= 0 && f.indexOf('+2.00') >= 0 && f.indexOf('TC +2') >= 0,
-    '계산식 1줄: RC +6 ÷ 3.0덱 = +2.00 → TC +2 (' + f + ')');
+  ok(f.indexOf('RC +9') >= 0 && f.indexOf('3.0덱') >= 0 && f.indexOf('+3.00') >= 0 && f.indexOf('TC +3') >= 0,
+    '계산식 1줄: RC +9 ÷ 3.0덱 = +3.00 → TC +3 (' + f + ')');
 
   var b = MITB.spotterActual(7, 3);
   eq(b.tc, 2, 'RC 7 ÷ 3덱 = 2.33 → 절삭 TC +2');
+  eq(b.shouldCallBP, false, 'TC +2 → 호출 기준 미달 (대기)');
   eq(MITB.trueCount(7, 3), b.tc, 'trueCount 함수와 일치');
 
   var cneg = MITB.spotterActual(-5, 2);
@@ -83,18 +87,18 @@ function C(r, s) { return MITB.makeCard(r, s); }
 
 /* ── 4. 스포터 체크 채점 ─────────────────────────────── */
 (function () {
-  var a = MITB.spotterActual(6, 3); // tc +2
-  var j1 = MITB.judgeSpotterCheck(a, 6, 2, true);
+  var a = MITB.spotterActual(9, 3); // tc +3
+  var j1 = MITB.judgeSpotterCheck(a, 9, 3, true);
   eq(j1.rcOk, true, 'RC 정답'); eq(j1.tcOk, true, 'TC 정답');
   eq(j1.bp, 'hit', 'BP 호출 적중'); eq(j1.bpOk, true, 'BP 정답'); eq(j1.allOk, true, '전부 정답');
-  var j2 = MITB.judgeSpotterCheck(a, 7, 2, false);
+  var j2 = MITB.judgeSpotterCheck(a, 10, 3, false);
   eq(j2.rcOk, false, 'RC 오답'); eq(j2.tcOk, true, 'TC 정답');
   eq(j2.bp, 'missed', 'BP 놓침'); eq(j2.bpOk, false, 'BP 오답'); eq(j2.allOk, false, '전부 정답 아님');
-  var a1 = MITB.spotterActual(4, 3); // tc +1
-  var j3 = MITB.judgeSpotterCheck(a1, 4, 1, true);
-  eq(j3.bp, 'false', 'TC +1 오호출'); eq(j3.bpOk, false, '오호출은 오답');
-  var j4 = MITB.judgeSpotterCheck(a1, 4, 1, false);
-  eq(j4.bp, 'wait', 'TC +1 대기 정답'); eq(j4.allOk, true, '대기까지 맞히면 전부 정답');
+  var a1 = MITB.spotterActual(7, 3); // tc +2 (기준 +3 미달)
+  var j3 = MITB.judgeSpotterCheck(a1, 7, 2, true);
+  eq(j3.bp, 'false', 'TC +2 오호출'); eq(j3.bpOk, false, '오호출은 오답');
+  var j4 = MITB.judgeSpotterCheck(a1, 7, 2, false);
+  eq(j4.bp, 'wait', 'TC +2 대기 정답'); eq(j4.allOk, true, '대기까지 맞히면 전부 정답');
 })();
 
 /* ── 5. 스포터 통계 집계 ─────────────────────────────── */
@@ -104,13 +108,13 @@ function C(r, s) { return MITB.makeCard(r, s); }
   eq(s.overallAccuracy(), null, '기록 전 정확도 null');
 
   var a1 = MITB.spotterActual(5, 3);   // tc +1
-  var a2 = MITB.spotterActual(6, 3);   // tc +2
-  var a3 = MITB.spotterActual(7, 3);   // tc +2
+  var a2 = MITB.spotterActual(9, 3);   // tc +3
+  var a3 = MITB.spotterActual(10, 3);  // tc +3
   var a4 = MITB.spotterActual(4, 3);   // tc +1
 
   s.record(a1, 5, 1, false);   // all ok, +3, streak 1
-  s.record(a2, 6, 2, true);    // all ok, +3, streak 2
-  s.record(a3, 8, 2, false);   // rc wrong, tc ok, bp missed, +1, streak 0
+  s.record(a2, 9, 3, true);    // all ok, +3, streak 2
+  s.record(a3, 11, 3, false);  // rc wrong, tc ok, bp missed, +1, streak 0
   s.record(a4, 4, 1, true);    // rc ok, tc ok, bp false, +2, streak 0
 
   eq(s.rounds, 4, '4판 기록');
@@ -160,7 +164,7 @@ function C(r, s) { return MITB.makeCard(r, s); }
     if (actual.exactTrueCount !== shoe.exactTrueCount()) mismatches++;
     if (actual.tc !== shoe.trueCount()) mismatches++;
     if (actual.tc !== MITB.trueCount(shoe.runningCount, shoe.remaining() / 52)) mismatches++;
-    if (actual.shouldCallBP !== (shoe.trueCount() >= 2)) mismatches++;
+    if (actual.shouldCallBP !== MITB.shouldCallBP(shoe.trueCount())) mismatches++;
     if (table.round.phase !== 'settled') mismatches++;
   }
   eq(mismatches, 0, '25판 동안 딜된 카드 RC·남은 덱·TC·BP 호출 판정 모두 슈와 일치');

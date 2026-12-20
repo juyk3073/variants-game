@@ -5,21 +5,21 @@
   var M = window.MITB;
   var $ = function (id) { return document.getElementById(id); };
 
-  var STORE = 'mitb.settings.v2';
+  var STORE = 'mitb.settings.v3';
   var PRACTICE_STORE = 'mitb.practice.v1';
-  var settings = { colors: 4, assist: true, sound: true, bgm: false, mode: 'full' };
+  var settings = { colors: 4, assist: true, sound: true, bgm: false, mode: 'real' };
 
   var G = {
-    table: null, round: null, bet: 25, phase: 'intro', decks: 6,
+    table: null, round: null, bet: 500, phase: 'intro', decks: 6,
     prevHidden: true, animated: {}, uid: 0, guess: 0,
     checks: 0, hits: 0, note: '', lastNet: null, heatWarn: 0, shoeEnded: false,
-    selectedDecks: 6, selectedMode: 'full', mode: 'full',
-    /* v6: 스포터 편 체크 상태 */
-    sp: { guessRc: 0, guessTc: 0, bp: false, submitted: false, actual: null, revealed: false, last: null, timer: 0 },
+    selectedDecks: 6, selectedMode: 'real', mode: 'real',
     /* v6: BP 편 피드백·퇴장 상태 */
     bp: { feedback: null, exit: null, coldStayed: false, lastNet: null },
-    /* v6: 오늘 연습 기록 */
-    pr: { date: '', spotter: null, bp: null }
+    /* v7: 실전 BP — 스포터 4명 팀 · 진입 RC 1회 알림 */
+    real: { team: [], index: 0, entry: null, lastResult: null },
+    /* 오늘 연습 기록 (연습 · 빅 플레이어 편) */
+    pr: { date: '', bp: null }
   };
   var intro = { raf: 0, advanceTimer: 0 };
   var BET_PRESETS = [
@@ -33,17 +33,17 @@
   var BP_PRESETS = M.BP_ONLY_PRESETS;
   var ACT_LABEL = { hit: '히트', stand: '스탠드', double: '더블', split: '스플릿', surrender: '항복' };
   var MODE_INFO = {
-    full: {
-      lede: '스포터 $25로 조용히 카드를 세다가, 트루 카운트가 오르면 빅 플레이어 $500~$5,000로 판돈을 키워 뱅크롤을 <em>$30,000</em>까지 불려라. 감시가 100%가 되면 백오프다. 덱이 적을수록 트루 카운트가 크게 흔들려 고카운트가 자주 온다.',
-      btn: '테이블 입장 — $20,000'
-    },
-    spotter: {
-      lede: '스포터 $25로만 앉아 <em>카운팅(RC·TC)</em>과 <em>BP 호출 타이밍(TC ≥ +2)</em>만 연습한다. 자동 기본전략 딜로 빠르게 판이 진행되고, 판마다 RC·TC·BP 호출을 체크한다. 감시·파산 없음.',
-      btn: '스포터 연습 시작 — $25'
+    real: {
+      lede: '스포터 4명이 각기 다른 테이블을 지켜보다가 트루 카운트가 <em>TC +3</em> 이상이 되면 호출한다. 입장 직후 스포터가 <em>RC</em>를 딱 한 번 알려 주고, 그 뒤 베팅·카운팅·퇴장은 직접. 버려진 카드 더미로 남은 덱을 가늠하며 <em>$20,000 → $40,000</em>(2배)에 도전한다. 감시 100%면 백오프. 쉽게는 TC만, 보통·어려움은 카운트 숫자를 모두 숨긴다.',
+      btn: 'BP 실전 입장 — $20,000'
     },
     bp: {
-      lede: '이미 뜨거운 테이블(<em>TC +2 ~ +5</em>)에 바로 투입된다. <em>$250~$5,000</em> 베팅과 기본 전략(히트·스탠드·더블·스플릿·항복·보험), 식으면 <em>테이블 빠지기(TC ≤ 0)</em>를 연습한다. 가상 뱅크롤 · 감시 없음.',
+      lede: '이미 뜨거운 테이블(<em>TC +2 ~ +5</em>)에 바로 투입된다. <em>$250~$5,000</em> 베팅과 기본 전략(히트·스탠드·더블·스플릿·항복·보험), 식으면 <em>테이블 빠지기(TC ≤ 0)</em>를 연습한다. RC·TC·남은 덱을 보며 가상 뱅크롤 · 감시 없음.',
       btn: '핫 테이블 입장 — BP 연습'
+    },
+    full: {
+      lede: '추후 새 모드로 교체될 예정입니다. 지금은 기존 플레이(스포터 $25 ↔ 빅 플레이어, $20,000 → $30,000)로 동작합니다.',
+      btn: '테이블 입장 — $20,000'
     }
   };
 
@@ -185,7 +185,7 @@
           settings.assist = o.assist !== false;
           settings.sound = o.sound !== false;
           settings.bgm = !!o.bgm;
-          settings.mode = (o.mode === 'spotter' || o.mode === 'bp') ? o.mode : 'full';
+          settings.mode = (o.mode === 'bp' || o.mode === 'full') ? o.mode : 'real';
         }
       }
     } catch (e) { /* 저장소를 못 쓰면 기본값 */ }
@@ -195,7 +195,7 @@
     try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (e) {}
   }
 
-  /* ── v6: 오늘의 연습 기록 (날짜가 바뀌면 새로 시작) ── */
+  /* ── v6/v7: 오늘의 연습 기록 (연습 · 빅 플레이어 편, 날짜가 바뀌면 새로 시작) ── */
   function todayKey() {
     var d = new Date();
     var m = d.getMonth() + 1, day = d.getDate();
@@ -208,7 +208,6 @@
       if (raw) {
         var o = JSON.parse(raw);
         if (o && o.date === todayKey()) {
-          G.pr.spotter = new M.SpotterStats(o.spotter || {});
           G.pr.bp = new M.BPStats(o.bp || {});
           G.pr.date = o.date;
           okLoad = true;
@@ -216,7 +215,6 @@
       }
     } catch (e) {}
     if (!okLoad) {
-      G.pr.spotter = new M.SpotterStats();
       G.pr.bp = new M.BPStats();
       G.pr.date = todayKey();
       savePractice();
@@ -224,7 +222,6 @@
   }
   function ensureToday() {
     if (G.pr.date !== todayKey()) {
-      G.pr.spotter = new M.SpotterStats();
       G.pr.bp = new M.BPStats();
       G.pr.date = todayKey();
       savePractice();
@@ -234,7 +231,6 @@
     try {
       localStorage.setItem(PRACTICE_STORE, JSON.stringify({
         date: G.pr.date || todayKey(),
-        spotter: G.pr.spotter ? G.pr.spotter.toJSON() : {},
         bp: G.pr.bp ? G.pr.bp.toJSON() : {}
       }));
     } catch (e) {}
@@ -303,26 +299,15 @@
     var mode = G.mode;
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '') + ' mode-' + mode;
     document.body.classList.toggle('mode-bp', mode === 'bp');
-    document.body.classList.toggle('mode-spotter', mode === 'spotter');
-    $('modeChip').textContent = mode === 'full' ? '실전' : mode === 'spotter' ? '스포터 연습' : 'BP 연습';
+    document.body.classList.toggle('mode-real', mode === 'real');
+    $('modeChip').textContent = mode === 'real' ? 'BP 실전' : mode === 'bp' ? 'BP 연습' : '일단 방치';
 
     var assist = settings.assist;
     var heat = t ? t.heat : 0;
     var tcNow = null;
 
     /* 모드별 HUD 통계 */
-    if (mode === 'spotter') {
-      var sps = G.pr.spotter;
-      $('kBank').textContent = '판 수';
-      $('vBank').textContent = sps.rounds + '판';
-      $('kBet').textContent = '정확도';
-      $('vBet').textContent = pct(sps.overallAccuracy());
-      $('kHeat').textContent = '연속 정답';
-      $('vHeat').textContent = sps.streak + (sps.bestStreak ? ' / 최고 ' + sps.bestStreak : '');
-      $('vHeat').style.fontSize = '13px';
-      $('heatFill').style.width = '0%';
-      $('heatBar').classList.remove('warn');
-    } else if (mode === 'bp') {
+    if (mode === 'bp') {
       var bps = G.pr.bp;
       $('kBank').textContent = '연습 뱅크롤';
       $('vBank').textContent = t ? money(t.bankroll) : money(M.PRACTICE_BANKROLL);
@@ -345,51 +330,106 @@
       $('heatBar').classList.toggle('warn', heat >= 60);
     }
 
-    /* 카운트 행: 실전(전체)=연습 토글 시 표시, 스포터 편=체크 전 가림, BP 편=항상 표시 */
+    /* 카운트 행 표시 규칙
+     *  v7 실전(real): 쉬움(4덱) = TC만 표시 · 보통(6덱)·어려움(8덱) = RC·TC·남은 덱·진행률 모두 숨김
+     *  연습 BP(bp): RC·TC·남은 덱 모두 표시
+     *  일단 방치(full): 기존 연습/실전 토글 유지 */
+    var easyTc = mode === 'real' && G.decks === 4;
     var showCounts = false;
-    if (t) showCounts = mode === 'full' ? assist : (mode === 'bp' ? true : true);
+    if (t) {
+      if (mode === 'real') showCounts = easyTc;
+      else if (mode === 'bp') showCounts = true;
+      else showCounts = assist;
+    }
     $('countRow').classList.toggle('off', !showCounts);
+    $('countRow').classList.toggle('easy-tc', easyTc);
+    $('btnMode').style.display = mode === 'real' ? 'none' : '';
     $('btnMode').textContent = assist ? '연습' : '실전';
     $('btnMode').classList.toggle('on', !assist);
     $('btnColors').textContent = settings.colors === 4 ? '4색' : '2색';
     $('btnSound').textContent = '♪';
     $('btnSound').classList.toggle('muted', !settings.sound);
 
-    if (t) {
-      var rc, decksLeft = t.shoe.decksRemaining();
-      var masked = mode === 'spotter' && !G.sp.revealed;
-      if (masked) {
-        $('pRC').textContent = 'RC ?';
-        $('pTC').textContent = 'TC ?';
-        $('pRC').className = 'pill';
-        $('pTC').className = 'pill';
-      } else {
-        rc = mode === 'spotter' ? t.shoe.runningCount : t.visibleCount();
-        var tc = M.trueCount(rc, decksLeft);
-        tcNow = tc;
+    if (t && showCounts) {
+      var rc = t.visibleCount();
+      var decksLeft = t.shoe.decksRemaining();
+      var tc = M.trueCount(rc, decksLeft);
+      tcNow = tc;
+      if (!easyTc) {
         $('pRC').textContent = 'RC ' + (rc > 0 ? '+' : '') + rc;
-        $('pTC').textContent = 'TC ' + (tc > 0 ? '+' : '') + tc;
         $('pRC').className = 'pill' + (rc > 0 ? ' pos' : rc < 0 ? ' neg' : '');
-        $('pTC').className = 'pill' + (tc > 0 ? ' pos' : tc < 0 ? ' neg' : '');
+        $('pDecks').textContent = decksLeft.toFixed(1) + '덱';
+        var prog = Math.min(100, t.shoe.progress() * 100);
+        $('shoeFill').style.width = prog + '%';
+        $('pShoe').textContent = Math.round(prog) + '%';
       }
-      $('pDecks').textContent = decksLeft.toFixed(1) + '덱';
-      var prog = Math.min(100, t.shoe.progress() * 100);
-      $('shoeFill').style.width = prog + '%';
-      $('pShoe').textContent = Math.round(prog) + '%';
+      $('pTC').textContent = 'TC ' + (tc > 0 ? '+' : '') + tc;
+      $('pTC').className = 'pill' + (tc > 0 ? ' pos' : tc < 0 ? ' neg' : '');
+    } else if (t) {
+      /* 숨김 상태에서는 카운트 숫자가 DOM에도 남지 않게 비운다 */
+      $('pRC').textContent = ''; $('pTC').textContent = ''; $('pDecks').textContent = '';
+      $('pShoe').textContent = ''; $('shoeFill').style.width = '0%';
     }
 
-    /* 고카운트 신호: 전체·BP 연습의 연습 모드에서 TC ≥ +2이고 베팅 차례일 때 (스포터 편은 정답 노출 금지) */
-    if (mode === 'bp' && t) tcNow = M.trueCount(t.visibleCount(), t.shoe.decksRemaining());
-    var bpOn = !!(t && assist && mode !== 'spotter' && tcNow != null && tcNow >= 2 && G.phase === 'bet');
+    /* 고카운트 신호 배지: 연습 모드(bp·full)에서만. 실전 BP 화면에는 절대 표시하지 않는다 */
+    if (mode === 'bp' && t && showCounts) tcNow = M.trueCount(t.visibleCount(), t.shoe.decksRemaining());
+    var bpOn = !!(t && mode !== 'real' && assist && tcNow != null && tcNow >= M.BP_CALL_TC && G.phase === 'bet');
     $('bpSignal').classList.toggle('show', bpOn);
     if (bpOn) {
       $('bpSignalTc').textContent = 'TC +' + tcNow;
       $('app').classList.add('bp-mode');
     }
 
+    renderDiscardTray();
+    renderSpotterEntry();
     renderDealer();
     renderHands();
     renderBar();
+  }
+
+  /* v7: 버려진 카드 더미 — 실제 dealt/(decks*52) 비율 = 높이. 1덱=52장 눈금, 숫자 라벨 없음 */
+  function renderDiscardTray() {
+    var el = $('discardTray');
+    var t = G.table;
+    if (!t || G.mode !== 'real') { el.style.display = 'none'; return; }
+    el.style.display = '';
+    var shoe = t.shoe;
+    var info = M.discardTrayInfo(shoe.dealtCount, shoe.decks);
+    $('discardFill').style.height = (info.ratio * 100).toFixed(2) + '%';
+    el.setAttribute('data-ratio', info.ratio.toFixed(4));
+    el.setAttribute('data-dealt', String(info.dealt));
+    el.setAttribute('data-decks', String(shoe.decks));
+    el.style.setProperty('--ratio', info.ratio.toFixed(4));
+    var marks = $('discardMarks');
+    if (marks.getAttribute('data-decks') !== String(shoe.decks)) {
+      marks.setAttribute('data-decks', String(shoe.decks));
+      var html = '';
+      for (var i = 1; i < shoe.decks; i++) {
+        html += '<i style="bottom:' + (i / shoe.decks * 100).toFixed(4) + '%"></i>';
+      }
+      marks.innerHTML = html;
+    }
+  }
+
+  /* v7: 스포터 진입 RC 알림 — 입장 직후 한 번만. 확인/첫 딜 후 닫히면 다시 보지 않는다 */
+  function renderSpotterEntry() {
+    var box = $('spotterNotice');
+    var tag = $('spotterTag');
+    var t = G.table;
+    if (G.mode !== 'real' || !t || G.phase === 'ended' || !G.real.entry) {
+      box.style.display = 'none';
+      tag.style.display = 'none';
+      return;
+    }
+    var entry = G.real.entry;
+    var show = entry.canShow();
+    box.style.display = show ? '' : 'none';
+    if (show) $('spotterNoticeText').textContent = entry.reveal() || '';
+    var team = G.real.team || [];
+    if (team[G.real.index]) {
+      tag.style.display = '';
+      tag.textContent = '스포터 ' + team[G.real.index].label + ' 테이블';
+    } else tag.style.display = 'none';
   }
 
   function renderDealer() {
@@ -484,19 +524,87 @@
     return '<span class="fb ' + (fb.ok ? 'ok' : 'miss') + '">' + fb.text + '</span>';
   }
 
-  function renderSpotterBar(bar, note, t) {
-    if (G.phase === 'check') {
-      note.innerHTML = '카운트 체크 — RC · TC · BP 호출을 맞춰 보세요';
+  /* ── v7: 실전 BP 바 (스포터 4명 · RC 1회 알림 · 카운트 숫자 비노출) ── */
+  function renderRealBar(bar, note, t) {
+    var r = G.round;
+    var team = G.real.team || [];
+    var spotLabel = team[G.real.index] ? team[G.real.index].label : 'A';
+    if (G.phase === 'ended') {
+      note.innerHTML = G.note || '';
+      var acts0 = document.createElement('div');
+      acts0.className = 'actions';
+      acts0.innerHTML = '<button class="btn primary" data-act="settle">정산 보기</button>';
+      bar.appendChild(acts0);
+      bindBar(bar);
       return;
     }
-    note.innerHTML = G.sp.last || '스포터 연습 · <b>$25</b> 고정 · 자동 기본전략 딜 · 컷 카드 75%';
-    var acts = document.createElement('div');
-    acts.className = 'actions';
-    acts.innerHTML =
-      '<button class="btn ghost" data-act="shuffle">슈 다시 섞기</button>' +
-      '<button class="btn ghost" data-act="summary">연습 요약</button>' +
-      '<button class="btn primary" data-act="deal">딜 · $25</button>';
-    bar.appendChild(acts);
+    if (G.phase === 'insurance') {
+      note.innerHTML = '딜러 A — 보험 <b>' + money(r.baseBet / 2) + '</b>을 들까요?';
+      var canIns = t.bankroll >= r.baseBet / 2;
+      var acts1 = document.createElement('div');
+      acts1.className = 'actions';
+      acts1.innerHTML =
+        '<button class="btn ghost" data-act="noins" style="flex:1">아니오</button>' +
+        '<button class="btn gold" data-act="ins"' + (canIns ? '' : ' disabled') + '>보험 든다</button>';
+      bar.appendChild(acts1);
+      bindBar(bar);
+      return;
+    }
+    if (G.phase === 'play') {
+      var acts = G.table.availableActions();
+      var h = r.currentHand();
+      var hv = M.handValue(h.cards);
+      var upv = M.handValue([r.dealer[0]]).total;
+      var info = r.hands.length > 1
+        ? '스포터 ' + spotLabel + ' · 핸드 ' + (r.currentIndex + 1) + ' / ' + r.hands.length + ' — ' + hv.total + ' vs ' + upv
+        : '스포터 ' + spotLabel + ' · 내 ' + hv.total + ' vs 딜러 ' + upv;
+      note.innerHTML = info;
+      var acts2 = document.createElement('div');
+      acts2.className = 'actions';
+      acts.forEach(function (a) {
+        var b = document.createElement('button');
+        b.className = 'btn' + (a === 'stand' ? ' stand' : '');
+        b.setAttribute('data-act', a);
+        b.textContent = actLabel(a);
+        if (a === 'double') b.title = money(h.bet) + ' 추가';
+        acts2.appendChild(b);
+      });
+      bar.appendChild(acts2);
+      bindBar(bar);
+      return;
+    }
+    /* 베팅 차례 */
+    if (t.shoe.cutReached()) {
+      note.innerHTML = '컷 카드 — 다음 스포터 테이블로 이동';
+      var actsC = document.createElement('div');
+      actsC.className = 'actions';
+      actsC.innerHTML = '<button class="btn primary" data-act="leave">다음 스포터 테이블</button>';
+      bar.appendChild(actsC);
+      bindBar(bar);
+      return;
+    }
+    var noteHtml = '스포터 ' + spotLabel + ' 테이블';
+    if (G.real.lastResult != null) noteHtml += ' · 지난 판 <b>' + signed(G.real.lastResult) + '</b>';
+    note.innerHTML = noteHtml;
+
+    var grid = document.createElement('div');
+    grid.className = 'presets bp';
+    var cap = Math.min(t.maxBet, t.bankroll);
+    BP_PRESETS.forEach(function (v) {
+      var b = document.createElement('button');
+      b.className = 'preset' + (G.bet === v ? ' sel' : '');
+      b.setAttribute('data-bet', v);
+      b.innerHTML = '<b>$' + v.toLocaleString('en-US') + '</b>' + (v === 5000 ? '<span>MAX</span>' : '');
+      b.disabled = v > cap;
+      grid.appendChild(b);
+    });
+    bar.appendChild(grid);
+
+    var acts3 = document.createElement('div');
+    acts3.className = 'actions bp-actions';
+    acts3.innerHTML = '<button class="btn ghost" data-act="leave">테이블 빠지기</button>' +
+      '<button class="btn primary" data-act="deal">딜 · ' + money(G.bet) + '</button>';
+    bar.appendChild(acts3);
     bindBar(bar);
   }
 
@@ -603,7 +711,7 @@
 
     if (!t) { note.textContent = ''; return; }
 
-    if (G.mode === 'spotter') { renderSpotterBar(bar, note, t); return; }
+    if (G.mode === 'real') { renderRealBar(bar, note, t); return; }
     if (G.mode === 'bp') { renderBpBar(bar, note, t); return; }
 
     if (G.phase === 'ended') {
@@ -710,10 +818,9 @@
     if (a === 'noins') return insurance(false);
     if (a === 'check') return openCheck();
     if (a === 'settle') return showEnd();
-    if (a === 'shuffle') return spotterShuffle();
     if (a === 'summary') return openPracticeSummary();
     if (a === 'bptable') return bpNewHotTable();
-    if (a === 'leave') return bpLeaveTable();
+    if (a === 'leave') return G.mode === 'real' ? realLeaveTable() : bpLeaveTable();
     if (['hit', 'stand', 'double', 'split', 'surrender'].indexOf(a) >= 0) return act(a);
   }
 
@@ -732,7 +839,7 @@
 
   function deal() {
     if (!G.table || G.phase !== 'bet') return;
-    if (G.mode === 'spotter') return spotterDeal();
+    if (G.mode === 'real') return realDeal();
     if (G.mode === 'bp') return bpDeal();
     var t = G.table;
     if (G.bet < t.minBet) { flash('최소 베팅 ' + money(t.minBet)); return; }
@@ -817,6 +924,7 @@
   function settleView() {
     var r = G.round, t = G.table;
     if (G.mode === 'bp') return bpSettleView(r, t);
+    if (G.mode === 'real') return realSettleView(r, t);
     G.phase = 'bet';
     G.lastNet = r.net;
 
@@ -843,119 +951,127 @@
     else if (G.bet > t.bankroll) { G.bet = t.minBet; }
   }
 
-  /* ── v6: 스포터 편 (RC·TC 체크 + BP 호출 판단) ─────────── */
-  function spotterDeal() {
+  /* ── v7: 실전 BP (스포터 4명 + 나는 빅 플레이어 전용) ─────────
+   *  · 스포터 A~D 가 각기 다른 테이블을 지켜보다 TC ≥ +3 이 되면 호출한다 (실제 Hi-Lo 슈 워밍업).
+   *  · 입장 직후 스포터가 현재 RC 를 딱 한 번 알려 준다 → 첫 딜 또는 확인으로 닫히면 다시 보지 않는다.
+   *  · 이후 카운팅·베팅·퇴장은 플레이어가 직접. 화면의 카운트 표시는 쉬움(4덱)=TC만 / 보통·어려움=모두 숨김.
+   *  · 목표 $20,000 → $40,000 (2배), 감시 100% 백오프, 뱅크롤 $250 미만 파산. */
+  function realSetup(decks) {
+    G.table = new M.Table({
+      decks: decks, bankroll: M.START_BANKROLL, goal: M.BP_GOAL,
+      minBet: M.BP_MIN_BET, maxBet: M.MAX_BET, rng: Math.random, coolAtMin: false
+    });
+    G.real.team = M.SPOTTER_LABELS.map(function (label) {
+      return {
+        label: label,
+        table: new M.Table({ decks: decks, bankroll: 1e9, practice: true, rng: Math.random })
+      };
+    });
+    G.real.index = 0;
+    G.real.entry = null;
+    G.real.lastResult = null;
+    G.bet = M.BP_DEFAULT_BET;
+    realSeatSpotter(0, true);
+  }
+
+  /* 스포터의 호출 테이블로 자리 이동 — 그 스포터 테이블의 실제 슈를 그대로 넘겨받는다 */
+  function realSeatSpotter(idx, initial) {
+    var t = G.table, team = G.real.team;
+    var spot = team[idx];
+    var res = M.warmUpSpotterTable(spot.table);
+    if (!res.ok) {
+      /* 실패하면 다음 스포터 테이블로 (실제로는 거의 일어나지 않음) */
+      var tries = 0;
+      while (!res.ok && tries++ < team.length) {
+        idx = M.nextSpotterIndex(idx, team.length);
+        spot = team[idx];
+        res = M.warmUpSpotterTable(spot.table);
+      }
+      if (!res.ok) { flash('호출 테이블 준비 실패 — 다시 시도'); return false; }
+    }
+    t.shoe = spot.table.shoe;
+    G.round = null;
+    G.phase = 'bet';
+    G.animated = {};
+    G.prevHidden = true;
+    G.real.index = idx;
+    G.real.entry = new M.SpotterEntry(spot.label, t.shoe.runningCount);
+    var cap = Math.min(t.maxBet, t.bankroll);
+    if (G.bet < M.BP_MIN_BET || G.bet > cap) G.bet = M.BP_DEFAULT_BET;
+    if (G.bet > cap) G.bet = M.BP_MIN_BET;
+    Snd.shuffle();
+    /* 입장 알림 배너(스포터 RC 1회)가 안내를 겸하므로 가운데 토스트는 띄우지 않는다 */
+    return true;
+  }
+
+  function realNextSpotter() {
+    if (!G.table || G.mode !== 'real') return;
+    var team = G.real.team || [];
+    if (!team.length) return;
+    var next = M.nextSpotterIndex(G.real.index, team.length);
+    if (realSeatSpotter(next, false)) {
+      G.real.lastResult = null;
+      render();
+    }
+  }
+
+  function realLeaveTable() {
+    if (G.mode !== 'real' || !G.table || G.phase !== 'bet') return;
+    realNextSpotter();
+  }
+
+  function realDeal() {
     var t = G.table;
     if (!t || G.phase !== 'bet') return;
-    if (t.shoe.cutReached()) {
-      t.shuffleShoe();
-      G.animated = {};
-      Snd.shuffle();
-      flash('컷 카드 · 75% 소진 — 셔플');
-    }
+    if (t.shoe.cutReached()) { realNextSpotter(); return; }
+    var cap = Math.min(t.maxBet, t.bankroll);
+    if (G.bet < M.BP_MIN_BET || G.bet > cap) { flash('베팅을 확인하세요'); return; }
+    /* 첫 딜을 시작하면 스포터 RC 알림은 닫힌다 — 다시 보여 주지 않는다 */
+    if (G.real.entry && G.real.entry.canShow()) G.real.entry.dismiss('first-deal');
+    G.real.lastResult = null;
     G.lastNet = null;
-    G.sp.revealed = false;
-    G.round = t.startRound(M.SPOTTER_BET);
+    G.round = t.startRound(G.bet);
     if (!G.round) { flash('베팅을 확인하세요'); return; }
     G.prevHidden = true;
-    G.phase = 'play';
+    G.phase = G.round.phase === 'settled' ? 'bet' : (G.round.phase === 'insurance' ? 'insurance' : 'play');
     for (var i = 0; i < 4; i++) Snd.deal(i);
-    M.autoPlayBasic(t);
-    spotterSettleView(G.round, t);
-  }
-
-  function spotterSettleView(r, t) {
-    G.phase = 'check';
-    G.lastNet = r.net;
-    G.sp.actual = M.spotterActual(t.shoe.runningCount, t.shoe.decksRemaining());
-    G.sp.guessRc = 0; G.sp.guessTc = 0; G.sp.bp = false;
-    G.sp.submitted = false; G.sp.revealed = false;
-    var anyBJ = r.results.some(function (x) { return x.result === 'blackjack'; });
-    if (anyBJ) Snd.blackjack();
-    else if (r.net > 0) Snd.win();
-    else if (r.net === 0) Snd.push();
-    else Snd.lose();
-    render();
-    clearTimeout(G.sp.timer);
-    G.sp.timer = setTimeout(function () {
-      G.sp.timer = 0;
-      if (G.mode === 'spotter' && G.phase === 'check') openSpotterCheck();
-    }, 420);
-  }
-
-  function openSpotterCheck() {
-    if (G.mode !== 'spotter' || !G.sp.actual) return;
-    $('spRcNum').textContent = fmtSigned(G.sp.guessRc);
-    $('spTcNum').textContent = fmtSigned(G.sp.guessTc);
-    $('spBpSeg').querySelectorAll('button').forEach(function (b) {
-      b.classList.toggle('on', (b.getAttribute('data-bp') === '1') === G.sp.bp);
-    });
-    $('spHint').style.display = settings.assist ? '' : 'none';
-    $('spReveal').innerHTML = '';
-    $('spActions').style.display = 'flex';
-    $('spActionsDone').style.display = 'none';
-    $('spCheckOverlay').classList.add('show');
-  }
-
-  function submitSpotterCheck() {
-    if (G.sp.submitted || !G.sp.actual) return;
-    ensureToday();
-    var a = G.sp.actual;
-    var j = G.pr.spotter.record(a, G.sp.guessRc, G.sp.guessTc, G.sp.bp);
-    savePractice();
-    G.sp.submitted = true;
-    G.sp.revealed = true;
-    var bpText = {
-      hit: 'BP 투입! 적중 ✓',
-      missed: '놓침 ✗ — TC +2 이상이면 BP 투입',
-      'false': '오호출 ✗ — 기준은 TC +2 이상',
-      wait: '계속 대기 정답 ✓'
-    }[j.bp];
-    var html = '';
-    if (j.rcOk && j.tcOk) {
-      html += '<div><span class="ok">RC ' + fmtSigned(a.rc) + ' · TC ' + fmtSigned(a.tc) + ' 정답 ✓</span></div>';
-    } else {
-      html += '<div><span class="miss">오답</span> — 실제 <b>RC ' + fmtSigned(a.rc) + '</b> · <b>TC ' + fmtSigned(a.tc) + '</b></div>';
-    }
-    html += '<div><span class="' + (j.bpOk ? 'ok' : 'miss') + '">' + bpText + '</span></div>';
-    if (!j.allOk) html += '<div class="sp-formula">' + M.spotterFormula(a) + '</div>';
-    html += '<div class="sp-record">' + (j.allOk ? '정답' : '오답') + ' · 연속 ' + G.pr.spotter.streak + '판 · 오늘 정확도 ' + pct(G.pr.spotter.overallAccuracy()) + '</div>';
-    $('spReveal').innerHTML = html;
-    $('spActions').style.display = 'none';
-    $('spActionsDone').style.display = 'flex';
-    G.sp.last = (j.allOk ? '지난 체크 정답 ✓' : '지난 체크 오답') + ' · RC ' + fmtSigned(a.rc) + ' · TC ' + fmtSigned(a.tc);
-    if (j.allOk) Snd.win(); else Snd.lose();
+    if (G.round.phase === 'settled') settleView();
     render();
   }
 
-  function spotterNextHand() {
-    if (G.mode !== 'spotter') return;
-    clearTimeout(G.sp.timer); G.sp.timer = 0;
-    $('spCheckOverlay').classList.remove('show');
-    if (G.phase !== 'check') return;
+  function realSettleView(r, t) {
     G.phase = 'bet';
-    spotterDeal();
-  }
+    G.lastNet = r.net;
+    G.real.lastResult = r.net;
 
-  function spotterQuitCheck() {
-    clearTimeout(G.sp.timer); G.sp.timer = 0;
-    if (G.phase === 'check' && !G.sp.submitted) G.phase = 'bet';
-    $('spCheckOverlay').classList.remove('show');
-    if (G.phase === 'bet') render();
-    openPracticeSummary();
-  }
+    var anyBJ = r.results.some(function (x) { return x.result === 'blackjack'; });
+    if (anyBJ) { Snd.blackjack(); flash('BLACKJACK · ' + signed(r.net)); }
+    else if (r.net > 0) { Snd.win(); flash(signed(r.net)); }
+    else if (r.net === 0) { Snd.push(); flash('푸시'); }
+    else { Snd.lose(); flash(signed(r.net)); }
 
-  function spotterShuffle() {
-    if (!G.table || G.mode !== 'spotter' || G.phase !== 'bet') return;
-    clearTimeout(G.sp.timer); G.sp.timer = 0;
-    G.table.shuffleShoe();
-    G.animated = {};
-    G.sp.revealed = false;
-    G.sp.actual = null;
-    G.sp.last = '슈를 새로 섞었습니다 · RC 0 · TC 0';
-    Snd.shuffle();
-    flash('슈 다시 섞기 — 새 슈');
-    render();
+    /* 감시 경고 (실전 BP 도 공통) */
+    if (t.heat >= 60 && G.heatWarn < 60) { G.heatWarn = 60; Snd.warn(); flash('피트보스가 지켜본다 · 감시 60%'); }
+    else if (t.heat >= 80 && G.heatWarn < 80) { G.heatWarn = 80; Snd.warn(); flash('테이블 매니저 호출 · 감시 80%'); }
+
+    if (t.backedOff) { G.phase = 'ended'; G.note = '감시 100% — <b>백오프</b>'; }
+    else if (t.goalReached) { G.phase = 'ended'; G.note = '목표 달성 — <b>' + money(t.bankroll) + '</b> (2배)'; }
+    else if (t.bankrupt || t.bankroll < M.BP_MIN_BET) { G.phase = 'ended'; G.note = '뱅크롤 소진 — ' + money(t.bankroll); }
+
+    if (G.phase === 'ended') return;
+
+    /* 컷 카드에 닿으면 이 테이블은 끝 — 다음 스포터의 TC +3 호출 테이블로 옮겨 탄다 */
+    if (t.shoe.cutReached()) {
+      realNextSpotter();
+      return;
+    }
+    var cap = Math.min(t.maxBet, t.bankroll);
+    if (G.bet > cap) {
+      var presets = M.BP_ONLY_PRESETS;
+      var pick = M.BP_MIN_BET;
+      for (var i = 0; i < presets.length; i++) if (presets[i] <= cap) pick = presets[i];
+      G.bet = pick;
+    }
   }
 
   /* ── v6: 빅 플레이어 편 ───────────────────────────── */
@@ -1050,59 +1166,35 @@
     render();
   }
 
-  /* ── v6: 연습 요약 · 모드 선택 ─────────────────────── */
+  /* ── v6/v7: 연습 요약 (연습 · 빅 플레이어 편) · 모드 선택 ─────── */
   function openPracticeSummary() {
     ensureToday();
-    var mode = G.mode === 'bp' ? 'bp' : 'spotter';
-    var sp = G.pr.spotter, bp = G.pr.bp;
+    var bp = G.pr.bp;
     var statsEl = $('prStats'), detailEl = $('prDetail');
-    $('prResetBank').style.display = mode === 'bp' ? '' : 'none';
-    if (mode === 'spotter') {
-      $('prMark').textContent = 'Spotter Summary';
-      $('prTitle').textContent = '오늘의 스포터 연습';
-      $('prLede').innerHTML = 'RC·TC 카운팅 정확도와 BP 호출(TC ≥ +2) 판단 기록입니다. 날짜가 바뀌면 새로 시작합니다.';
-      statsEl.innerHTML =
-        box('판 수', sp.rounds + '판') +
-        box('전체 정확도', pct(sp.overallAccuracy()), sp.overallAccuracy() != null && sp.overallAccuracy() >= 80 ? 'pos' : '') +
-        box('RC 정확도', pct(sp.rcAccuracy()) + (sp.rounds ? ' (' + sp.rcHits + '/' + sp.rounds + ')' : '')) +
-        box('TC 정확도', pct(sp.tcAccuracy()) + (sp.rounds ? ' (' + sp.tcHits + '/' + sp.rounds + ')' : ''));
-      detailEl.innerHTML =
-        '<div class="sp-detail-row"><span>BP 호출 판단 정확도</span><b>' + pct(sp.bpAccuracy()) + '</b></div>' +
-        '<div class="sp-detail-row"><span>적중 / 놓침 / 오호출 / 정상 대기</span><b>' + sp.bpHit + ' / ' + sp.bpMissed + ' / ' + sp.bpFalse + ' / ' + sp.bpWait + '</b></div>' +
-        '<div class="sp-detail-row"><span>점수 · 최고 연속 정답</span><b>' + sp.score + '점 · ' + sp.bestStreak + '판</b></div>';
-    } else {
-      $('prMark').textContent = 'Big Player Summary';
-      $('prTitle').textContent = '오늘의 BP 연습';
-      $('prLede').innerHTML = '핫 테이블에서의 베팅·기본 전략·보험·퇴장(TC ≤ 0) 판단 기록입니다. 손익은 가상 뱅크롤 기준입니다.';
-      statsEl.innerHTML =
-        box('플레이한 판', bp.hands + '판') +
-        box('기본 전략 정확도', pct(bp.accuracy()) + (bp.decisions() ? ' (' + (bp.actionHits + bp.insHits) + '/' + bp.decisions() + ')' : ''), bp.accuracy() != null && bp.accuracy() >= 80 ? 'pos' : '') +
-        box('가상 손익', signed(bp.net), bp.net >= 0 ? 'pos' : 'neg') +
-        box('퇴장 정확도', pct(bp.exitAccuracy()) + (bp.exitTotal() ? ' (' + bp.exitTimely + '/' + bp.exitTotal() + ')' : ''));
-      detailEl.innerHTML =
-        '<div class="sp-detail-row"><span>기본 전략 액션 · 보험</span><b>' + bp.actionHits + '/' + bp.actions + ' · ' + bp.insHits + '/' + bp.ins + '</b></div>' +
-        '<div class="sp-detail-row"><span>퇴장 판단 — 적시 / 조기 / 머무름</span><b>' + bp.exitTimely + ' / ' + bp.exitEarly + ' / ' + bp.exitStayed + '</b></div>' +
-        '<div class="sp-detail-row"><span>최고 연속 정답 · 현재 연습 뱅크롤</span><b>' + bp.bestStreak + '회 · ' + money(G.table ? G.table.bankroll : M.PRACTICE_BANKROLL) + '</b></div>';
-    }
+    $('prResetBank').style.display = '';
+    $('prMark').textContent = 'Big Player Summary';
+    $('prTitle').textContent = '오늘의 BP 연습';
+    $('prLede').innerHTML = '핫 테이블에서의 베팅·기본 전략·보험·퇴장(TC ≤ 0) 판단 기록입니다. 손익은 가상 뱅크롤 기준입니다.';
+    statsEl.innerHTML =
+      box('플레이한 판', bp.hands + '판') +
+      box('기본 전략 정확도', pct(bp.accuracy()) + (bp.decisions() ? ' (' + (bp.actionHits + bp.insHits) + '/' + bp.decisions() + ')' : ''), bp.accuracy() != null && bp.accuracy() >= 80 ? 'pos' : '') +
+      box('가상 손익', signed(bp.net), bp.net >= 0 ? 'pos' : 'neg') +
+      box('퇴장 정확도', pct(bp.exitAccuracy()) + (bp.exitTotal() ? ' (' + bp.exitTimely + '/' + bp.exitTotal() + ')' : ''));
+    detailEl.innerHTML =
+      '<div class="sp-detail-row"><span>기본 전략 액션 · 보험</span><b>' + bp.actionHits + '/' + bp.actions + ' · ' + bp.insHits + '/' + bp.ins + '</b></div>' +
+      '<div class="sp-detail-row"><span>퇴장 판단 — 적시 / 조기 / 머무름</span><b>' + bp.exitTimely + ' / ' + bp.exitEarly + ' / ' + bp.exitStayed + '</b></div>' +
+      '<div class="sp-detail-row"><span>최고 연속 정답 · 현재 연습 뱅크롤</span><b>' + bp.bestStreak + '회 · ' + money(G.table ? G.table.bankroll : M.PRACTICE_BANKROLL) + '</b></div>';
     $('practiceOverlay').classList.add('show');
   }
 
   function closePracticeSummary() {
     $('practiceOverlay').classList.remove('show');
-    if (G.mode === 'spotter' && G.phase === 'check') {
-      clearTimeout(G.sp.timer); G.sp.timer = 0;
-      $('spCheckOverlay').classList.remove('show');
-      G.phase = 'bet';
-      render();
-    } else if (G.mode === 'bp' || G.mode === 'spotter') {
-      render();
-    }
+    if (G.mode === 'bp') render();
   }
 
   function resetPracticeToday() {
     ensureToday();
-    if (G.mode === 'bp') G.pr.bp = new M.BPStats();
-    else G.pr.spotter = new M.SpotterStats();
+    G.pr.bp = new M.BPStats();
     savePractice();
     openPracticeSummary();
     flash('오늘 기록 초기화');
@@ -1118,7 +1210,7 @@
   }
 
   function refreshIntroMode() {
-    var info = MODE_INFO[G.selectedMode] || MODE_INFO.full;
+    var info = MODE_INFO[G.selectedMode] || MODE_INFO.real;
     $('introLede').innerHTML = info.lede;
     $('btnStart').textContent = info.btn;
     $('modeOpts').querySelectorAll('.mode-opt').forEach(function (b) {
@@ -1128,11 +1220,9 @@
 
   function backToModeSelect() {
     $('practiceOverlay').classList.remove('show');
-    $('spCheckOverlay').classList.remove('show');
     $('endOverlay').classList.remove('show');
     $('sheetOverlay').classList.remove('show');
-    clearTimeout(G.sp.timer); G.sp.timer = 0;
-    G.selectedMode = settings.mode || G.mode || 'full';
+    G.selectedMode = settings.mode || G.mode || 'real';
     refreshIntroMode();
     $('introOverlay').classList.add('show');
     G.phase = 'intro';
@@ -1211,45 +1301,44 @@
 
   /* ── 시작 · 재시작 ───────────────────────────────── */
   function startGame(decks, mode) {
-    mode = mode || G.selectedMode || 'full';
+    mode = (mode === 'real' || mode === 'bp' || mode === 'full') ? mode : (G.selectedMode || 'real');
     G.mode = mode;
     G.decks = decks;
-    if (mode === 'full') {
+    if (mode === 'real') {
+      /* v7 실전 BP: 스포터 4명 팀 구성 · 실제 Hi-Lo 슈를 TC ≥ +3 으로 워밍업한 호출 테이블에 착석 */
+      G.real.team = [];
+      realSetup(decks);
+    } else if (mode === 'full') {
       G.table = new M.Table({
         decks: decks, bankroll: M.START_BANKROLL, goal: M.goalForDecks(decks),
         minBet: M.MIN_BET, maxBet: M.MAX_BET, rng: Math.random
       });
       G.bet = M.MIN_BET;
     } else {
-      /* 연습 테이블: 가상 뱅크롤, 감시·백오프·목표·파산 없음 */
+      /* 연습 테이블(빅 플레이어 편): 가상 뱅크롤, 감시·백오프·목표·파산 없음 */
       G.table = new M.Table({
         decks: decks, bankroll: M.PRACTICE_BANKROLL,
         minBet: M.MIN_BET, maxBet: M.MAX_BET, practice: true, rng: Math.random
       });
-      if (mode === 'spotter') {
-        G.bet = M.SPOTTER_BET;
-      } else {
-        G.bet = M.BP_DEFAULT_BET;
-        var hot = M.warmUpHotTable(G.table);
-        G.bp.exit = null;
-        G.bp.coldStayed = false;
-        G.bp.lastNet = null;
-        G.bp.feedback = hot.ok
-          ? { ok: true, text: '핫 테이블 입장 ✓ — 기본 전략과 퇴장을 연습해 보세요' }
-          : null;
-      }
+      G.bet = M.BP_DEFAULT_BET;
+      var hot = M.warmUpHotTable(G.table);
+      G.bp.exit = null;
+      G.bp.coldStayed = false;
+      G.bp.lastNet = null;
+      G.bp.feedback = hot.ok
+        ? { ok: true, text: '핫 테이블 입장 ✓ — 기본 전략과 퇴장을 연습해 보세요' }
+        : null;
     }
+    if (mode !== 'real') G.phase = 'bet';
     G.round = null;
-    G.phase = 'bet';
     G.animated = {};
     G.uid = 0;
     G.lastNet = null;
     G.heatWarn = 0;
     G.shoeEnded = false;
     G.prevHidden = true;
-    clearTimeout(G.sp.timer); G.sp.timer = 0;
-    G.sp = { guessRc: 0, guessTc: 0, bp: false, submitted: false, actual: null, revealed: false, last: null, timer: 0 };
     if (mode !== 'bp') { G.bp.feedback = null; G.bp.exit = null; G.bp.coldStayed = false; G.bp.lastNet = null; }
+    if (mode !== 'real') { G.real.entry = null; G.real.team = []; }
 
     Snd.init();
     Snd.resume();
@@ -1265,9 +1354,8 @@
     $('sheetOverlay').classList.remove('show');
     $('checkOverlay').classList.remove('show');
     $('manualOverlay').classList.remove('show');
-    $('spCheckOverlay').classList.remove('show');
     $('practiceOverlay').classList.remove('show');
-    if (mode === 'spotter') flash('스포터 연습 시작 · $25 고정');
+    if (mode === 'real') { /* 스포터 RC 배너 · 바 안내가 입장을 알린다 */ }
     else if (mode === 'bp') flash('핫 테이블 입장 · BP 연습');
     else flash(decks + '덱 테이블 · ' + money(M.START_BANKROLL) + ' 입장');
     render();
@@ -1420,6 +1508,7 @@
       b.classList.toggle('on', b.getAttribute('data-tab') === name);
     });
     $('manualPaneTerms').classList.toggle('on', name === 'terms');
+    $('manualPaneHilo').classList.toggle('on', name === 'hilo');
     $('manualPaneStrategy').classList.toggle('on', name === 'strategy');
     var body = $('manualOverlay').querySelector('.manual-body');
     if (body) body.scrollTop = 0;
@@ -1534,6 +1623,7 @@
     });
 
     $('btnMode').addEventListener('click', function () {
+      if (G.mode === 'real') return;
       settings.assist = !settings.assist; saveSettings(); render();
       if (G.mode === 'full') flash(settings.assist ? '연습 모드 — 카운트 표시' : '실전 모드 — 카운트 숨김');
       else flash(settings.assist ? '연습 — 힌트 표시' : '실전 — 힌트 숨김');
@@ -1619,38 +1709,19 @@
       if (e.target === $('checkOverlay')) $('checkOverlay').classList.remove('show');
     });
 
-    $('endAgain').addEventListener('click', function () { startGame(G.decks, 'full'); });
+    $('endAgain').addEventListener('click', function () { startGame(G.decks, G.mode === 'real' ? 'real' : 'full'); });
     $('endClose').addEventListener('click', function () {
       $('endOverlay').classList.remove('show');
       G.phase = 'ended';
       render();
     });
 
-    /* ── v6: 스포터 체크 · 연습 요약 바인딩 ───────────── */
-    function spSetGuess(kind, delta) {
-      if (G.sp.submitted) return;
-      if (kind === 'rc') G.sp.guessRc = Math.max(-30, Math.min(30, G.sp.guessRc + delta));
-      else G.sp.guessTc = Math.max(-15, Math.min(15, G.sp.guessTc + delta));
-      $('spRcNum').textContent = fmtSigned(G.sp.guessRc);
-      $('spTcNum').textContent = fmtSigned(G.sp.guessTc);
+    /* ── v6/v7: 연습 요약 · 스포터 RC 알림 확인 ─────────── */
+    $('spotterNoticeOk').addEventListener('click', function () {
+      if (G.real.entry && G.real.entry.canShow()) G.real.entry.dismiss('confirm');
       Snd.resume(); Snd.chip();
-    }
-    $('spRcMinus').addEventListener('click', function () { spSetGuess('rc', -1); });
-    $('spRcPlus').addEventListener('click', function () { spSetGuess('rc', 1); });
-    $('spTcMinus').addEventListener('click', function () { spSetGuess('tc', -1); });
-    $('spTcPlus').addEventListener('click', function () { spSetGuess('tc', 1); });
-    $('spBpSeg').addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b || G.sp.submitted) return;
-      G.sp.bp = b.getAttribute('data-bp') === '1';
-      $('spBpSeg').querySelectorAll('button').forEach(function (x) {
-        x.classList.toggle('on', (x.getAttribute('data-bp') === '1') === G.sp.bp);
-      });
-      Snd.resume(); Snd.chip();
+      render();
     });
-    $('spSubmit').addEventListener('click', submitSpotterCheck);
-    $('spNext').addEventListener('click', spotterNextHand);
-    $('spQuit').addEventListener('click', spotterQuitCheck);
-    $('spSummaryBtn').addEventListener('click', openPracticeSummary);
     $('prClose').addEventListener('click', closePracticeSummary);
     $('prModes').addEventListener('click', backToModeSelect);
     $('prReset').addEventListener('click', resetPracticeToday);
@@ -1666,12 +1737,12 @@
     $('segMode').querySelectorAll('button').forEach(function (b) {
       b.classList.toggle('on', b.getAttribute('data-mode') === G.mode);
     });
-    $('assistHint').textContent = G.mode === 'full' ? '실전에서는 숫자를 숨깁니다'
-      : G.mode === 'spotter' ? '연습: Hi-Lo 힌트 · 실전: 힌트 없음'
+    $('rowAssist').style.display = G.mode === 'real' ? 'none' : '';
+    $('assistHint').textContent = G.mode === 'full' ? '연습에서는 숫자를 표시합니다'
       : '연습: 정석 힌트 · 실전: 피드백만';
-    $('sheetRestart').textContent = G.mode === 'full' ? '새 게임' : '연습 다시 시작';
-    $('sheetSummary').style.display = G.mode === 'full' ? 'none' : '';
-    $('sheetSummarySub').textContent = G.mode === 'spotter' ? '스포터 · RC/TC · BP 호출' : 'BP · 기본 전략 · 퇴장';
+    $('sheetRestart').textContent = G.mode === 'bp' ? '연습 다시 시작' : '새 게임';
+    $('sheetSummary').style.display = G.mode === 'bp' ? '' : 'none';
+    $('sheetSummarySub').textContent = 'BP · 기본 전략 · 퇴장';
     $('segColors').querySelectorAll('button').forEach(function (b) {
       b.classList.toggle('on', parseInt(b.getAttribute('data-colors'), 10) === settings.colors);
     });
@@ -1685,8 +1756,11 @@
       b.classList.toggle('on', (b.getAttribute('data-bgm') === '1') === settings.bgm);
     });
     if (G.table) {
-      $('sheetShoeInfo').textContent = G.decks + '덱 · ' + Math.round(G.table.shoe.progress() * 100) + '% 소진 · 남은 ' +
-        G.table.shoe.decksRemaining().toFixed(1) + '덱';
+      /* 실전 BP 에서는 설정 시트에서도 남은 덱·소진율 같은 카운트 힌트를 보여 주지 않는다 */
+      $('sheetShoeInfo').textContent = G.mode === 'real'
+        ? G.decks + '덱 테이블'
+        : G.decks + '덱 · ' + Math.round(G.table.shoe.progress() * 100) + '% 소진 · 남은 ' +
+          G.table.shoe.decksRemaining().toFixed(1) + '덱';
       $('sheetRounds').textContent = G.table.rounds + '판';
     }
   }
@@ -1694,7 +1768,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     loadSettings();
     loadPractice();
-    G.selectedMode = settings.mode || 'full';
+    G.selectedMode = settings.mode || 'real';
     bindAll();
     $('app').className = 'app' + (settings.colors === 4 ? ' four' : '') + ' mode-' + G.mode;
     refreshIntroMode();
