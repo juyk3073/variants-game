@@ -434,6 +434,7 @@
     this.winStreak = 0;      // 빅 베팅 연속 승리 수
     this.lastHeatDelta = 0;  // 직전 판 감시 변화량
     this.rng = cfg.rng || Math.random;
+    this.practice = !!cfg.practice; // v6: 연습 모드 — 감시/백오프/목표/파산 없음
     this.shoe = new Shoe(this.decks, { rng: this.rng, penetration: cfg.penetration });
     this.resetShoeCount = 0;
   }
@@ -483,6 +484,7 @@
     r.settledApplied = true;
     this.bankroll += r.returnAmount;
     this.rounds++;
+    if (this.practice) { this.lastHeatDelta = 0; return r; }
     var prevStreak = this.winStreak;
     var d = heatDelta({ bet: r.bet, minBet: this.minBet, net: r.net, heat: this.heat, rounds: this.rounds, streak: prevStreak });
     this.lastHeatDelta = d;
@@ -529,6 +531,221 @@
     return this.shoe;
   };
 
+  /* ── v6: 연습 모드 — 스포터 편 / 빅 플레이어 편 ─────────────
+   *  스포터 편: $25 고정으로 판을 빠르게 돌리고, 판마다 RC·TC·BP 호출(TC ≥ +2)을 채점한다.
+   *  빅 플레이어 편: 실제 Hi-Lo 로 슈를 워밍업해 TC +2.0~+5.0 핫 슈에서 시작하고,
+   *                  베팅·기본 전략·보험·퇴장(TC ≤ 0) 판단을 채점한다.
+   */
+  var PRACTICE_BANKROLL = 100000;
+  var SPOTTER_BET = 25;
+  var BP_ONLY_PRESETS = [250, 500, 1000, 2500, 5000];
+  var BP_DEFAULT_BET = 500;
+  var BP_CALL_TC = 2;         // BP 투입 기준: TC ≥ +2
+  var INSURANCE_TC = 3;       // 보험 기준: TC ≥ +3
+  var BP_WARM_MIN_TC = 2.0;   // 핫 테이블 워밍업 정확 TC 범위
+  var BP_WARM_MAX_TC = 5.0;
+  var BP_WARM_MIN_DECKS = 1.5; // 워밍업 후 최소 남은 덱
+
+  /* 스포터 편 — BP 호출 판정: hit(적중) / missed(놓침) / false(오호출) / wait(정상 대기) */
+  function shouldCallBP(tc) { return tc >= BP_CALL_TC; }
+  function bpCallVerdict(tc, called) {
+    var should = shouldCallBP(tc);
+    if (called) return should ? 'hit' : 'false';
+    return should ? 'missed' : 'wait';
+  }
+
+  /* 지금 보이는 카드 기준 실제 RC/TC (스포터 체크 정답) */
+  function spotterActual(rc, decksRemaining) {
+    var decks = Math.max(0.5, decksRemaining);
+    var tc = trueCount(rc, decksRemaining);
+    return {
+      rc: rc, decksRemaining: decks, exactTrueCount: rc / decks,
+      tc: tc, shouldCallBP: shouldCallBP(tc)
+    };
+  }
+  function spotterFormula(actual) {
+    var ex = actual.exactTrueCount;
+    return 'RC ' + (actual.rc > 0 ? '+' : '') + actual.rc +
+      ' ÷ 남은 ' + actual.decksRemaining.toFixed(1) + '덱 = ' + (ex > 0 ? '+' : '') + ex.toFixed(2) +
+      ' → TC ' + (actual.tc > 0 ? '+' : '') + actual.tc;
+  }
+  function judgeSpotterCheck(actual, guessRc, guessTc, calledBP) {
+    var rcOk = guessRc === actual.rc;
+    var tcOk = guessTc === actual.tc;
+    var bp = bpCallVerdict(actual.tc, !!calledBP);
+    var bpOk = bp === 'hit' || bp === 'wait';
+    return { rcOk: rcOk, tcOk: tcOk, bp: bp, bpOk: bpOk, allOk: rcOk && tcOk && bpOk };
+  }
+
+  /* 스포터 편 통계: RC/TC 정확도 · BP 호출(적중/놓침/오호출) · 점수 · 연속 정답 */
+  function SpotterStats(init) {
+    init = init || {};
+    this.rounds = init.rounds || 0;
+    this.rcHits = init.rcHits || 0;
+    this.tcHits = init.tcHits || 0;
+    this.bpHit = init.bpHit || 0;
+    this.bpMissed = init.bpMissed || 0;
+    this.bpFalse = init.bpFalse || 0;
+    this.bpWait = init.bpWait || 0;
+    this.score = init.score || 0;
+    this.streak = init.streak || 0;
+    this.bestStreak = init.bestStreak || 0;
+  }
+  SpotterStats.prototype.record = function (actual, guessRc, guessTc, calledBP) {
+    var j = judgeSpotterCheck(actual, guessRc, guessTc, calledBP);
+    this.rounds++;
+    if (j.rcOk) this.rcHits++;
+    if (j.tcOk) this.tcHits++;
+    if (j.bp === 'hit') this.bpHit++;
+    else if (j.bp === 'missed') this.bpMissed++;
+    else if (j.bp === 'false') this.bpFalse++;
+    else this.bpWait++;
+    this.score += (j.rcOk ? 1 : 0) + (j.tcOk ? 1 : 0) + (j.bpOk ? 1 : 0);
+    if (j.allOk) { this.streak++; if (this.streak > this.bestStreak) this.bestStreak = this.streak; }
+    else this.streak = 0;
+    return j;
+  };
+  SpotterStats.prototype.rcAccuracy = function () { return this.rounds ? this.rcHits / this.rounds * 100 : null; };
+  SpotterStats.prototype.tcAccuracy = function () { return this.rounds ? this.tcHits / this.rounds * 100 : null; };
+  SpotterStats.prototype.bpAccuracy = function () { return this.rounds ? (this.bpHit + this.bpWait) / this.rounds * 100 : null; };
+  SpotterStats.prototype.overallAccuracy = function () { return this.rounds ? this.score / (this.rounds * 3) * 100 : null; };
+  SpotterStats.prototype.toJSON = function () {
+    return { rounds: this.rounds, rcHits: this.rcHits, tcHits: this.tcHits, bpHit: this.bpHit,
+      bpMissed: this.bpMissed, bpFalse: this.bpFalse, bpWait: this.bpWait,
+      score: this.score, streak: this.streak, bestStreak: this.bestStreak };
+  };
+
+  /* 빅 플레이어 편 — 기본 전략 정석 vs 실제 선택 */
+  function expectedBasicAction(cards, upValue, available) {
+    available = available || [];
+    var has = function (a) { return available.indexOf(a) >= 0; };
+    return basicStrategy(cards, upValue, {
+      canDouble: has('double'), canSplit: has('split'), canSurrender: has('surrender')
+    });
+  }
+  function judgeBPAction(expected, actual) {
+    return { ok: expected === actual, expected: expected, actual: actual };
+  }
+  function judgeInsurance(tc, took) {
+    var expectedTake = tc >= INSURANCE_TC;
+    return { ok: (!!took) === expectedTake, expectedTake: expectedTake };
+  }
+  /* 퇴장 타이밍: left=true(빠지기) / false(계속 머무름) */
+  function judgeExitTiming(tc, left) {
+    if (left) return tc <= 0 ? 'timely' : 'early';
+    return tc <= 0 ? 'stayed' : 'stay-ok';
+  }
+
+  function BPStats(init) {
+    init = init || {};
+    this.hands = init.hands || 0;
+    this.actions = init.actions || 0;
+    this.actionHits = init.actionHits || 0;
+    this.ins = init.ins || 0;
+    this.insHits = init.insHits || 0;
+    this.exitTimely = init.exitTimely || 0;
+    this.exitEarly = init.exitEarly || 0;
+    this.exitStayed = init.exitStayed || 0;
+    this.streak = init.streak || 0;
+    this.bestStreak = init.bestStreak || 0;
+    this.net = init.net || 0;
+  }
+  BPStats.prototype.recordAction = function (expected, actual) {
+    var j = judgeBPAction(expected, actual);
+    this.actions++;
+    if (j.ok) {
+      this.actionHits++;
+      this.streak++;
+      if (this.streak > this.bestStreak) this.bestStreak = this.streak;
+    } else this.streak = 0;
+    return j;
+  };
+  BPStats.prototype.recordInsurance = function (tc, took) {
+    var j = judgeInsurance(tc, took);
+    this.ins++;
+    if (j.ok) {
+      this.insHits++;
+      this.streak++;
+      if (this.streak > this.bestStreak) this.bestStreak = this.streak;
+    } else this.streak = 0;
+    return j;
+  };
+  BPStats.prototype.recordExit = function (kind) {
+    if (kind === 'timely') this.exitTimely++;
+    else if (kind === 'early') this.exitEarly++;
+    else if (kind === 'stayed') this.exitStayed++;
+    return kind;
+  };
+  BPStats.prototype.recordNet = function (net) { this.hands++; this.net += net; };
+  BPStats.prototype.decisions = function () { return this.actions + this.ins; };
+  BPStats.prototype.accuracy = function () {
+    var n = this.decisions();
+    return n ? (this.actionHits + this.insHits) / n * 100 : null;
+  };
+  BPStats.prototype.exitTotal = function () { return this.exitTimely + this.exitEarly + this.exitStayed; };
+  BPStats.prototype.exitAccuracy = function () {
+    var n = this.exitTotal();
+    return n ? this.exitTimely / n * 100 : null;
+  };
+  BPStats.prototype.toJSON = function () {
+    return { hands: this.hands, actions: this.actions, actionHits: this.actionHits, ins: this.ins, insHits: this.insHits,
+      exitTimely: this.exitTimely, exitEarly: this.exitEarly, exitStayed: this.exitStayed,
+      streak: this.streak, bestStreak: this.bestStreak, net: this.net };
+  };
+
+  /* 빅 플레이어 편 입장: 실제 Hi-Lo 로 슈를 워밍업해 정확 TC +2.0~+5.0 이 되는 순간을 찾는다.
+   * 가짜 숫자가 아니라 실제로 딜된 카드의 RC 와 남은 덱 수로 계산된 상태다. */
+  function warmUpHotTable(table, opts) {
+    opts = opts || {};
+    var minTc = opts.minTc == null ? BP_WARM_MIN_TC : opts.minTc;
+    var maxTc = opts.maxTc == null ? BP_WARM_MAX_TC : opts.maxTc;
+    var minDecks = opts.minDecks == null ? BP_WARM_MIN_DECKS : opts.minDecks;
+    var rng = opts.rng || table.rng || Math.random;
+    var maxAttempts = opts.maxAttempts || 500;
+    var shoe = table.shoe;
+    for (var a = 0; a < maxAttempts; a++) {
+      shoe.build();
+      /* 입장 목표 TC 를 +2.0 ~ +4.65 사이에서 고르게 골라 핫 상태의 높낮이도 다양하게 */
+      var target = opts.targetTc != null ? opts.targetTc : minTc + rng() * Math.max(0, (maxTc - 0.35) - minTc);
+      var guard = 0;
+      while (guard++ < shoe.total) {
+        if (shoe.cutReached() || shoe.decksRemaining() < minDecks) break;
+        shoe.deal();
+        if (shoe.cutReached() || shoe.decksRemaining() < minDecks) break;
+        var exact = shoe.exactTrueCount();
+        if (exact >= target && exact >= minTc && exact <= maxTc) {
+          return {
+            ok: true, attempts: a + 1, runningCount: shoe.runningCount,
+            decksRemaining: shoe.decksRemaining(), exactTrueCount: exact,
+            trueCount: shoe.trueCount(), dealt: shoe.dealtCount
+          };
+        }
+      }
+    }
+    return { ok: false, attempts: maxAttempts };
+  }
+
+  /* 스포터 편 자동 딜: 기본 전략(보험은 TC ≥ +3)으로 한 판을 끝까지 진행 */
+  function autoPlayBasic(table) {
+    var r = table.round;
+    if (!r) return null;
+    var guard = 0;
+    while (r.phase === 'insurance' && guard++ < 4) {
+      var tcVis = trueCount(table.visibleCount(), table.shoe.decksRemaining());
+      table.takeInsurance(tcVis >= INSURANCE_TC);
+    }
+    guard = 0;
+    while (r.phase === 'play' && guard++ < 40) {
+      var acts = table.availableActions();
+      var h = r.currentHand();
+      if (!h) break;
+      var choice = expectedBasicAction(h.cards, rankValue(r.dealer[0].r), acts);
+      if (acts.indexOf(choice) < 0) choice = acts.indexOf('hit') >= 0 ? 'hit' : 'stand';
+      table.act(choice);
+    }
+    return r;
+  }
+
   return {
     RANKS: RANKS, SUITS: SUITS, SUIT_NAMES: SUIT_NAMES, SUIT_SYMBOLS: SUIT_SYMBOLS,
     DEFAULT_RULES: DEFAULT_RULES,
@@ -539,6 +756,16 @@
     hiLo: hiLo, trueCount: trueCount,
     makeRng: makeRng, shuffleInPlace: shuffleInPlace, buildCards: buildCards,
     Shoe: Shoe, Round: Round, Table: Table,
-    heatDelta: heatDelta, basicStrategy: basicStrategy, pairRank: pairRank
+    heatDelta: heatDelta, basicStrategy: basicStrategy, pairRank: pairRank,
+    PRACTICE_BANKROLL: PRACTICE_BANKROLL, SPOTTER_BET: SPOTTER_BET,
+    BP_ONLY_PRESETS: BP_ONLY_PRESETS, BP_DEFAULT_BET: BP_DEFAULT_BET,
+    BP_CALL_TC: BP_CALL_TC, INSURANCE_TC: INSURANCE_TC,
+    BP_WARM_MIN_TC: BP_WARM_MIN_TC, BP_WARM_MAX_TC: BP_WARM_MAX_TC, BP_WARM_MIN_DECKS: BP_WARM_MIN_DECKS,
+    shouldCallBP: shouldCallBP, bpCallVerdict: bpCallVerdict,
+    spotterActual: spotterActual, spotterFormula: spotterFormula, judgeSpotterCheck: judgeSpotterCheck,
+    SpotterStats: SpotterStats,
+    expectedBasicAction: expectedBasicAction, judgeBPAction: judgeBPAction,
+    judgeInsurance: judgeInsurance, judgeExitTiming: judgeExitTiming, BPStats: BPStats,
+    warmUpHotTable: warmUpHotTable, autoPlayBasic: autoPlayBasic
   };
 });
