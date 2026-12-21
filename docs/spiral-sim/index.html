@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나선 날개 수집기 시뮬레이터</title>
+<style>
+:root{--bg:#fafaf7;--card:#fff;--fg:#1f1f1d;--muted:#6b6a66;--line:#e3e1da;--accent:#2f6fd0;--ball:#378ADD;--esc:#E24B4A;--in:rgba(29,158,117,.16);--out:rgba(226,75,74,.10);--blade:#534AB7;--hub:#ecebe6;--c1:#2f6fd0;--c2:#d9822b}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1e;--fg:#ecebe6;--muted:#a3a19a;--line:#33322f;--accent:#6aa3ef;--ball:#5fa3ea;--esc:#f07070;--in:rgba(29,158,117,.22);--out:rgba(226,75,74,.16);--blade:#a49cf0;--hub:#2a2a28;--c1:#6aa3ef;--c2:#f0a85a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:19px;margin:36px 0 10px}h3{font-size:16px;margin:20px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.muted{color:var(--muted)}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px 28px}
+.row{display:flex;align-items:center;gap:10px}
+.row label{min-width:86px;color:var(--muted);font-size:14px}
+.row input[type=range]{flex:1}
+.row output{min-width:68px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button,select{font:inherit;font-size:14px;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--muted)}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:16px}
+.panel h3{margin:0 0 8px}
+.panel canvas{width:100%;aspect-ratio:1;display:block}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.stat{background:var(--bg);border-radius:8px;padding:6px 10px}.stat b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.stat span{font-size:12px;color:var(--muted)}
+.state{margin-top:8px;font-size:14px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.chart{width:100%;height:260px;display:block}
+.chart-lg{height:340px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}th{color:var(--muted);font-weight:500}
+.f{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border-radius:6px;padding:8px 12px;display:inline-block;margin:4px 0}
+.progress{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:10px 0 4px}.progress div{height:100%;width:0;background:var(--accent)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:10px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main>
+<h1>나선 날개 수집기 시뮬레이터</h1>
+<p class="muted">반시계 방향으로 도는 나선 날개가 바닥 위 공을 중심으로 모으는지, 바깥으로 튕겨내는지 확인합니다. 아르키메데스 나선과 로그 나선을 같은 조건에서 나란히 비교합니다.</p>
+
+<div class="card">
+  <div class="controls">
+    <div class="row"><label for="rpm">회전 속도</label><input type="range" id="rpm" min="0" max="30" step="0.1" value="10"><output id="rpmOut"></output></div>
+    <div class="row"><label for="mat">공 종류</label><select id="mat" style="flex:1"><option value="sand" selected>모래 알갱이 (미끄러짐)</option><option value="marble">구슬 (굴러감)</option><option value="custom">직접 설정</option></select></div>
+    <div class="row"><label for="mu">바닥 저항 μ</label><input type="range" id="mu" min="0.01" max="1" step="0.01" value="0.5"><output id="muOut"></output></div>
+    <div class="row"><label for="rest">튕김 e</label><input type="range" id="rest" min="0" max="0.9" step="0.05" value="0"><output id="restOut"></output></div>
+    <div class="row"><label for="nBalls">공 개수</label><input type="range" id="nBalls" min="10" max="200" step="10" value="80"><output id="nOut"></output></div>
+    <div class="row"><label for="spd">재생 배속</label><select id="spd"><option value="1">1배</option><option value="2" selected>2배</option><option value="4">4배</option><option value="8">8배</option></select></div>
+  </div>
+  <div class="btns">
+    <button id="bReset">리셋</button>
+    <button id="bAdd">공 30개 추가</button>
+    <button id="bPause">일시정지</button>
+    <button id="bSlow">속도 10%로 급감속</button>
+    <button id="bStop">급정지</button>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:var(--ball)"></span>바닥의 공</span>
+    <span><span class="sw" style="background:var(--esc)"></span>바깥으로 튄 공</span>
+    <span><span class="sw" style="background:rgba(29,158,117,.5)"></span>모이는 영역</span>
+    <span><span class="sw" style="background:rgba(226,75,74,.4)"></span>튀는 영역</span>
+    <span>허브 숫자 = 모인 공</span>
+    <span>모래: μ 0.5(미끄럼 마찰), 튕김 0 · 구슬: μ 0.02(구름 저항), 튕김 0.5</span>
+  </div>
+</div>
+
+<div class="panels">
+  <div class="card panel">
+    <h3>아르키메데스 나선 <span class="muted" style="font-weight:400">θ = k·r</span></h3>
+    <canvas id="cv-arch"></canvas>
+    <div class="stats">
+      <div class="stat"><span>임계 속도</span><b id="arch-crit">-</b></div>
+      <div class="stat"><span>바닥</span><b id="arch-left">0</b></div>
+      <div class="stat"><span>모임</span><b id="arch-in">0</b></div>
+      <div class="stat"><span>튐</span><b id="arch-out">0</b></div>
+    </div>
+    <div class="state" id="arch-state"></div>
+  </div>
+  <div class="card panel">
+    <h3>로그 나선 <span class="muted" style="font-weight:400">ψ = 일정</span></h3>
+    <canvas id="cv-log"></canvas>
+    <div class="stats">
+      <div class="stat"><span>임계 (끝~허브)</span><b id="log-crit">-</b></div>
+      <div class="stat"><span>바닥</span><b id="log-left">0</b></div>
+      <div class="stat"><span>모임</span><b id="log-in">0</b></div>
+      <div class="stat"><span>튐</span><b id="log-out">0</b></div>
+    </div>
+    <div class="state" id="log-state"></div>
+  </div>
+</div>
+
+<h2>임계 속도 그래프</h2>
+<div class="charts">
+  <div class="card"><h3 style="margin-top:0">마찰 μ에 따른 임계 속도</h3><canvas class="chart" id="chMu"></canvas><p class="muted" style="font-size:13px;margin:6px 0 0">세로 점선은 현재 μ, 가로 점선은 현재 회전 속도입니다. 가로선이 곡선보다 아래에 있으면 공이 모입니다.</p></div>
+  <div class="card"><h3 style="margin-top:0">반지름에 따른 임계 속도 (현재 μ)</h3><canvas class="chart" id="chR"></canvas><p class="muted" style="font-size:13px;margin:6px 0 0">회전 속도선과 로그 나선 곡선이 만나는 지점이 경계 반지름 r*입니다.</p></div>
+  <div class="card"><h3 style="margin-top:0">반지름에 따른 날개 각도 ψ</h3><canvas class="chart" id="chPsi"></canvas><p class="muted" style="font-size:13px;margin:6px 0 0">0°는 반지름 방향으로 곧게 선 날개, 90°는 원주 방향으로 누운 날개입니다.</p></div>
+  <div class="card"><h3 style="margin-top:0">마찰계수별 임계 속도 표</h3><div id="critTable"></div></div>
+</div>
+
+<h2>속도 스윕 시뮬레이션</h2>
+<div class="card">
+  <p class="muted" style="margin-top:0">현재 μ에서 회전 속도를 바꿔 가며 두 나선을 각각 끝까지 돌려 보고, 모인 공과 튄 공의 비율을 그립니다. 점선 세로선은 이론 임계값입니다(파랑: 아르키메데스, 주황 점선: 로그 나선 끝, 주황 일점쇄선: 로그 나선 허브).</p>
+  <div class="row" style="gap:16px;flex-wrap:wrap">
+    <span class="row"><label for="swStep" style="min-width:auto">rpm 간격</label><select id="swStep"><option value="2">2</option><option value="1" selected>1</option><option value="0.5">0.5</option><option value="0.25">0.25</option></select></span>
+    <span class="row"><label for="swBalls" style="min-width:auto">공 개수</label><select id="swBalls"><option value="40">40</option><option value="60" selected>60</option><option value="100">100</option></select></span>
+    <button id="bSweep">스윕 실행</button>
+    <span id="swStatus" class="muted" style="font-size:14px"></span>
+  </div>
+  <div class="progress"><div id="swBar"></div></div>
+  <canvas class="chart chart-lg" id="chSweep"></canvas>
+</div>
+
+<h2>원리</h2>
+<div class="card">
+  <p style="margin-top:0">날개와 함께 도는 회전 좌표계에서 보면, 날개에 붙어 밀려가는 공에는 날개를 따라가는 방향으로 두 힘만 남습니다. 날개의 수직항력과 코리올리 힘은 날개 방향 성분이 없기 때문입니다.</p>
+  <ul>
+    <li><b>원심력 성분</b> Ω²·r·cosψ: 바깥쪽으로 작용하며, 속도의 제곱에 비례합니다.</li>
+    <li><b>바닥 마찰 성분</b> μ·g·sinψ: 공은 회전 방향으로 끌려가고 바닥 마찰은 그 반대로 작용합니다. 날개가 기울어져 있어 이 마찰 일부가 날개를 따라 <b>안쪽</b>으로 향합니다. 속도와 무관하게 일정합니다.</li>
+  </ul>
+  <div class="f">안으로 모이는 조건:  Ω &lt; Ω<sub>c</sub>(r) = √( μ · g · tanψ(r) / r )</div>
+  <p>ψ는 날개가 반지름 방향에서 기울어진 각도이고, 날개 곡선 θ(r)에 대해 tanψ = r·dθ/dr 입니다. 마찰은 일정하고 원심력은 Ω²로 커지므로, 어떤 날개든 충분히 빨리 돌리면 반드시 공이 튕겨 나갑니다. 날개 모양이 결정하는 것은 그 한계가 <b>어디서, 어떻게</b> 오느냐입니다.</p>
+  <h3>모래 알갱이와 구슬의 차이</h3>
+  <p>식의 μ는 "바닥이 공의 움직임을 얼마나 붙잡느냐"입니다. 모래 알갱이는 바닥에서 <b>미끄러지므로</b> 미끄럼 마찰(μ ≈ 0.5)이 그대로 들어갑니다. 구슬은 <b>굴러가므로</b> 훨씬 작은 구름 저항(μ ≈ 0.01~0.03)만 받습니다. 임계 속도는 √μ에 비례하므로 구슬의 임계 속도는 모래의 약 1/5이고, 같은 속도로 돌려도 구슬만 튀어 나갈 수 있습니다. 구슬은 날개에 맞으면 튕기기도 하는데(튕김 e), 이 모델은 구슬의 회전 관성(2/5·m·r²)까지는 넣지 않은 근사입니다.</p>
+  <p class="muted">회전 방향도 중요합니다. 날개 끝이 말린 방향(여기서는 반시계)으로 돌려야 안으로 쓸어 담고, 반대로 돌리면 속도와 상관없이 바깥으로 밀어냅니다.</p>
+</div>
+
+<h2>아르키메데스 나선</h2>
+<div class="card">
+  <div class="f">θ = k · (r − r<sub>허브</sub>)   →   tanψ = k·r   →   Ω<sub>c</sub> = √( μ · g · k )</div>
+  <p>반지름이 각도에 정비례해서 늘어나는 나선입니다. 한 바퀴마다 같은 간격으로 벌어지며, 레코드판의 홈이나 둘둘 말아 놓은 호스가 이런 모양입니다.</p>
+  <ul>
+    <li><b>날개 각도가 바깥으로 갈수록 커집니다.</b> 이 설계(90° 감김)에서는 허브 쪽이 약 21°로 비교적 곧게 서 있고, 끝은 약 63°로 원주 방향에 가깝게 눕습니다.</li>
+    <li>원심력은 r에 비례해 커지는데, 날개도 그만큼 누우면서 버티는 힘(tanψ = k·r)이 같은 비율로 커집니다. 둘이 정확히 상쇄되어 <b>임계 속도가 반지름과 무관한 단 하나의 값</b>이 됩니다.</li>
+    <li>그래서 동작이 이분법적입니다. 임계 속도 아래에서는 전부 모이고, 넘으면 날개에 닿은 공이 전부 바깥으로 쓸려 나갑니다.</li>
+    <li>장점은 날개 전체의 성능이 균일해서 "가장 약한 지점"이 없다는 것입니다. 같은 감김 각도라면 수집 가능한 최고 속도가 날개 끝 기준으로 가장 높게 나옵니다.</li>
+  </ul>
+</div>
+
+<h2>로그 나선</h2>
+<div class="card">
+  <div class="f">θ = T · ln( r / r<sub>허브</sub> )   →   tanψ = T (일정)   →   Ω<sub>c</sub>(r) = √( μ · g · T / r )</div>
+  <p>반지름이 각도에 대해 지수적으로 늘어나는 나선으로, "등각 나선"이라고도 합니다. 어느 배율로 확대하거나 축소해도 같은 모양(자기상사)이라서 앵무조개 껍데기, 태풍, 은하의 팔에서 볼 수 있습니다.</p>
+  <ul>
+    <li><b>날개 각도가 어디서나 같습니다.</b> 같은 90° 감김이면 약 44°입니다.</li>
+    <li>각도는 일정한데 원심력은 r에 비례하므로 임계 속도가 1/√r로 떨어집니다. <b>날개 끝이 가장 먼저 한계에 도달합니다.</b></li>
+    <li>그래서 동작이 점진적입니다. 속도를 올리면 경계 반지름 r* = μ·g·T / Ω² 바깥의 공부터 새고, r*가 허브까지 줄어들면 전부 튑니다.</li>
+    <li>장점은 허브 근처를 더 기울여 두었기 때문에 중심부에서는 아르키메데스보다 훨씬 빠른 속도까지 버틴다는 것입니다. 반대로 날개 끝은 더 약합니다.</li>
+  </ul>
+</div>
+
+<h2>비교</h2>
+<div class="card"><div id="cmpTable"></div></div>
+
+<h2>설계 팁과 모델의 한계</h2>
+<div class="card">
+  <ul style="margin-top:0">
+    <li><b>안정적으로 모으려면</b> 아르키메데스 나선을 쓰고, 임계 속도의 60~80%로 돌리세요.</li>
+    <li><b>더 빨리 돌리고 싶다면</b> 날개를 더 많이 감으세요(k 증가). 마찰이 큰 바닥을 써도 됩니다. 다만 날개가 누울수록 한 바퀴에 끌어들이는 거리가 줄어듭니다.</li>
+    <li><b>바깥 공을 일부러 걸러내고 싶다면</b> 로그 나선이 유리합니다. 속도로 "어느 반지름까지 모을지"를 조절할 수 있습니다.</li>
+    <li>이 시뮬레이션은 <b>공끼리의 충돌, 날개 면의 마찰, 공의 회전(구름)</b>을 무시합니다. 공이 날개를 따라 미끄러지는 속도도 마찰 방향에 영향을 주기 때문에, 실제 경계는 이론값보다 약간 낮게 나올 수 있습니다.</li>
+    <li>게임 엔진이 마찰을 속도에 비례하는 감쇠(drag)로 처리한다면 조건은 Ω &lt; c·tanψ가 됩니다. 이 경우 각도가 작은 허브 쪽이 먼저 한계에 걸리는데, 아르키메데스 나선이 특히 그렇습니다.</li>
+  </ul>
+</div>
+</main>
+
+<script>
+const G=9.8;
+const GEO={rHub:1,rOut:5,nB:4,wrap:Math.PI/2,nSeg:40,ballR:0.08,bladeHalf:0.06};
+GEO.contact=GEO.ballR+GEO.bladeHalf;GEO.dr=(GEO.rOut-GEO.rHub)/GEO.nSeg;
+const SPIRALS={
+  arch:{key:'arch',name:'아르키메데스 나선',k:GEO.wrap/(GEO.rOut-GEO.rHub),theta(r){return this.k*(r-GEO.rHub)},tanPsi(r){return this.k*r}},
+  log:{key:'log',name:'로그 나선',T:GEO.wrap/Math.log(GEO.rOut/GEO.rHub),theta(r){return this.T*Math.log(r/GEO.rHub)},tanPsi(r){return this.T}}
+};
+const $=id=>document.getElementById(id);
+const toRpm=w=>w*60/(2*Math.PI),toOmega=n=>n*2*Math.PI/60;
+const critOmega=(sp,r,mu)=>Math.sqrt(mu*G*sp.tanPsi(r)/r);
+const critRpm=(sp,r,mu)=>toRpm(critOmega(sp,r,mu));
+const rangeArr=(a,b,s)=>{const r=[];for(let x=a;x<=b+1e-9;x+=s)r.push(+x.toFixed(4));return r;};
+function rStar(sp,om,mu){if(om<=0)return Infinity;if(sp.key==='arch')return om*om<mu*G*sp.k?Infinity:0;return mu*G*sp.T/(om*om);}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+class Sim{
+  constructor(sp){this.sp=sp;const N=GEO.nSeg+1;this.rs=new Float64Array(N);this.th=new Float64Array(N);
+    for(let i=0;i<N;i++){const r=GEO.rHub+i*GEO.dr;this.rs[i]=r;this.th[i]=sp.theta(r);}
+    this.P=new Float64Array(GEO.nB*N*2);this.balls=[];this.phase=0;this.t=0;this.nIn=0;this.nOut=0;}
+  reset(n,seed){this.rand=mulberry32(seed);this.balls=[];this.phase=0;this.t=0;this.nIn=0;this.nOut=0;this.blades();this.spawn(n);}
+  blades(){const N=GEO.nSeg+1;for(let b=0;b<GEO.nB;b++){const off=this.phase+b*2*Math.PI/GEO.nB;for(let i=0;i<N;i++){const a=off+this.th[i],k=(b*N+i)*2;this.P[k]=this.rs[i]*Math.cos(a);this.P[k+1]=this.rs[i]*Math.sin(a);}}}
+  seg(x,y,b,i){const N=GEO.nSeg+1,k=(b*N+i)*2,ax=this.P[k],ay=this.P[k+1],ex=this.P[k+2]-ax,ey=this.P[k+3]-ay;
+    let t=((x-ax)*ex+(y-ay)*ey)/(ex*ex+ey*ey);t=t<0?0:t>1?1:t;this.qx=ax+t*ex;this.qy=ay+t*ey;this.ex=ex;this.ey=ey;return Math.hypot(x-this.qx,y-this.qy);}
+  range(r,pad){return[Math.max(0,Math.floor((r-pad-GEO.rHub)/GEO.dr)),Math.min(GEO.nSeg-1,Math.floor((r+pad-GEO.rHub)/GEO.dr))];}
+  minDist(x,y){const[i0,i1]=this.range(Math.hypot(x,y),0.3);let m=Infinity;for(let b=0;b<GEO.nB;b++)for(let i=i0;i<=i1;i++)m=Math.min(m,this.seg(x,y,b,i));return m;}
+  spawn(n){this.blades();const r1=GEO.rHub+0.4,r2=GEO.rOut-0.2;let made=0,tries=0;
+    while(made<n&&tries<n*80){tries++;const r=Math.sqrt(this.rand()*(r2*r2-r1*r1)+r1*r1),a=this.rand()*2*Math.PI,x=r*Math.cos(a),y=r*Math.sin(a);
+      if(this.minDist(x,y)<0.25)continue;let ok=true;
+      for(const o of this.balls){if(o.s===0&&Math.hypot(o.x-x,o.y-y)<2*GEO.ballR+0.03){ok=false;break;}}
+      if(!ok)continue;this.balls.push({x,y,vx:0,vy:0,s:0});made++;}}
+  step(dt,om,mu,e=0){this.phase+=om*dt;this.t+=dt;this.blades();const dec=mu*G*dt,C=GEO.contact;
+    for(const o of this.balls){if(o.s===1||o.s===3)continue;
+      const sp=Math.hypot(o.vx,o.vy);if(sp<=dec){o.vx=0;o.vy=0;}else{const f=(sp-dec)/sp;o.vx*=f;o.vy*=f;}
+      o.x+=o.vx*dt;o.y+=o.vy*dt;
+      if(o.s===0){const[i0,i1]=this.range(Math.hypot(o.x,o.y),C);
+        for(let b=0;b<GEO.nB;b++)for(let i=i0;i<=i1;i++){const d=this.seg(o.x,o.y,b,i);if(d<C){let nx,ny;
+          if(d>1e-9){nx=(o.x-this.qx)/d;ny=(o.y-this.qy)/d;}else{const l=Math.hypot(this.ex,this.ey);nx=-this.ey/l;ny=this.ex/l;}
+          o.x=this.qx+nx*C;o.y=this.qy+ny*C;const vbx=-om*this.qy,vby=om*this.qx,vn=(o.vx-vbx)*nx+(o.vy-vby)*ny;
+          if(vn<0){o.vx-=(1+e)*vn*nx;o.vy-=(1+e)*vn*ny;}}}
+        const r=Math.hypot(o.x,o.y);
+        if(r<GEO.rHub+GEO.ballR+0.03){o.s=1;this.nIn++;o.vx=o.vy=0;}
+        else if(r>GEO.rOut+0.1){o.s=2;this.nOut++;}
+      }else if(o.s===2&&Math.hypot(o.x,o.y)>GEO.rOut+0.8){o.s=3;o.vx=o.vy=0;}}}
+  get active(){let n=0;for(const o of this.balls)if(o.s===0)n++;return n;}
+}
+
+let C={};
+function loadColors(){const s=getComputedStyle(document.documentElement),v=n=>s.getPropertyValue(n).trim();
+  C={fg:v('--fg'),muted:v('--muted'),line:v('--line'),card:v('--card'),ball:v('--ball'),esc:v('--esc'),inz:v('--in'),out:v('--out'),blade:v('--blade'),hub:v('--hub'),c1:v('--c1'),c2:v('--c2'),accent:v('--accent')};}
+loadColors();
+
+const panels=['arch','log'].map(key=>({key,sim:new Sim(SPIRALS[key]),cv:$('cv-'+key)}));
+const P=()=>({rpm:+$('rpm').value,mu:+$('mu').value,om:toOmega(+$('rpm').value)});
+const E=()=>+$('rest').value;
+function resetAll(){const seed=(Math.random()*1e9)|0,n=+$('nBalls').value;panels.forEach(p=>p.sim.reset(n,seed));}
+function addBalls(){panels.forEach(p=>p.sim.spawn(30));}
+
+function drawPanel(p,om,mu){const cv=p.cv,dpr=window.devicePixelRatio||1,w=cv.clientWidth;
+  if(cv.width!==Math.round(w*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(w*dpr);}
+  const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,w);
+  const S=w/2/6,cx=w/2,cy=w/2,X=x=>cx+S*x,Y=y=>cy-S*y,TAU=Math.PI*2;
+  const rs=rStar(p.sim.sp,om,mu),rc=Math.max(GEO.rHub,Math.min(GEO.rOut,rs));
+  ctx.fillStyle=C.out;ctx.beginPath();ctx.arc(cx,cy,GEO.rOut*S,0,TAU);ctx.arc(cx,cy,rc*S,0,TAU,true);ctx.fill();
+  ctx.fillStyle=C.inz;ctx.beginPath();ctx.arc(cx,cy,rc*S,0,TAU);ctx.fill();
+  ctx.setLineDash([4,4]);ctx.strokeStyle=C.muted;ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,GEO.rOut*S,0,TAU);ctx.stroke();ctx.setLineDash([]);
+  const br=Math.max(2,GEO.ballR*S);
+  for(const o of p.sim.balls){if(o.s===1)continue;ctx.fillStyle=o.s===0?C.ball:C.esc;ctx.beginPath();ctx.arc(X(o.x),Y(o.y),br,0,TAU);ctx.fill();}
+  ctx.strokeStyle=C.blade;ctx.lineWidth=Math.max(3,GEO.bladeHalf*2*S);ctx.lineCap='round';ctx.lineJoin='round';
+  const N=GEO.nSeg+1,Pt=p.sim.P;
+  for(let b=0;b<GEO.nB;b++){ctx.beginPath();for(let i=0;i<N;i++){const k=(b*N+i)*2;if(i)ctx.lineTo(X(Pt[k]),Y(Pt[k+1]));else ctx.moveTo(X(Pt[k]),Y(Pt[k+1]));}ctx.stroke();}
+  ctx.fillStyle=C.hub;ctx.strokeStyle=C.fg;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(cx,cy,GEO.rHub*S,0,TAU);ctx.fill();ctx.stroke();
+  ctx.fillStyle=C.fg;ctx.font='600 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.sim.nIn,cx,cy);
+  ctx.font='12px system-ui';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle=C.muted;ctx.fillText('회전: 반시계',8,8);}
+
+function updStats(p,rpm,om,mu){const k=p.key,sp=p.sim.sp,s=p.sim;
+  $(k+'-left').textContent=s.active;$(k+'-in').textContent=s.nIn;$(k+'-out').textContent=s.nOut;
+  const rs=rStar(sp,om,mu);let st;
+  if(k==='arch'){const c=critRpm(sp,GEO.rOut,mu);$(k+'-crit').textContent=c.toFixed(1)+' rpm';
+    st=rpm===0?'정지 상태입니다.':rpm<c?`임계 속도의 ${Math.round(rpm/c*100)}%입니다. 날개 전체에서 공이 모입니다.`:`임계 속도를 ${Math.round((rpm/c-1)*100)}% 넘었습니다. 날개에 닿은 공이 모두 바깥으로 쓸려 나갑니다.`;}
+  else{const lo=critRpm(sp,GEO.rOut,mu),hi=critRpm(sp,GEO.rHub,mu);$(k+'-crit').textContent=lo.toFixed(1)+'~'+hi.toFixed(1);
+    st=rpm===0?'정지 상태입니다.':rs>=GEO.rOut?'날개 끝까지 모두 모이는 속도입니다.':rs<=GEO.rHub?'허브 근처까지 전부 튀는 속도입니다.':`경계 반지름 r* = ${rs.toFixed(2)} m입니다. 이보다 바깥의 공은 튑니다.`;}
+  $(k+'-state').textContent=st;}
+
+function lineChart(cv,o){const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  const m={l:48,r:12,t:12,b:40},pw=w-m.l-m.r,ph=h-m.t-m.b,X=x=>m.l+(x-o.x0)/(o.x1-o.x0)*pw,Y=y=>m.t+ph-(y-o.y0)/(o.y1-o.y0)*ph;
+  ctx.font='12px system-ui';ctx.lineWidth=1;ctx.strokeStyle=C.line;ctx.fillStyle=C.muted;
+  ctx.textAlign='center';ctx.textBaseline='top';
+  for(const x of o.xt){ctx.beginPath();ctx.moveTo(X(x),m.t);ctx.lineTo(X(x),m.t+ph);ctx.stroke();ctx.fillText(x,X(x),m.t+ph+5);}
+  ctx.textAlign='right';ctx.textBaseline='middle';
+  for(const y of o.yt){ctx.beginPath();ctx.moveTo(m.l,Y(y));ctx.lineTo(m.l+pw,Y(y));ctx.stroke();ctx.fillText(y,m.l-6,Y(y));}
+  ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(o.xl,m.l+pw/2,h-2);
+  ctx.save();ctx.translate(12,m.t+ph/2);ctx.rotate(-Math.PI/2);ctx.textBaseline='middle';ctx.fillText(o.yl,0,0);ctx.restore();
+  ctx.save();ctx.beginPath();ctx.rect(m.l,m.t,pw,ph);ctx.clip();
+  for(const v of o.v||[]){ctx.strokeStyle=v.c;ctx.setLineDash(v.d||[4,4]);ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(X(v.x),m.t);ctx.lineTo(X(v.x),m.t+ph);ctx.stroke();}
+  for(const v of o.hl||[]){ctx.strokeStyle=v.c;ctx.setLineDash(v.d||[4,4]);ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(m.l,Y(v.y));ctx.lineTo(m.l+pw,Y(v.y));ctx.stroke();}
+  for(const s of o.s){ctx.strokeStyle=s.c;ctx.setLineDash(s.d||[]);ctx.lineWidth=s.w||2;ctx.beginPath();let pen=false;
+    for(let i=0;i<s.x.length;i++){const y=s.y[i];if(y==null||!isFinite(y)){pen=false;continue;}if(pen)ctx.lineTo(X(s.x[i]),Y(y));else ctx.moveTo(X(s.x[i]),Y(y));pen=true;}ctx.stroke();
+    if(s.dots){ctx.setLineDash([]);ctx.fillStyle=s.c;for(let i=0;i<s.x.length;i++){const y=s.y[i];if(y==null)continue;ctx.beginPath();ctx.arc(X(s.x[i]),Y(y),2.5,0,Math.PI*2);ctx.fill();}}}
+  ctx.restore();ctx.setLineDash([]);
+  const L=o.s.filter(s=>s.l);
+  if(L.length){ctx.font='12px system-ui';const lw=Math.max(...L.map(s=>ctx.measureText(s.l).width))+40,lh=L.length*16+8;
+    const lx=o.legend==='left'?m.l+6:m.l+pw-lw-6,ly=o.legend==='mid'?m.t+ph/2-lh/2:m.t+6;
+    ctx.globalAlpha=.9;ctx.fillStyle=C.card;ctx.fillRect(lx,ly,lw,lh);ctx.globalAlpha=1;
+    L.forEach((s,i)=>{const yy=ly+12+i*16;ctx.strokeStyle=s.c;ctx.setLineDash(s.d||[]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(lx+6,yy);ctx.lineTo(lx+26,yy);ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle=C.fg;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(s.l,lx+32,yy);});}
+  if(o.msg){ctx.fillStyle=C.muted;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='14px system-ui';ctx.fillText(o.msg,m.l+pw/2,m.t+ph/2);}}
+
+function drawTheory(){const {rpm,mu}=P(),A=SPIRALS.arch,Lg=SPIRALS.log;
+  const mus=rangeArr(0.01,1,0.01),rs=rangeArr(1,5,0.02),yt=[0,5,10,15,20,25,30];
+  lineChart($('chMu'),{x0:0,x1:1,y0:0,y1:30,xt:[0,0.2,0.4,0.6,0.8,1],yt,xl:'바닥 마찰 μ',yl:'임계 속도 [rpm]',legend:'left',
+    s:[{x:mus,y:mus.map(m=>critRpm(A,GEO.rOut,m)),c:C.c1,l:'아르키메데스'},{x:mus,y:mus.map(m=>critRpm(Lg,GEO.rOut,m)),c:C.c2,l:'로그 (날개 끝)'},{x:mus,y:mus.map(m=>critRpm(Lg,GEO.rHub,m)),c:C.c2,d:[6,4],l:'로그 (허브)'}],
+    v:[{x:mu,c:C.muted,d:[3,3]}],hl:[{y:rpm,c:C.muted,d:[3,3]}]});
+  lineChart($('chR'),{x0:1,x1:5,y0:0,y1:30,xt:[1,2,3,4,5],yt,xl:'반지름 r [m]',yl:'임계 속도 [rpm]',
+    s:[{x:rs,y:rs.map(r=>critRpm(A,r,mu)),c:C.c1,l:'아르키메데스'},{x:rs,y:rs.map(r=>critRpm(Lg,r,mu)),c:C.c2,l:'로그'}],hl:[{y:rpm,c:C.muted,d:[3,3]}]});
+  lineChart($('chPsi'),{x0:1,x1:5,y0:0,y1:90,xt:[1,2,3,4,5],yt:[0,15,30,45,60,75,90],xl:'반지름 r [m]',yl:'날개 각도 ψ [°]',legend:'left',
+    s:[{x:rs,y:rs.map(r=>Math.atan(A.tanPsi(r))*180/Math.PI),c:C.c1,l:'아르키메데스'},{x:rs,y:rs.map(r=>Math.atan(Lg.tanPsi(r))*180/Math.PI),c:C.c2,l:'로그'}]});}
+
+function updTables(){const mu=+$('mu').value,A=SPIRALS.arch,Lg=SPIRALS.log;
+  let h='<table><tr><th>μ</th><th>아르키메데스</th><th>로그 (끝)</th><th>로그 (허브)</th></tr>';
+  for(const mm of [0.02,0.05,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1]){const cur=Math.abs(mm-mu)<0.006;
+    h+=`<tr${cur?' style="font-weight:600;color:var(--accent)"':''}><td>${mm}${mm===0.02?' (구슬)':mm===0.5?' (모래)':''}</td><td>${critRpm(A,5,mm).toFixed(1)} rpm</td><td>${critRpm(Lg,5,mm).toFixed(1)} rpm</td><td>${critRpm(Lg,1,mm).toFixed(1)} rpm</td></tr>`;}
+  $('critTable').innerHTML=h+'</table>';
+  const deg=x=>(Math.atan(x)*180/Math.PI).toFixed(0)+'°';
+  $('cmpTable').innerHTML=`<table><tr><th></th><th>아르키메데스 나선</th><th>로그 나선</th></tr>
+  <tr><td>곡선 식</td><td>θ = k·r</td><td>θ = T·ln r</td></tr>
+  <tr><td>날개 각도 ψ</td><td>${deg(A.tanPsi(1))} (허브) → ${deg(A.tanPsi(5))} (끝)</td><td>${deg(Lg.T)} (일정)</td></tr>
+  <tr><td>임계 속도 (μ = ${mu.toFixed(2)})</td><td>${critRpm(A,5,mu).toFixed(1)} rpm, 어디서나 같음</td><td>끝 ${critRpm(Lg,5,mu).toFixed(1)} ~ 허브 ${critRpm(Lg,1,mu).toFixed(1)} rpm</td></tr>
+  <tr><td>임계를 넘으면</td><td>날개에 닿은 공이 한꺼번에 튐</td><td>바깥부터 점점 샘 (r* = μgT/Ω²)</td></tr>
+  <tr><td>가장 약한 곳</td><td>없음 (균일)</td><td>날개 끝</td></tr>
+  <tr><td>모양 특징</td><td>감긴 간격이 일정</td><td>확대해도 같은 모양 (자기상사)</td></tr>
+  <tr><td>어울리는 용도</td><td>전부 확실하게 모으기</td><td>속도로 수집 반경 조절, 걸러내기</td></tr></table>`;}
+
+let sweepJob=null,lastSweep=null;
+function drawSweep(job){const base={x0:0,x1:30,y0:0,y1:100,xt:[0,5,10,15,20,25,30],yt:[0,25,50,75,100],xl:'회전 속도 [rpm]',yl:'공 비율 [%]'};
+  if(!job){lineChart($('chSweep'),{...base,s:[],msg:'스윕 실행 버튼을 누르세요'});return;}
+  const A=SPIRALS.arch,Lg=SPIRALS.log,mu=job.mu,x=job.rpms,R=job.res;
+  lineChart($('chSweep'),{...base,legend:'mid',
+    s:[{x,y:R.arch.in,c:C.c1,l:'아르키메데스: 모임',dots:true},{x,y:R.arch.out,c:C.c1,d:[6,4],l:'아르키메데스: 튐'},{x,y:R.log.in,c:C.c2,l:'로그: 모임',dots:true},{x,y:R.log.out,c:C.c2,d:[6,4],l:'로그: 튐'}],
+    v:[{x:critRpm(A,5,mu),c:C.c1,d:[2,3]},{x:critRpm(Lg,5,mu),c:C.c2,d:[2,3]},{x:critRpm(Lg,1,mu),c:C.c2,d:[8,3,2,3]}]});}
+
+function runSweep(){if(sweepJob)sweepJob.cancel=true;
+  const mu=+$('mu').value,e=E(),st=+$('swStep').value,n=+$('swBalls').value,rpms=rangeArr(st,30,st);
+  const jobs=[];for(const key of ['arch','log'])for(let i=0;i<rpms.length;i++)jobs.push({key,i});
+  const job={cancel:false,mu,rpms,res:{arch:{in:[],out:[]},log:{in:[],out:[]}}};sweepJob=job;lastSweep=job;
+  let ji=0,sim=null,tmax=0;const dt=0.003;$('bSweep').textContent='다시 실행';
+  function tick(){if(job.cancel)return;const t0=performance.now();
+    while(performance.now()-t0<25){
+      if(!sim){if(ji>=jobs.length){$('swStatus').textContent=`완료 (μ = ${mu.toFixed(2)}, 튕김 ${e.toFixed(2)}, 공 ${n}개)`;$('swBar').style.width='100%';drawSweep(job);sweepJob=null;return;}
+        const j=jobs[ji];sim=new Sim(SPIRALS[j.key]);sim.reset(n,777);tmax=Math.min(60,Math.max(15,3*60/rpms[j.i]));}
+      const j=jobs[ji],om=toOmega(rpms[j.i]);
+      for(let k=0;k<100;k++){sim.step(dt,om,mu,e);if(sim.t>=tmax||sim.active===0)break;}
+      if(sim.t>=tmax||sim.active===0){const tot=sim.balls.length||1;
+        job.res[j.key].in[j.i]=100*sim.nIn/tot;job.res[j.key].out[j.i]=100*sim.nOut/tot;sim=null;ji++;
+        $('swBar').style.width=(100*ji/jobs.length)+'%';
+        $('swStatus').textContent=`${SPIRALS[j.key].name} ${rpms[j.i]} rpm 완료 (${ji}/${jobs.length})`;drawSweep(job);}}
+    setTimeout(tick,0);}
+  $('swStatus').textContent='계산 중...';$('swBar').style.width='0';tick();}
+
+function updOutputs(){$('rpmOut').textContent=(+$('rpm').value).toFixed(1)+' rpm';$('muOut').textContent=(+$('mu').value).toFixed(2);$('restOut').textContent=(+$('rest').value).toFixed(2);$('nOut').textContent=$('nBalls').value+'개';}
+['rpm','mu'].forEach(id=>$(id).addEventListener('input',()=>{updOutputs();drawTheory();updTables();}));
+$('nBalls').addEventListener('input',updOutputs);
+const MATS={sand:{mu:0.5,e:0},marble:{mu:0.02,e:0.5}};
+$('mat').addEventListener('change',()=>{const m=MATS[$('mat').value];if(!m)return;$('mu').value=m.mu;$('rest').value=m.e;updOutputs();drawTheory();updTables();resetAll();});
+['mu','rest'].forEach(id=>$(id).addEventListener('input',()=>{$('mat').value='custom';}));
+$('rest').addEventListener('input',updOutputs);
+const setRpm=v=>{$('rpm').value=v;updOutputs();drawTheory();updTables();};
+$('bSlow').onclick=()=>setRpm(Math.round(+$("rpm").value)/10);
+$('bStop').onclick=()=>setRpm(0);
+$('nBalls').addEventListener('change',resetAll);
+$('bReset').onclick=resetAll;$('bAdd').onclick=addBalls;
+let paused=false;$('bPause').onclick=()=>{paused=!paused;$('bPause').textContent=paused?'재생':'일시정지';};
+$('bSweep').onclick=runSweep;
+window.addEventListener('resize',()=>{drawTheory();drawSweep(lastSweep);});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{loadColors();drawTheory();drawSweep(lastSweep);});
+
+let last=null;
+function frame(t){const {rpm,mu,om}=P();
+  if(last!==null&&!paused){const dtF=Math.min(0.05,(t-last)/1000)*(+$('spd').value),n=Math.max(1,Math.ceil(dtF/0.002)),h=dtF/n;
+    for(const p of panels)for(let i=0;i<n;i++)p.sim.step(h,om,mu,E());}
+  last=t;for(const p of panels){drawPanel(p,om,mu);updStats(p,rpm,om,mu);}requestAnimationFrame(frame);}
+updOutputs();resetAll();drawTheory();updTables();drawSweep(null);requestAnimationFrame(frame);
+</script>
+</body>
+</html>
