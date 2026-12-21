@@ -323,10 +323,11 @@ function newRealTable(seed, decks) {
   var js = fs.readFileSync(path.join(base, 'script.js'), 'utf8');
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
-  /* 캐시 쿼리 v=11 (v11 반영) */
-  ['style.css?v=11', 'engine.js?v=11', 'script.js?v=11', 'intro.mp4?v=11', 'intro-poster.jpg?v=11'].forEach(function (q) {
+  /* 캐시 쿼리 v=12 (v12 반영) */
+  ['style.css?v=12', 'engine.js?v=12', 'script.js?v=12', 'intro.mp4?v=12', 'intro-poster.jpg?v=12'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
+  eq(html.indexOf('?v=11'), -1, 'index.html: v=11 캐시 쿼리 없음');
   eq(html.indexOf('?v=10'), -1, 'index.html: v=10 캐시 쿼리 없음');
   eq(html.indexOf('?v=9'), -1, 'index.html: v=9 캐시 쿼리 없음');
   eq(html.indexOf('?v=8'), -1, 'index.html: v=8 캐시 쿼리 없음');

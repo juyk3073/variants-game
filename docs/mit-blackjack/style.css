@@ -1023,6 +1023,14 @@ body { height: 100dvh; }
 }
 .ending-cue.on { opacity: 1; transform: none; }
 
+/* v12: 백오프 정산 1줄 상태 — 원금 보존 · 학교 복귀 / 원금 미달 · 알바 엔딩 */
+.end-outcome {
+  width: fit-content; max-width: 100%; margin: -4px auto 12px; padding: 5px 12px;
+  border: 1px solid #4a3630; border-radius: 999px; background: #180f10;
+  font-family: var(--serif); font-size: 11.5px; letter-spacing: 1px; line-height: 1.3;
+  color: #e8c988; text-align: center; word-break: keep-all;
+}
+
 /* 정산 화면: 결말 영상 다시 보기 작은 버튼 */
 .end-replay {
   display: block; margin: 10px auto 2px; padding: 6px 12px; border-radius: 999px;

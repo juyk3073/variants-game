@@ -25,8 +25,8 @@
     pr: { date: '', bp: null }
   };
   var intro = { raf: 0, advanceTimer: 0 };
-  /* v11: 결말 영상 (목표 달성 · 백오프 · 파산) */
-  var ending = { open: false, reason: null, raf: 0, timer: 0, closeTimer: 0 };
+  /* v11: 결말 영상 (v12: 목표 달성 · 백오프 원금 보존/미달 · 파산) */
+  var ending = { open: false, reason: null, info: null, raf: 0, timer: 0, closeTimer: 0 };
   var BET_PRESETS = [
     { v: 25, tag: '스포터' },
     { v: 250 },
@@ -979,8 +979,8 @@
     else if (t.bankrupt) { G.phase = 'ended'; G.note = '뱅크롤 소진 — ' + money(t.bankroll); }
     if (G.phase === 'ended') {
       recordSession(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
-      /* v11: 솔로 플레이도 백오프·파산이면 결말 영상 재생 */
-      startEnding(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
+      /* v11: 솔로 플레이도 백오프·파산이면 결말 영상 재생 (v12: 백오프는 원금 보존/미달 분기) */
+      startEnding(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke', t.bankroll, t.startBankroll);
     }
 
     if (t.bankroll < t.minBet) { G.bet = 0; }
@@ -1062,7 +1062,7 @@
         recordSession('backoff');
         render();
         Snd.warn();
-        if (!startEnding('backoff')) showEnd(); /* v11: 결말 영상 → 정산 */
+        if (!startEnding('backoff', G.table.bankroll, G.table.startBankroll)) showEnd(); /* v11: 결말 영상 → 정산 (v12: 원금 보존/미달 분기) */
         return;
       }
     }
@@ -1124,7 +1124,8 @@
     if (G.phase === 'ended') {
       recordSession(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
       /* v11: 결말 영상 → 종료·건너뛰기 시 기존 정산 화면. 로드 실패 시 즉시 정산으로 fallback */
-      startEnding(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke');
+      /* v12: bankroll·startBankroll 전달 — 백오프 원금 보존/미달 분기 */
+      startEnding(t.backedOff ? 'backoff' : t.goalReached ? 'goal' : 'broke', t.bankroll, t.startBankroll);
       return;
     }
 
@@ -1458,6 +1459,18 @@
       lede.innerHTML = '현재 뱅크롤을 정산했습니다. 이 기록은 순위표에 쌓입니다.';
     }
 
+    /* v12: 백오프 정산 1줄 상태 — 원금 보존 · 학교 복귀 / 원금 미달 · 알바 엔딩 */
+    var outcome = $('endOutcome');
+    if (outcome) {
+      var outcomeText = '';
+      if (rec.reason === 'backoff') {
+        var bInfo = M.endingVideoFor('backoff', rec.finalBankroll, rec.startBankroll);
+        outcomeText = bInfo ? (bInfo.status || bInfo.label) : '';
+      }
+      outcome.textContent = outcomeText;
+      outcome.style.display = outcomeText ? '' : 'none';
+    }
+
     var profit = rec.profit;
     var soloMode = rec.mode === 'solo';
     stats.innerHTML =
@@ -1493,10 +1506,11 @@
     }
 
     $('endOverlay').classList.add('show');
-    /* v11: 결말 영상(목표 달성·백오프·파산)이 있는 세션이면 정산 화면에 다시 보기 버튼 표시 */
+    /* v11: 결말 영상(목표 달성·백오프·파산)이 있는 세션이면 정산 화면에 다시 보기 버튼 표시
+     * v12: 백오프는 기록의 finalBankroll·startBankroll 로 원금 보존/미달 영상을 고른다 */
     var replayBtn = $('endReplay');
     if (replayBtn) {
-      var canReplay = !!(M.endingVideoFor(rec.reason) && (rec.mode === 'real' || rec.mode === 'solo'));
+      var canReplay = !!(M.endingVideoFor(rec.reason, rec.finalBankroll, rec.startBankroll) && (rec.mode === 'real' || rec.mode === 'solo'));
       replayBtn.style.display = canReplay ? '' : 'none';
       replayBtn.textContent = '결말 영상 다시 보기';
     }
@@ -1760,10 +1774,11 @@
     openIntro(true);
   }
 
-  /* ── v11: 결말 영상 (목표 달성 · 백오프 · 파산) ─────────
+  /* ── v11: 결말 영상 (v12: 목표 달성 · 백오프 원금 보존/미달 · 파산) ─────────
    *  · BP 실전(목표 달성·백오프·파산)과 솔로 플레이(백오프·파산)에서 오프닝 컷신 스타일로 재생.
    *  · 자동재생은 muted playsinline 우선, 상단 소리/일시정지/건너뛰기 버튼.
-   *  · 0~3.0초 자막1 · 3.0~6.0초 자막2 (엔진 ENDING_VIDEOS).
+   *  · v12: 15초 3컷 영상 — 컷 전환(5.0s/10.0s)에 맞춰 자막 3구간(엔진 ENDING_VIDEOS.cueTimes).
+   *  · 백오프는 bankroll >= startBankroll 이면 원금 보존(학교 복귀), 미달이면 알바 엔딩.
    *  · 영상 종료·건너뛰기·로드 실패 시 기존 정산 화면(showEnd)으로 전환.
    *  · 기록(mitb.records.v1)은 결말 확정 시 recordSession 에서 이미 1회 저장 — 시청·스킵과 무관하게 재저장 없음. */
   function endingVideo() { return $('endingVideo'); }
@@ -1793,7 +1808,7 @@
   function syncEndingCue() {
     var v = endingVideo();
     if (!v) return;
-    var idx = M.endingCueIndex(v.currentTime || 0);
+    var idx = M.endingCueIndex(v.currentTime || 0, ending.info);
     var cues = $('endingCues').querySelectorAll('.ending-cue');
     Array.prototype.forEach.call(cues, function (c, i) { c.classList.toggle('on', i === idx); });
   }
@@ -1847,6 +1862,7 @@
   function resetEnding() {
     ending.open = false;
     ending.reason = null;
+    ending.info = null;
     stopEndingClock();
     clearTimeout(ending.timer); ending.timer = 0;
     clearTimeout(ending.closeTimer); ending.closeTimer = 0;
@@ -1855,8 +1871,12 @@
     var ov = $('endingOverlay');
     if (ov) ov.classList.remove('show', 'closing', 'is-paused', 'is-ended');
   }
-  function startEnding(reason) {
-    var info = M.endingVideoFor(reason);
+  function startEnding(reason, bankroll, startBankroll) {
+    /* v12: 금액이 생략된 예전 호출은 현재 테이블 금액으로 보완해 원금 보존/미달 분기 */
+    var t = G.table;
+    if ((bankroll === undefined || bankroll === null) && t) bankroll = t.bankroll;
+    if ((startBankroll === undefined || startBankroll === null) && t) startBankroll = t.startBankroll;
+    var info = M.endingVideoFor(reason, bankroll, startBankroll);
     if (!info) return false;
     if (G.mode !== 'real' && G.mode !== 'solo') return false;
     var v = endingVideo(), ov = $('endingOverlay');
@@ -1866,16 +1886,22 @@
     stopEndingClock();
     ending.open = true;
     ending.reason = reason;
-    $('endingCue0').textContent = info.cues[0];
-    $('endingCue1').textContent = info.cues[1];
+    ending.info = info;
+    /* v12: 영상별 가변 자막(2~3구간) — cueTimes 경계에서 syncEndingCue 가 전환 */
+    var cueEls = $('endingCues').querySelectorAll('.ending-cue');
+    Array.prototype.forEach.call(cueEls, function (el, i) {
+      el.textContent = info.cues[i] || '';
+      el.style.display = i < info.cues.length ? '' : 'none';
+      el.classList.remove('on');
+    });
     $('endingKicker').textContent = 'MIT BLACKJACK · 1994';
     ov.setAttribute('data-reason', reason);
+    ov.setAttribute('data-video', info.key || reason);
     v.muted = true;
     v.poster = info.poster;
     v.setAttribute('aria-label', 'MIT 블랙잭 결말 영상 — ' + info.label);
     v.src = info.src;
     try { v.load(); } catch (e) {}
-    $('endingCues').querySelectorAll('.ending-cue').forEach(function (c) { c.classList.remove('on'); });
     $('endOverlay').classList.remove('show');
     ov.classList.remove('closing', 'is-paused', 'is-ended');
     ov.classList.add('show');
@@ -2120,7 +2146,8 @@
       var rec = G.sessionRecord;
       if (!rec) return;
       Snd.init(); Snd.resume(); Snd.chip();
-      startEnding(rec.reason);
+      /* v12: 기록의 최종 금액·시작 금액으로 백오프 원금 보존/미달 영상까지 동일하게 재생 */
+      startEnding(rec.reason, rec.finalBankroll, rec.startBankroll);
     });
     (function () {
       var frame = $('endingFrame');

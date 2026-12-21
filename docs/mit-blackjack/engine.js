@@ -671,35 +671,90 @@
   function settlementReasonLabel(reason) {
     return RECORD_REASON_LABELS[reason] || RECORD_REASON_LABELS.leave;
   }
-  /* ── v11: 결말 영상 3종 (목표 달성 · 백오프 · 파산) — 경로·포스터·2구간 한글 자막 ──
-   *  720×1280 · 24fps · 6.04초 · +faststart. 0~3.0초 자막1, 3.0~6.0초 자막2.
+  /* ── v12: 결말 영상 4종 — 3컷 후일담(15초) · 백오프는 원금 보존/미달 2분기 ──
+   *  720×1280 · 24fps · 15.0초 · +faststart. 컷 전환 5.0s/10.0s 에 맞춰 한글 자막 3구간.
+   *   · goal: 팀 정산 → 돈 뿌리는 파티 → 영앤리치 캠퍼스
+   *   · backoff_saved: 블랙리스트 → 원금 반환 → 학교 복귀 (bankroll >= startBankroll)
+   *   · backoff_work: 블랙리스트 → 깎인 잔고 → 알바 (bankroll < startBankroll)
+   *   · broke: 팀 붕괴·투자자 이탈 → 빈손 귀향
    *  'leave'(카지노 떠나기 직접 퇴장)는 영상 없음 → 기존 정산 화면 바로 표시. */
-  var ENDING_CUE_SPLIT = 3.0;
+  var ENDING_CUE_SPLIT = 3.0; /* v11 호환: cueTimes 없는 영상의 기본 2구간 경계 */
   var ENDING_VIDEOS = {
     goal: {
-      key: 'goal', label: '목표 달성',
-      src: 'assets/ending-win.mp4?v=11',
-      poster: 'assets/ending-win-poster.jpg?v=11',
-      cues: ['목표 금액 달성 — 카지노는 끝내 눈치채지 못했다.', '가방을 챙겨, 조용히 라스베이거스를 빠져나왔다.']
+      key: 'goal', label: '목표 달성', status: '팀 정산 · 영앤리치 캠퍼스',
+      src: 'assets/ending-win.mp4?v=12',
+      poster: 'assets/ending-win-poster.jpg?v=12',
+      cueTimes: [0, 5.0, 10.0],
+      cues: [
+        '목표 금액 달성. 팀원들과 웃으며 몫을 정산했다.',
+        '그날 밤, 샴페인과 함께 지폐가 흩날리는 파티가 열렸다.',
+        "다시 돌아온 캠퍼스. 이번엔 '영앤리치'로 학교를 다닌다."
+      ]
     },
-    backoff: {
-      key: 'backoff', label: '백오프',
-      src: 'assets/ending-backoff.mp4?v=11',
-      poster: 'assets/ending-backoff-poster.jpg?v=11',
-      cues: ['피트보스가 어깨에 손을 얹었다. 너무 눈에 띄었다.', '이 카지노의 출입은 오늘로 끝이다.']
+    backoff_saved: {
+      key: 'backoff_saved', label: '백오프 · 원금 보존', status: '원금 보존 · 학교 복귀',
+      src: 'assets/ending-backoff-saved.mp4?v=12',
+      poster: 'assets/ending-backoff-saved-poster.jpg?v=12',
+      cueTimes: [0, 5.0, 10.0],
+      cues: [
+        '카지노 블랙리스트에 얼굴이 올라갔다. 나만 팀에서 쫓겨났다.',
+        '다행히 원금은 지켰다. 투자자들에게 돈을 그대로 돌려주었다.',
+        '카지노를 떠나, 다시 학교로 돌아와 조용히 공부를 시작했다.'
+      ]
+    },
+    backoff_work: {
+      key: 'backoff_work', label: '백오프 · 원금 미달', status: '원금 미달 · 알바 엔딩',
+      src: 'assets/ending-backoff-work.mp4?v=12',
+      poster: 'assets/ending-backoff-work-poster.jpg?v=12',
+      cueTimes: [0, 5.0, 10.0],
+      cues: [
+        '카지노 블랙리스트에 올라, 팀에도 더는 낄 수 없었다.',
+        '남은 돈은 원금에 한참 못 미쳤다.',
+        '빈 원금을 채우기 위해, 오늘 밤도 앞치마를 매고 알바를 뛴다.'
+      ]
     },
     broke: {
-      key: 'broke', label: '파산',
-      src: 'assets/ending-broke.mp4?v=11',
-      poster: 'assets/ending-broke-poster.jpg?v=11',
-      cues: ['마지막 칩마저 테이블 건너편으로 사라졌다.', '새벽의 스트립, 다음 기회를 기약하며 돌아섰다.']
+      key: 'broke', label: '파산', status: '팀 붕괴 · 고향행',
+      src: 'assets/ending-broke.mp4?v=12',
+      poster: 'assets/ending-broke-poster.jpg?v=12',
+      cueTimes: [0, 5.0, 10.0],
+      cues: [
+        '모든 돈을 잃었다. 팀은 그날로 무너졌고, 투자자들은 등을 돌렸다.',
+        '내 투자금도, 학비도, 기숙사비도 남지 않았다.',
+        '빈 손으로 짐을 싸, 고향행 버스에 몸을 실었다.'
+      ]
     }
   };
-  function endingVideoFor(reason) {
-    return (reason && ENDING_VIDEOS[reason]) ? ENDING_VIDEOS[reason] : null;
+  function hasFiniteAmount(v) {
+    if (v === null || v === undefined || v === '') return false;
+    return isFinite(Number(v));
   }
-  function endingCueIndex(t) {
-    return (Number(t) || 0) >= ENDING_CUE_SPLIT ? 1 : 0;
+  /* v12: 백오프 2분기 — 원금 보존(bankroll >= startBankroll) / 원금 미달(bankroll < startBankroll).
+   * 금액을 알 수 없으면(미전달·비숫자) v11 호환 기본값 backoff_saved. */
+  function backoffVideoKey(bankroll, startBankroll) {
+    if (!hasFiniteAmount(bankroll) || !hasFiniteAmount(startBankroll)) return 'backoff_saved';
+    return Number(bankroll) >= Number(startBankroll) ? 'backoff_saved' : 'backoff_work';
+  }
+  function endingVideoFor(reason, bankroll, startBankroll) {
+    if (!reason) return null;
+    if (reason === 'goal' || reason === 'broke' || reason === 'backoff_saved' || reason === 'backoff_work') {
+      return ENDING_VIDEOS[reason] || null;
+    }
+    if (reason === 'backoff') return ENDING_VIDEOS[backoffVideoKey(bankroll, startBankroll)] || null;
+    return null;
+  }
+  function endingCueIndex(t, video) {
+    var times = (video && Array.isArray(video.cueTimes) && video.cueTimes.length)
+      ? video.cueTimes : [0, ENDING_CUE_SPLIT];
+    var tt = Number(t);
+    if (!isFinite(tt) || tt < 0) tt = 0;
+    var idx = 0;
+    for (var i = 0; i < times.length; i++) {
+      if (tt >= Number(times[i])) idx = i; else break;
+    }
+    var last = times.length - 1;
+    if (video && Array.isArray(video.cues) && video.cues.length) last = Math.min(last, video.cues.length - 1);
+    return Math.max(0, Math.min(idx, last));
   }
   function makeSettlementRecord(input) {
     input = input || {};
@@ -1039,6 +1094,7 @@
     settlementReasonLabel: settlementReasonLabel,
     ENDING_CUE_SPLIT: ENDING_CUE_SPLIT, ENDING_VIDEOS: ENDING_VIDEOS,
     endingVideoFor: endingVideoFor, endingCueIndex: endingCueIndex,
+    backoffVideoKey: backoffVideoKey,
     makeSettlementRecord: makeSettlementRecord,
     bestSettlementRecord: bestSettlementRecord,
     soloRanking: soloRanking, soloRankOf: soloRankOf,
