@@ -1603,8 +1603,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
   /* 17-6. 캐시 쿼리 v=19 (v19에서 올림) */
-  ok(/style\.css\?v=22/.test(htmlFile), 'index.html style.css?v=22');
-  ok(/script\.js\?v=22/.test(htmlFile), 'index.html script.js?v=22');
+  ok(/style\.css\?v=23/.test(htmlFile), 'index.html style.css?v=23');
+  ok(/script\.js\?v=23/.test(htmlFile), 'index.html script.js?v=23');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1617,8 +1617,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
   /* 18-1. 캐시 쿼리 v=19 + BGM 파일 */
-  ok(/style\.css\?v=22/.test(htmlFile), 'index.html style.css?v=22');
-  ok(/script\.js\?v=22/.test(htmlFile), 'index.html script.js?v=22');
+  ok(/style\.css\?v=23/.test(htmlFile), 'index.html style.css?v=23');
+  ok(/script\.js\?v=23/.test(htmlFile), 'index.html script.js?v=23');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1752,7 +1752,7 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=22/.test(htmlFile) && /script\.js\?v=22/.test(htmlFile), 'index.html 캐시 쿼리 v=22');
+  ok(/style\.css\?v=23/.test(htmlFile) && /script\.js\?v=23/.test(htmlFile), 'index.html 캐시 쿼리 v=23');
   eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
@@ -2065,7 +2065,7 @@ group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매�
   ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
     'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
   ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
-  ok(/style\.css\?v=22/.test(htmlFile) && /script\.js\?v=22/.test(htmlFile), 'v18: 캐시 쿼리 v=22');
+  ok(/style\.css\?v=23/.test(htmlFile) && /script\.js\?v=23/.test(htmlFile), 'v18: 캐시 쿼리 v=23');
 })();
 
 /* ------------------------------------ 21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21) */
@@ -2292,7 +2292,7 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v21: 옛 고정 배율표·배지·규칙 문구 제거');
   ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0 && htmlFile.indexOf('핸드 수 K × 단계 계수') >= 0 &&
      htmlFile.indexOf('탈락 핸드는 K에서 빠져') >= 0, 'v21: index.html 메타 설명에 50% 한도·생존 K 유동 배율');
-  ok(/style\.css\?v=22/.test(htmlFile) && /script\.js\?v=22/.test(htmlFile), 'v22: 캐시 쿼리 v=22');
+  ok(/style\.css\?v=23/.test(htmlFile) && /script\.js\?v=23/.test(htmlFile), 'v22: 캐시 쿼리 v=23');
   ok(/\.bet-count\s*\{/.test(css) && /\.bet-count\.full\s*\{/.test(css),
     'v21 CSS: .bet-count · .bet-count.full');
   ok(/\.bet-cap-note\s*\{/.test(css) && /\.bet-row\.capped\s+\.bet-btn\s*\{/.test(css),
@@ -2635,7 +2635,135 @@ group('23. v22 옵션 A — 2·3차 추가 베팅은 1차 진입 핸드만 · 1�
      htmlFile.indexOf('1차 1.00 · 2차 0.82 · 3차 0.68') >= 0 &&
      htmlFile.indexOf('총 4,000~81,000칩') >= 0,
     'v22: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
-  ok(/style\.css\?v=22/.test(htmlFile) && /script\.js\?v=22/.test(htmlFile), 'v22: index.html 캐시 ?v=22');
+  ok(/style\.css\?v=23/.test(htmlFile) && /script\.js\?v=23/.test(htmlFile), 'v22: index.html 캐시 ?v=23');
+})();
+
+/* --------------------------------- 24. v23 이름·스토리·엔딩 컷신 */
+group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종 · 스토리 버튼');
+(function () {
+  var fs = require('fs');
+  var css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'style.css'), 'utf8');
+  var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
+  var scriptSrc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'script.js'), 'utf8');
+
+  /* 24-1. 이름 개명 */
+  eq(E.TITLE, '1인용 홀덤', 'TITLE = 1인용 홀덤');
+  eq(E.TAGLINE, '사기라며? 그럼 혼자 해 봐', 'TAGLINE = 사기라며? 그럼 혼자 해 봐');
+  ok(/<title>1인용 홀덤/.test(htmlFile), 'index.html <title> = 1인용 홀덤');
+  ok(htmlFile.indexOf('홀덤 다중 핸드') < 0, 'index.html에 옛 이름 없음');
+  var g = E.createGame({ difficulty: 'easy', seed: 'v23-title', samples: 300 });
+  var hud = E.render.hud(E.snapshot(g));
+  ok(hud.indexOf('<span class="brand">1인용 홀덤</span>') >= 0, 'HUD 브랜드 = 1인용 홀덤');
+  ok(hud.indexOf('HOLDEM') < 0, 'HUD에 옛 HOLDEM 브랜드 없음');
+  ok(scriptSrc.indexOf('홀덤 다중 핸드') < 0, 'script.js에 옛 이름 없음');
+  ok(scriptSrc.indexOf('1인용 홀덤<em>') >= 0 && scriptSrc.indexOf('“사기라며? 그럼 혼자 해 봐”') >= 0, '시작 화면 제목 + 태그라인');
+  ok(/style\.css\?v=23/.test(htmlFile) && /script\.js\?v=23/.test(htmlFile), 'index.html 캐시 v=23');
+  ok(/class="story-root" id="story"/.test(htmlFile), 'index.html에 #story 스토리 오버레이');
+
+  /* 24-2. 오프닝 4컷 — 확정 대사 */
+  eq(E.STORY.opening.cuts.length, 4, '오프닝 = 4컷');
+  var op = E.STORY.opening.cuts;
+  eq(op.map(function (c) { return c.title; }), ['빈털터리', '적반하장', '채권자의 제안', '마감 조건'], '오프닝 4컷 제목');
+  ok(op[0].line.indexOf('“돈 벌 수 있다”') >= 0 && op[0].line.indexOf('빌린 돈') >= 0, '오프닝 1컷: 빈털터리 · 빌린 돈');
+  eq(op[1].line, '“이거 사기 도박이야!”', '오프닝 2컷: 이거 사기 도박이야!');
+  eq(op[2].line, '“그럼 어디 해 봐. 너 혼자서 홀덤을 해서 돈을 벌어 봐라.”', '오프닝 3컷: 채권자의 제안');
+  ok(op[2].sub.indexOf('다중 핸드 1인용 홀덤') >= 0, '오프닝 3컷: 1인용 홀덤 규칙 탄생');
+  eq(op[3].line, '“이 정도는 더 이상 사기라고 하지 말고, 네 실력으로 커버해 봐라.”', '오프닝 4컷: 마감 조건');
+  ok(op[3].sub.indexOf('+20%') >= 0, '오프닝 4컷: 세트마다 +20%');
+  ok(op[3].debt === true, '오프닝 4컷: 빚 금액 상세');
+  var opHtml = E.storySceneHtml('opening', 3);
+  ok(opHtml.indexOf('4,000칩') >= 0 && opHtml.indexOf('16,000칩') >= 0 && opHtml.indexOf('36,000칩') >= 0 && opHtml.indexOf('81,000칩') >= 0, '오프닝 4컷 빚 금액 4,000/16,000/36,000/81,000칩');
+  ok(opHtml.indexOf('건너뛰기') >= 0 && /data-story="skip"/.test(opHtml), '컷신 우측 상단 건너뛰기 버튼');
+  ok(opHtml.indexOf('<svg class="story-svg"') >= 0, '컷마다 SVG 일러스트');
+  ok(opHtml.indexOf('4 / 4') >= 0, '컷 번호 4 / 4');
+  ok(/style="--d:/.test(E.storySceneHtml('bankrupt', 0)) && /class="art-lamp"/.test(E.storySceneHtml('bankrupt', 0)), '파산 1컷: 하나씩 꺼지는 조명(art-lamp)');
+
+  /* 24-3. 완주 엔딩 6컷 */
+  eq(E.STORY.cleared.cuts.length, 6, '완주 엔딩 = 6컷');
+  var cl = E.STORY.cleared.cuts;
+  eq(cl[0].line, '“흠… 운이 좋네. 그래, 아까 그 판은 사기 도박이었던 걸로 인정할게.”', '완주 1컷 대사');
+  eq(cl[1].line, '“그래, 똑똑한 거 인정할게. 근데 왜 정식 카지노가 아니라 이런 데서 하는 거지? 그 머리로는 일이나 해도 성공할 텐데.”', '완주 2컷 대사');
+  ok(cl[2].line.indexOf('MIT 블랙잭 팀') >= 0 && cl[2].line.indexOf('백오프') >= 0, '완주 3컷: MIT 블랙잭 팀 출신 · 백오프');
+  eq(cl[3].line, '“…네 얼굴은 카지노가 다 알겠지. 그럼 안 알려진 놈한테 가르쳐서 들여보내면 되잖아.”', '완주 4컷 대사');
+  eq(cl[4].line, '“오늘부터 시작이야. 신입 키워서 빚 갚아라.”', '완주 5컷: 채권자 퇴장 대사');
+  ok(cl[5].final === true && cl[5].mit === true && cl[5].summary === true, '완주 6컷: 후일담 · MIT 링크 · 요약 · 최종 컷');
+  ok(cl[5].line.indexOf('새벽') >= 0 && cl[5].line.indexOf('낡은 카드 덱') >= 0 && cl[5].line.indexOf('신입') >= 0, '완주 6컷: 새벽 · 낡은 카드 덱 · 신입');
+  var clLast = E.storySceneHtml('cleared', 5, { difficulty: '보통', chips: 12340, paidTotal: 16000 });
+  ok(clLast.indexOf('data-story="retry"') >= 0 && clLast.indexOf('다시 도전') >= 0, '완주 마지막 컷: 다시 도전');
+  ok(clLast.indexOf('data-story="home"') >= 0 && clLast.indexOf('첫 화면으로') >= 0, '완주 마지막 컷: 첫 화면으로');
+  ok(clLast.indexOf('MIT 블랙잭 →') >= 0 && clLast.indexOf('mit-blackjack') >= 0, '완주 마지막 컷: MIT 블랙잭 링크');
+  ok(clLast.indexOf('12,340') >= 0 && clLast.indexOf('16,000') >= 0 && clLast.indexOf('보통') >= 0, '완주 마지막 컷: 최종 보유·갚은 빚·난이도 요약');
+  ok(clLast.indexOf('건너뛰기') >= 0, '완주 마지막 컷에도 건너뛰기 버튼');
+  ok(scriptSrc.indexOf('스포터는 내가 볼게') < 0 && JSON.stringify(E.STORY).indexOf('스포터') < 0, '완주 엔딩에 "스포터는 내가 볼게" 없음');
+
+  /* 24-4. 일반 파산(1~8세트) · 막판 파산(9~10세트) */
+  eq(E.endingChapterForBankrupt(1), 'bankrupt', '1세트 파산 → 일반 파산');
+  eq(E.endingChapterForBankrupt(8), 'bankrupt', '8세트 파산 → 일반 파산');
+  eq(E.endingChapterForBankrupt(9), 'late', '9세트 파산 → 막판 파산');
+  eq(E.endingChapterForBankrupt(10), 'late', '10세트 파산 → 막판 파산');
+  eq(E.STORY.bankrupt.cuts.length, 3, '일반 파산 엔딩 = 3컷');
+  var bk = E.STORY.bankrupt.cuts;
+  eq(bk[0].line, '테이블 조명이 하나씩 꺼진다.', '일반 파산 1컷: 테이블 조명이 하나씩 꺼진다');
+  eq(bk[1].line, '“결국 너의 실력이네.”', '일반 파산 2컷: 결국 너의 실력이네');
+  ok(bk[2].line.indexOf('붙잡혀') >= 0 && bk[2].line.indexOf('지하 철문') >= 0 && bk[2].line.indexOf('닫힌다') >= 0, '일반 파산 3컷: 후일담 · 붙잡혀 끌려가고 지하 철문이 닫힌다');
+  eq(E.STORY.late.cuts.length, 4, '막판 파산 엔딩 = 4컷');
+  var lt = E.STORY.late.cuts;
+  eq(lt[0].line, '테이블 조명이 하나씩 꺼진다.', '막판 파산 1컷: 테이블 조명이 하나씩 꺼진다');
+  eq(lt[1].line, '“결국 안 되는 거잖아. 결국 너의 실력이었어.”', '막판 파산 2컷: 채권자 대사');
+  eq(lt[2].line, '“거의 다 왔었는데…”', '막판 파산 3컷: 주인공 "거의 다 왔었는데…"');
+  eq(lt[2].speaker, '주인공', '막판 파산 3컷 화자 = 주인공');
+  ok(lt[3].line.indexOf('마지막 패') >= 0 && lt[3].line.indexOf('빚 장부') >= 0 && lt[3].line.indexOf('철문') >= 0, '막판 파산 4컷: 마지막 패 · 빚 장부 · 철문');
+  ['bankrupt', 'late'].forEach(function (id) {
+    var ch = E.STORY[id];
+    var lastHtml = E.storySceneHtml(id, ch.cuts.length - 1);
+    ok(lastHtml.indexOf('data-story="retry"') >= 0 && lastHtml.indexOf('다시 도전') >= 0 && lastHtml.indexOf('data-story="home"') >= 0 && lastHtml.indexOf('첫 화면으로') >= 0,
+      id + ' 엔딩 마지막 컷: 다시 도전 / 첫 화면으로');
+    ok(lastHtml.indexOf('건너뛰기') >= 0, id + ' 엔딩: 건너뛰기 버튼');
+  });
+
+  /* 24-5. 모든 컷에 SVG 일러스트 + 짧은 대사(줄글 벽 금지) */
+  var allOk = true, cutCount = 0;
+  ['opening', 'cleared', 'bankrupt', 'late'].forEach(function (id) {
+    E.STORY[id].cuts.forEach(function (c, i) {
+      cutCount++;
+      var h = E.storySceneHtml(id, i);
+      if (h.indexOf('<svg class="story-svg"') < 0) allOk = false;
+      if (!c.title || !c.line) allOk = false;
+      if (c.line.length > 110) allOk = false;
+    });
+  });
+  ok(allOk, '모든 컷(' + cutCount + '개)에 SVG 일러스트 · 제목 · 110자 이하 대사');
+  eq(cutCount, 17, '전체 컷 수 = 오프닝 4 + 완주 6 + 일반 파산 3 + 막판 파산 4 = 17');
+
+  /* 24-6. 첫 방문 자동 재생 플래그 · story 버튼 */
+  eq(E.STORY_SEEN_KEY, 'holdemBettor.storySeen.v1', '스토리 열람 플래그 키');
+  ok(scriptSrc.indexOf('data-act="story"') >= 0 && scriptSrc.indexOf('프롤로그 스토리 보기') >= 0, '시작 화면에 프롤로그 스토리 보기 버튼');
+  ok(scriptSrc.indexOf("if (!loadStorySeen()) openStory('opening', null)") >= 0, '첫 방문(미열람)이면 오프닝 자동 재생');
+  ok(scriptSrc.indexOf('data-story="retry"') >= 0 && scriptSrc.indexOf('data-story="home"') >= 0, '엔딩 마지막 컷 버튼 핸들러');
+  ok(scriptSrc.indexOf("e.key === 'Enter'") >= 0 && scriptSrc.indexOf("e.key === ' '") >= 0, 'Enter·Space 키로 다음 컷');
+
+  /* 24-7. v22 규칙·수치 보존 */
+  eq(E.STAGE_FACTOR.slice(1), [1.00, 0.82, 0.68], 'v22 보존: STAGE_FACTOR');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].hands; }), [2, 4, 6, 9], 'v22 보존: 2·4·6·9쌍');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }), [4000, 16000, 36000, 81000], 'v22 보존: 총 빚 4,000/16,000/36,000/81,000칩');
+  eq(E.maxBetHands(2), 1, 'v22 보존: maxBetHands(2)=1');
+  eq(E.maxBetHands(4), 2, 'v22 보존: maxBetHands(4)=2');
+  eq(E.maxBetHands(6), 3, 'v22 보존: maxBetHands(6)=3');
+  eq(E.maxBetHands(9), 4, 'v22 보존: maxBetHands(9)=4');
+  eq(E.REPAY_GROWTH, 1.20, 'v22 보존: 세트마다 +20% 성장률');
+  eq(E.stageOdds(1, 6), 6, 'v22 보존: stageOdds(1차, K=6)=6.00');
+  eq(E.stageOdds(2, 4), 3.28, 'v22 보존: stageOdds(2차, K=4)=3.28');
+  eq(E.stageOdds(3, 3), 2.04, 'v22 보존: stageOdds(3차, K=3)=2.04');
+
+  /* 24-8. 테스트용 치트/URL 파라미터 없음 */
+  ok(!/[?&](test|dev|cheat|debug|ending|story)=/.test(scriptSrc) && !/[?&](test|dev|cheat|debug|ending|story)=/.test(htmlFile), '배포 코드에 테스트용 URL 파라미터 없음');
+  ok(scriptSrc.indexOf('location.search') < 0 && scriptSrc.indexOf('location.hash') < 0, '배포 코드에 URL 파라미터 분기 없음');
+
+  /* 24-9. CSS — 스토리 오버레이 */
+  ok(/\.story-root\s*\{/.test(css) && /\.story-root\[hidden\]\s*\{\s*display:\s*none/.test(css), 'CSS: .story-root · hidden');
+  ok(/\.story-scene\s*\{/.test(css) && /@keyframes story-cut-in/.test(css) && /@keyframes story-cut-out/.test(css), 'CSS: 컷 페이드 전환');
+  ok(/\.story-skip\s*\{/.test(css) && /\.story-actions\s*\{/.test(css) && /\.story-open\s*\{/.test(css), 'CSS: 건너뛰기 · 엔딩 버튼 · 스토리 열기 버튼');
+  ok(/@keyframes lamp-die/.test(css), 'CSS: 조명 소등 애니메이션');
 })();
 
 /* ------------------------------------------------------------ 요약 */

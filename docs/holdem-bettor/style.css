@@ -1,4 +1,4 @@
-/* 홀덤 다중 핸드 베팅 · 빚 상환 10세트 — 다크 그린/차콜 포커 테이블 */
+/* 1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (10세트 빚 상환) — 다크 그린/차콜 포커 테이블 · v23 스토리 컷신 포함 */
 :root {
   --felt-1: #17493a;
   --felt-2: #0a2018;
@@ -1487,6 +1487,327 @@ body {
   color: var(--gold-soft);
   font-size: 9.5px;
   font-weight: 700;
+}
+
+/* ============================================================ v23 스토리 컷신 */
+/* 오프닝 4컷 · 엔딩 3종(완주 / 일반 파산 / 막판 파산) — 다크 포커 테이블 위의 시네마틱 컷 씬.
+ * 한 컷 = 미니멀 SVG 일러스트 + 짧은 제목 + 1~2줄 대사. 페이드로 컷이 바뀐다. */
+.story-root {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse 110% 64% at 50% 0%, #143a2e 0%, #07160f 54%, #020705 100%);
+  color: var(--ink);
+  animation: story-overlay-in 0.36s ease both;
+}
+.story-root::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.013) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse 90% 60% at 50% 110%, rgba(0, 0, 0, 0.65), transparent 70%);
+  opacity: 0.85;
+}
+.story-root[hidden] { display: none; }
+.story-root.closing { animation: story-overlay-out 0.26s ease both; pointer-events: none; }
+
+.story-stage {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 720px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: calc(14px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom));
+}
+
+.story-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.story-kicker {
+  min-width: 0;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.2em;
+  color: var(--gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.story-skip {
+  flex: none;
+  font: 700 11px/1 var(--font);
+  color: var(--gold-soft);
+  background: rgba(217, 180, 107, 0.1);
+  border: 1px solid rgba(217, 180, 107, 0.55);
+  border-radius: 999px;
+  padding: 8px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.story-skip:active { transform: scale(0.96); background: rgba(217, 180, 107, 0.22); }
+
+.story-scene {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 0 6px;
+  cursor: pointer;
+  animation: story-cut-in 0.46s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.story-scene.leaving { animation: story-cut-out 0.15s ease both; pointer-events: none; }
+
+.story-art {
+  flex: none;
+  width: min(100%, 360px);
+  margin: 2px auto 0;
+}
+.story-svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+/* 소등 컷 — 테이블 조명이 하나씩 꺼진다 */
+.story-svg .art-lamp { animation: lamp-die 1.25s ease var(--d, 0s) both; }
+@keyframes lamp-die {
+  0% { opacity: 1; }
+  45% { opacity: 0.82; }
+  100% { opacity: 0.1; }
+}
+
+.story-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 20px;
+}
+.story-count {
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+.story-speaker {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font: 700 10.5px/1 var(--font);
+  color: var(--gold-soft);
+  background: rgba(217, 180, 107, 0.12);
+  border: 1px solid rgba(217, 180, 107, 0.42);
+  white-space: nowrap;
+}
+.story-speaker.hero {
+  color: #d8e3dc;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.story-speaker.creditor {
+  color: #f6d6a8;
+  background: rgba(217, 79, 69, 0.16);
+  border-color: rgba(217, 79, 69, 0.5);
+}
+
+.story-title {
+  margin: 0;
+  font-size: clamp(22px, 6.4vw, 30px);
+  line-height: 1.18;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-align: center;
+  word-break: keep-all;
+}
+.story-line {
+  margin: 0;
+  max-width: 21em;
+  text-align: center;
+  font-size: clamp(15px, 4vw, 18px);
+  line-height: 1.62;
+  font-weight: 700;
+  color: #f2f6f2;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.story-sub {
+  margin: 0;
+  max-width: 26em;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted);
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+/* 마감 조건 컷 — 난이도별 빚 금액 칩 */
+.story-debt {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 420px;
+}
+.story-debt span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(217, 180, 107, 0.26);
+  white-space: nowrap;
+}
+.story-debt i {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--muted);
+}
+.story-debt b {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gold-soft);
+}
+
+/* 완주 엔딩 마지막 컷 — 최종 기록 3칸 */
+.story-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 380px;
+}
+.story-summary > div {
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.story-summary span { display: block; font-size: 10px; color: var(--muted); }
+.story-summary b {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--gold-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* MIT 블랙잭 연결 — 작고 담백하게 */
+.story-mit {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font: 600 10.5px/1 var(--font);
+  color: var(--muted);
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+}
+.story-mit:active { background: rgba(255, 255, 255, 0.08); }
+
+/* 엔딩 마지막 화면 — 다시 도전 / 첫 화면으로 */
+.story-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  max-width: 380px;
+  margin-top: 4px;
+}
+.story-actions .btn { padding: 12px 10px; font-size: 13px; }
+
+.story-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding-top: 4px;
+}
+.story-hint {
+  font-size: 10.5px;
+  color: rgba(143, 166, 154, 0.72);
+}
+.story-next {
+  font: 700 13px/1 var(--font);
+  color: #10231c;
+  background: linear-gradient(180deg, #f0d9a4 0%, #c9a45c 100%);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 11px 26px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -12px rgba(217, 180, 107, 0.9);
+}
+.story-next:active { transform: scale(0.97); }
+.story-dots { display: flex; gap: 5px; }
+.story-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(217, 180, 107, 0.28);
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+.story-dots i.on { background: var(--gold-soft); transform: scale(1.25); }
+
+@keyframes story-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes story-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes story-cut-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes story-cut-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-10px) scale(0.99); }
+}
+
+/* 시작 화면 — 프롤로그 스토리 보기 버튼 */
+.story-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 11px 14px;
+  font: 700 12px/1 var(--font);
+  color: var(--gold-soft);
+  background: rgba(217, 180, 107, 0.07);
+  border: 1px solid rgba(217, 180, 107, 0.32);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.story-open:active { transform: scale(0.985); background: rgba(217, 180, 107, 0.14); }
+.story-open .so-play { font-size: 9px; }
+
+@media (max-width: 360px) {
+  .story-stage { padding-left: 12px; padding-right: 12px; }
+  .story-debt span { padding: 5px 7px; }
+  .story-debt b { font-size: 11px; }
+}
+@media (min-height: 760px) {
+  .story-scene { gap: 15px; }
+  .story-art { width: min(100%, 400px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,14 @@
-/* 홀덤 다중 핸드 베팅 — 10세트 빚 상환 (Holdem Multi-Hand Bettor) v22
+/* 1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (10세트 빚 상환) v23
+ * v23: 이름 개명(→ 1인용 홀덤) + 오프닝 스토리 4컷 + 엔딩 3종 컷신.
+ *     ① 제목 '1인용 홀덤', 태그라인 '사기라며? 그럼 혼자 해 봐' — 시작 화면·HUD 브랜드·도움말·index.html.
+ *     ② 오프닝 4컷(빈털터리 → 적반하장 → 채권자의 제안 → 마감 조건): 첫 방문 시 자동 재생
+ *        (localStorage holdemBettor.storySeen.v1), 시작 화면의 '프롤로그 스토리 보기' 버튼으로 언제든 재시청.
+ *     ③ 엔딩 3종 — 완주(10세트 청산 후, MIT 블랙잭 연결 후일담 6컷) · 일반 파산(1~8세트, 3컷) ·
+ *        막판 파산(9~10세트, 4컷). 파산은 마지막 판 리버 결과를 먼저 확인한 뒤 '결과 확인' 버튼을
+ *        눌렀을 때 엔딩으로 전환된다. 모든 엔딩 마지막 컷에 '다시 도전' / '첫 화면으로' 버튼.
+ *     ④ 컷신 오버레이(#story): 클릭·탭·Enter·Space 로 다음 컷, 우측 상단 '건너뛰기'(엔딩은 마지막 컷으로),
+ *        부드러운 페이드 전환, 컷마다 미니멀 SVG 일러스트(빚 장부·카드 덱·꺼지는 조명·철문·새벽 등).
+ *     ⑤ v22 규칙·수학은 그대로 보존한다(아래 v22 이하 기록 참고). 캐시 ?v=23.
  * v22: 옵션 C (옵션 A + 옵션 B 동시 적용) — 진짜 홀덤식 '1차 진입 → 2·3차 레이즈' + 단계 계수 격차 확대.
  *     A. 2·3차(플랍·턴) 추가 베팅은 **1차(프리플랍)에 베팅해 진입한 핸드에만** 허용한다.
  *        · 2·3차에서 어떤 핸드 i에 베팅하려면 g.hands[i].bets[0] > 0 (1차 베팅) 이어야 한다.
@@ -1608,7 +1618,7 @@
     }
     return [
       '<div class="hud-top">',
-      '<span class="brand">HOLDEM<span>DEBT</span></span>',
+      '<span class="brand">1인용 홀덤</span>',
       '<div class="hud-tools">',
       colorToggleHtml(colors || colorMode, { hud: true }),
       soundToggleHtml(sound === undefined ? soundMode : sound, { hud: true }),
@@ -2015,6 +2025,538 @@
   }
 
   /* ======================================================================
+   * v23 스토리 컷신 — 오프닝 4컷 + 엔딩 3종(완주 / 일반 파산 / 막판 파산)
+   *   한 컷 = 미니멀 SVG 일러스트 + 짧은 제목 + 1~2줄 대사(또는 내레이션).
+   *   여기 있는 함수는 모두 순수 렌더 함수라 테스트에서 그대로 호출한다.
+   *   오버레이(#story) 제어는 boot() 안에서 한다.
+   * ==================================================================== */
+  var TITLE = '1인용 홀덤';
+  var TAGLINE = '사기라며? 그럼 혼자 해 봐';
+  var STORY_SEEN_KEY = 'holdemBettor.storySeen.v1';
+  var STORY_MIT_URL = '../mit-blackjack/?v=12';
+
+  function loadStorySeen() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return false;
+      return window.localStorage.getItem(STORY_SEEN_KEY) === '1';
+    } catch (e) { return false; }
+  }
+  function saveStorySeen() {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(STORY_SEEN_KEY, '1');
+    } catch (e) {}
+    return true;
+  }
+
+  /* 파산 엔딩 분기 — 1~8세트는 일반 파산, 9~10세트는 막판 파산 */
+  function endingChapterForBankrupt(setIndex) {
+    return (Number(setIndex) || 1) >= 9 ? 'late' : 'bankrupt';
+  }
+
+  /* ---------------------------------------------------------- v23 컷 데이터 */
+  var STORY = {
+    opening: {
+      id: 'opening', kicker: '1인용 홀덤 · 프롤로그',
+      cuts: [
+        {
+          art: 'broke', title: '빈털터리', speaker: '주인공',
+          line: '“돈 벌 수 있다”며 큰소리치고, 빌린 돈으로 도박판에 올인했다.',
+          sub: '실력파를 자처한 도박꾼 — 손에 남은 건 빈 지갑과 밀린 빚뿐이다.'
+        },
+        {
+          art: 'slam', title: '적반하장', speaker: '주인공',
+          line: '“이거 사기 도박이야!”',
+          sub: '테이블을 내리치며, 잃은 돈을 남 탓하기 시작했다.'
+        },
+        {
+          art: 'deal', title: '채권자의 제안', speaker: '채권자',
+          line: '“그럼 어디 해 봐. 너 혼자서 홀덤을 해서 돈을 벌어 봐라.”',
+          sub: '직접 카드를 나누고, 이길 핸드를 골라 베팅한다 — 다중 핸드 1인용 홀덤의 시작.'
+        },
+        {
+          art: 'debt', title: '마감 조건', speaker: '채권자',
+          line: '“이 정도는 더 이상 사기라고 하지 말고, 네 실력으로 커버해 봐라.”',
+          sub: '빚은 그때 졌던 그대로. 세트마다 +20%씩 늘어나는 건 채권자의 조건이다.',
+          debt: true, cta: '시작하기 →'
+        }
+      ]
+    },
+    cleared: {
+      id: 'cleared', kicker: '10세트 완주 · 엔딩',
+      cuts: [
+        {
+          art: 'creditor-ack', title: '인정', speaker: '채권자',
+          line: '“흠… 운이 좋네. 그래, 아까 그 판은 사기 도박이었던 걸로 인정할게.”'
+        },
+        {
+          art: 'casino-question', title: '의문', speaker: '채권자',
+          line: '“그래, 똑똑한 거 인정할게. 근데 왜 정식 카지노가 아니라 이런 데서 하는 거지? 그 머리로는 일이나 해도 성공할 텐데.”'
+        },
+        {
+          art: 'mit', title: '반전 · MIT 블랙잭 팀 출신', speaker: '내레이션',
+          line: '알고 보니 주인공은 MIT 블랙잭 팀에서 카지노를 털다가, 백오프로 쫓겨난 인물이었다.',
+          sub: '얼굴이 이미 알려져 정식 카지노에는 다시 들어갈 수 없다.'
+        },
+        {
+          art: 'idea', title: '채권자의 계산', speaker: '채권자',
+          line: '“…네 얼굴은 카지노가 다 알겠지. 그럼 안 알려진 놈한테 가르쳐서 들여보내면 되잖아.”'
+        },
+        {
+          art: 'walk-away', title: '퇴장', speaker: '채권자',
+          line: '“오늘부터 시작이야. 신입 키워서 빚 갚아라.”',
+          sub: '채권자가 어둠 속으로 물러난다.'
+        },
+        {
+          art: 'dawn', title: '새벽', speaker: '내레이션',
+          line: '새벽, 주인공이 낡은 카드 덱 하나를 쥔 채 정식 카지노로 보낼 신입 앞에 선다.',
+          sub: '이제는 자기 손으로 신입을 가르친다 — MIT 블랙잭의 세계로.',
+          summary: true, mit: true, final: true
+        }
+      ]
+    },
+    bankrupt: {
+      id: 'bankrupt', kicker: '파산 · 엔딩',
+      cuts: [
+        {
+          art: 'lights-out', title: '소등',
+          line: '테이블 조명이 하나씩 꺼진다.',
+          sub: '불이 꺼져 가는 테이블에는 아무도 남지 않았다.'
+        },
+        {
+          art: 'creditor-cold', title: '한마디', speaker: '채권자',
+          line: '“결국 너의 실력이네.”'
+        },
+        {
+          art: 'steel-door', title: '후일담',
+          line: '주인공은 채권자 일행에게 붙잡혀 어디론가 끌려가고, 지하 철문이 쿵— 하고 닫힌다.',
+          final: true
+        }
+      ]
+    },
+    late: {
+      id: 'late', kicker: '막판 파산 · 엔딩',
+      cuts: [
+        {
+          art: 'lights-out', title: '소등',
+          line: '테이블 조명이 하나씩 꺼진다.',
+          sub: '9~10세트 — 눈앞에서 놓친 마지막 한 세트.'
+        },
+        {
+          art: 'creditor-cold', title: '한마디', speaker: '채권자',
+          line: '“결국 안 되는 거잖아. 결국 너의 실력이었어.”'
+        },
+        {
+          art: 'dragged', title: '끌려가며', speaker: '주인공',
+          line: '“거의 다 왔었는데…”'
+        },
+        {
+          art: 'empty-table', title: '후일담',
+          line: '주인 없는 테이블 위에 마지막 패와 빚 장부만 남긴 채, 불이 꺼지며 철문이 닫힌다.',
+          final: true
+        }
+      ]
+    }
+  };
+
+  function storyChapter(id) { return STORY[id] || null; }
+
+  /* ------------------------------------------------- v23 컷 일러스트 (SVG) */
+  var STORY_ART_DEFS = '<defs>' +
+    '<radialGradient id="sa-glow" cx="50%" cy="50%" r="50%">' +
+      '<stop offset="0%" stop-color="#f0d79f" stop-opacity=".5"/>' +
+      '<stop offset="50%" stop-color="#d9b46b" stop-opacity=".14"/>' +
+      '<stop offset="100%" stop-color="#d9b46b" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<linearGradient id="sa-sil" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="#132a23"/><stop offset="100%" stop-color="#040b09"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="sa-dawn" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="#0c1c33"/><stop offset="70%" stop-color="#1a2b44"/><stop offset="100%" stop-color="#3a2f3a"/>' +
+    '</linearGradient>' +
+  '</defs>';
+
+  var STORY_ART = {
+    /* 1. 빈털터리 — 빈 지갑과 굴러간 칩 */
+    'broke':
+      '<ellipse cx="180" cy="120" rx="150" ry="82" fill="url(#sa-glow)" opacity=".45"/>' +
+      '<path d="M18 180 Q180 206 342 180" fill="none" stroke="#d9b46b" stroke-opacity=".22" stroke-width="1.5"/>' +
+      '<ellipse cx="180" cy="186" rx="128" ry="16" fill="#020705" opacity=".65"/>' +
+      '<g transform="rotate(-6 180 140)">' +
+        '<rect x="112" y="116" width="136" height="70" rx="9" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.6"/>' +
+        '<path d="M112 124 L180 158 L248 124" fill="none" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.6"/>' +
+        '<path d="M120 120 L180 88 L240 120" fill="#081a14" stroke="#d9b46b" stroke-opacity=".33" stroke-width="1.6"/>' +
+        '<rect x="156" y="140" width="48" height="26" rx="5" fill="#020705" stroke="#d9b46b" stroke-opacity=".3"/>' +
+        '<path d="M164 153 H196" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.4" stroke-dasharray="3 4"/>' +
+      '</g>' +
+      '<g transform="rotate(16 84 188)">' +
+        '<rect x="66" y="174" width="40" height="26" rx="4" fill="#0b241c" stroke="#d9b46b" stroke-opacity=".45"/>' +
+      '</g>' +
+      '<g fill="#d9b46b" fill-opacity=".16" stroke="#d9b46b" stroke-opacity=".55">' +
+        '<ellipse cx="270" cy="198" rx="17" ry="6"/>' +
+        '<ellipse cx="272" cy="188" rx="17" ry="6"/>' +
+        '<ellipse cx="298" cy="204" rx="14" ry="5"/>' +
+      '</g>' +
+      '<g transform="rotate(24 300 170)">' +
+        '<rect x="286" y="152" width="26" height="38" rx="4" fill="#0b241c" stroke="#d9b46b" stroke-opacity=".5"/>' +
+      '</g>',
+    /* 2. 적반하장 — 테이블을 내리치는 주먹 */
+    'slam':
+      '<ellipse cx="180" cy="110" rx="150" ry="82" fill="url(#sa-glow)" opacity=".4"/>' +
+      '<path d="M0 172 H360" stroke="#d9b46b" stroke-opacity=".32" stroke-width="1.5"/>' +
+      '<ellipse cx="186" cy="176" rx="130" ry="10" fill="#020705" opacity=".6"/>' +
+      '<g stroke="#f0d79f" stroke-linecap="round" fill="none" opacity=".85">' +
+        '<path d="M186 162 L128 120" stroke-width="2.4"/>' +
+        '<path d="M186 162 L244 120" stroke-width="2.4"/>' +
+        '<path d="M186 162 L92 150" stroke-width="1.8"/>' +
+        '<path d="M186 162 L280 150" stroke-width="1.8"/>' +
+        '<path d="M186 162 L120 178" stroke-width="1.6" opacity=".7"/>' +
+        '<path d="M186 162 L252 178" stroke-width="1.6" opacity=".7"/>' +
+        '<path d="M186 162 L186 108" stroke-width="2"/>' +
+      '</g>' +
+      '<circle cx="186" cy="162" r="34" fill="url(#sa-glow)"/>' +
+      '<path d="M360 44 L232 138 L212 112 L360 6 Z" fill="#0c1f1a" stroke="#d9b46b" stroke-opacity=".32" stroke-width="1.4"/>' +
+      '<rect x="168" y="140" width="70" height="36" rx="15" fill="#0a1713" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.6"/>' +
+      '<path d="M186 146 V166 M203 144 V168 M220 146 V166" stroke="#d9b46b" stroke-opacity=".4" stroke-width="1.4"/>' +
+      '<g fill="#d9b46b" fill-opacity=".18" stroke="#d9b46b" stroke-opacity=".55">' +
+        '<ellipse cx="112" cy="118" rx="14" ry="5" transform="rotate(-24 112 118)"/>' +
+        '<ellipse cx="258" cy="104" rx="14" ry="5" transform="rotate(22 258 104)"/>' +
+        '<ellipse cx="148" cy="76" rx="12" ry="4" transform="rotate(-38 148 76)"/>' +
+      '</g>' +
+      '<g transform="rotate(-28 300 86)">' +
+        '<rect x="286" y="64" width="26" height="38" rx="4" fill="#0b241c" stroke="#d9b46b" stroke-opacity=".55"/>' +
+      '</g>' +
+      '<g transform="rotate(34 68 90)">' +
+        '<rect x="54" y="68" width="26" height="38" rx="4" fill="#0b241c" stroke="#d9b46b" stroke-opacity=".55"/>' +
+      '</g>',
+    /* 3. 채권자의 제안 — 채권자 실루엣과 덱, 나눠지는 카드 */
+    'deal':
+      '<ellipse cx="180" cy="120" rx="150" ry="82" fill="url(#sa-glow)" opacity=".36"/>' +
+      '<g fill="url(#sa-sil)" stroke="#d9b46b" stroke-opacity=".28" stroke-width="1.2">' +
+        '<ellipse cx="86" cy="76" rx="25" ry="29"/>' +
+        '<path d="M40 62 H132 L114 48 H58 Z"/>' +
+        '<path d="M58 44 H114 L104 20 H68 Z"/>' +
+        '<path d="M24 220 Q26 118 86 106 Q146 118 148 220 Z"/>' +
+      '</g>' +
+      '<path d="M40 62 H132" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.6"/>' +
+      '<path d="M140 180 H346" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.5"/>' +
+      '<ellipse cx="250" cy="184" rx="108" ry="10" fill="#020705" opacity=".55"/>' +
+      '<g transform="translate(196 128)">' +
+        '<rect x="8" y="8" width="38" height="54" rx="5" fill="#0a1f18" stroke="#d9b46b" stroke-opacity=".35"/>' +
+        '<rect x="4" y="4" width="38" height="54" rx="5" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".45"/>' +
+        '<rect x="0" y="0" width="38" height="54" rx="5" fill="#123026" stroke="#d9b46b" stroke-opacity=".65" stroke-width="1.5"/>' +
+        '<path d="M8 12 H30 M8 22 H30 M8 32 H30 M8 42 H22" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.4"/>' +
+      '</g>' +
+      '<g transform="translate(256 150) rotate(-12)">' +
+        '<rect width="30" height="42" rx="4" fill="#e9e4d6"/>' +
+        '<text x="6" y="15" font-size="11" font-family="monospace" font-weight="700" fill="#16201c">A</text>' +
+      '</g>' +
+      '<g transform="translate(284 154) rotate(8)">' +
+        '<rect width="30" height="42" rx="4" fill="#e9e4d6"/>' +
+        '<text x="6" y="15" font-size="11" font-family="monospace" font-weight="700" fill="#c0392b">K</text>' +
+      '</g>' +
+      '<g transform="translate(312 152) rotate(22)">' +
+        '<rect width="30" height="42" rx="4" fill="#e9e4d6"/>' +
+        '<text x="6" y="15" font-size="11" font-family="monospace" font-weight="700" fill="#16201c">Q</text>' +
+      '</g>',
+    /* 4. 마감 조건 — 빚 장부와 +20% 도장 */
+    'debt':
+      '<ellipse cx="180" cy="100" rx="145" ry="78" fill="url(#sa-glow)" opacity=".4"/>' +
+      '<path d="M180 0 V26" stroke="#d9b46b" stroke-opacity=".45" stroke-width="1.6"/>' +
+      '<path d="M158 46 L180 24 L202 46 Z" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".6" stroke-width="1.5"/>' +
+      '<ellipse cx="180" cy="50" rx="9" ry="5" fill="#f0d79f" opacity=".85"/>' +
+      '<g transform="rotate(-4 180 136)">' +
+        '<rect x="92" y="70" width="176" height="118" rx="8" fill="#0d221b" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.6"/>' +
+        '<path d="M108 92 H252 M108 110 H252 M108 128 H252 M108 146 H220 M108 164 H236" stroke="#d9b46b" stroke-opacity=".28" stroke-width="1.5"/>' +
+        '<path d="M92 70 V188" stroke="#d9b46b" stroke-opacity=".45" stroke-width="2"/>' +
+        '<g transform="rotate(-14 232 156)">' +
+          '<rect x="196" y="140" width="72" height="30" rx="4" fill="none" stroke="#d94f45" stroke-opacity=".9" stroke-width="2"/>' +
+          '<text x="232" y="161" text-anchor="middle" font-size="14" font-weight="800" font-family="monospace" fill="#d94f45">+20%</text>' +
+        '</g>' +
+      '</g>',
+    /* 완주 1. 인정 — 채권자와 확인 도장 찍힌 장부 */
+    'creditor-ack':
+      '<ellipse cx="180" cy="116" rx="150" ry="82" fill="url(#sa-glow)" opacity=".38"/>' +
+      '<g fill="url(#sa-sil)" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.2">' +
+        '<ellipse cx="236" cy="76" rx="24" ry="28"/>' +
+        '<path d="M192 64 H280 L262 50 H210 Z"/>' +
+        '<path d="M210 46 H262 L252 22 H220 Z"/>' +
+        '<path d="M176 220 Q178 120 236 108 Q294 120 296 220 Z"/>' +
+      '</g>' +
+      '<path d="M192 64 H280" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.6"/>' +
+      '<g transform="rotate(5 110 150)">' +
+        '<rect x="42" y="106" width="136" height="92" rx="8" fill="#0d221b" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.6"/>' +
+        '<path d="M58 130 H162 M58 150 H162 M58 170 H128" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.5"/>' +
+        '<path d="M118 176 L134 190 L168 150" fill="none" stroke="#54d08a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</g>',
+    /* 완주 2. 의문 — 멀리 보이는 정식 카지노를 바라보는 뒷모습 */
+    'casino-question':
+      '<ellipse cx="180" cy="120" rx="150" ry="82" fill="url(#sa-glow)" opacity=".28"/>' +
+      '<rect x="104" y="86" width="196" height="70" rx="6" fill="#0b1d18" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.5"/>' +
+      '<rect x="98" y="74" width="208" height="18" rx="4" fill="#123026" stroke="#d9b46b" stroke-opacity=".65" stroke-width="1.5"/>' +
+      '<g fill="#f0d79f">' +
+        '<circle cx="114" cy="83" r="2.6"/><circle cx="134" cy="83" r="2.6"/><circle cx="154" cy="83" r="2.6"/>' +
+        '<circle cx="174" cy="83" r="2.6"/><circle cx="194" cy="83" r="2.6"/><circle cx="214" cy="83" r="2.6"/>' +
+        '<circle cx="234" cy="83" r="2.6"/><circle cx="254" cy="83" r="2.6"/><circle cx="274" cy="83" r="2.6"/>' +
+        '<circle cx="294" cy="83" r="2.6"/>' +
+      '</g>' +
+      '<rect x="124" y="112" width="26" height="44" fill="#f0d79f" fill-opacity=".18" stroke="#d9b46b" stroke-opacity=".45"/>' +
+      '<rect x="166" y="112" width="26" height="44" fill="#f0d79f" fill-opacity=".12" stroke="#d9b46b" stroke-opacity=".35"/>' +
+      '<rect x="208" y="112" width="26" height="44" fill="#f0d79f" fill-opacity=".16" stroke="#d9b46b" stroke-opacity=".4"/>' +
+      '<rect x="250" y="112" width="26" height="44" fill="#f0d79f" fill-opacity=".1" stroke="#d9b46b" stroke-opacity=".32"/>' +
+      '<path d="M0 176 H360" stroke="#d9b46b" stroke-opacity=".25"/>' +
+      '<g fill="#040b09">' +
+        '<circle cx="68" cy="130" r="17"/>' +
+        '<path d="M32 220 Q34 160 68 152 Q102 160 104 220 Z"/>' +
+      '</g>' +
+      '<text x="300" y="56" font-size="40" font-weight="900" font-family="monospace" fill="#d9b46b" fill-opacity=".55">?</text>',
+    /* 완주 3. 반전 — MIT 돔, 21 카드, BACKOFF 도장 */
+    'mit':
+      '<ellipse cx="180" cy="112" rx="150" ry="82" fill="url(#sa-glow)" opacity=".36"/>' +
+      '<g fill="none" stroke="#d9b46b" stroke-opacity=".4" stroke-width="1.5">' +
+        '<path d="M96 92 Q180 24 264 92"/>' +
+        '<path d="M96 92 H264"/>' +
+        '<path d="M120 92 V150 M150 92 V150 M180 92 V150 M210 92 V150 M240 92 V150"/>' +
+        '<path d="M84 150 H276"/>' +
+      '</g>' +
+      '<g transform="rotate(-8 150 128)">' +
+        '<rect x="114" y="96" width="62" height="86" rx="7" fill="#f4f0e4" stroke="#0a2018" stroke-opacity=".5"/>' +
+        '<text x="124" y="122" font-size="20" font-weight="800" font-family="monospace" fill="#16201c">A</text>' +
+        '<text x="146" y="168" font-size="28" fill="#16201c">♠</text>' +
+      '</g>' +
+      '<g transform="rotate(6 210 128)">' +
+        '<rect x="178" y="96" width="62" height="86" rx="7" fill="#f4f0e4" stroke="#0a2018" stroke-opacity=".5"/>' +
+        '<text x="188" y="122" font-size="20" font-weight="800" font-family="monospace" fill="#c0392b">K</text>' +
+        '<text x="210" y="168" font-size="28" fill="#c0392b">♥</text>' +
+      '</g>' +
+      '<g transform="rotate(-12 180 150)">' +
+        '<rect x="104" y="132" width="152" height="36" rx="5" fill="#0b1714" fill-opacity=".55" stroke="#d94f45" stroke-width="2.4"/>' +
+        '<text x="180" y="157" text-anchor="middle" font-size="17" font-weight="800" font-family="monospace" letter-spacing="2" fill="#d94f45">BACKOFF</text>' +
+      '</g>',
+    /* 완주 4. 채권자의 계산 — 신입을 가리키는 채권자 */
+    'idea':
+      '<ellipse cx="180" cy="116" rx="150" ry="80" fill="url(#sa-glow)" opacity=".34"/>' +
+      '<g fill="url(#sa-sil)" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.2">' +
+        '<ellipse cx="96" cy="72" rx="24" ry="28"/>' +
+        '<path d="M52 60 H140 L122 46 H70 Z"/>' +
+        '<path d="M70 42 H122 L112 20 H80 Z"/>' +
+        '<path d="M34 220 Q36 118 96 106 Q156 118 158 220 Z"/>' +
+      '</g>' +
+      '<path d="M150 132 L236 112 L234 100 L152 116 Z" fill="#0c1f1a" stroke="#d9b46b" stroke-opacity=".45" stroke-width="1.2"/>' +
+      '<circle cx="240" cy="106" r="5" fill="#0c1f1a" stroke="#d9b46b" stroke-opacity=".5"/>' +
+      '<g fill="#050d0b" stroke="#d9b46b" stroke-opacity=".38" stroke-width="1.2">' +
+        '<circle cx="286" cy="124" r="17"/>' +
+        '<path d="M250 220 Q252 158 286 150 Q320 158 322 220 Z"/>' +
+      '</g>' +
+      '<path d="M0 186 H360" stroke="#d9b46b" stroke-opacity=".22"/>',
+    /* 완주 5. 퇴장 — 문밖으로 물러나는 채권자의 뒷모습 */
+    'walk-away':
+      '<ellipse cx="180" cy="112" rx="150" ry="82" fill="url(#sa-glow)" opacity=".3"/>' +
+      '<rect x="122" y="26" width="116" height="166" rx="4" fill="#1a2b23" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.6"/>' +
+      '<rect x="130" y="34" width="100" height="158" fill="url(#sa-glow)" opacity=".8"/>' +
+      '<g fill="#040b09">' +
+        '<circle cx="180" cy="94" r="17"/>' +
+        '<path d="M148 192 Q150 124 180 116 Q210 124 212 192 Z"/>' +
+        '<rect x="166" y="180" width="12" height="26" rx="3"/>' +
+        '<rect x="184" y="180" width="12" height="26" rx="3"/>' +
+      '</g>' +
+      '<path d="M0 194 H360" stroke="#d9b46b" stroke-opacity=".25"/>',
+    /* 완주 6. 새벽 — 덱을 쥔 주인공과 신입 */
+    'dawn':
+      '<rect x="6" y="6" width="348" height="208" rx="16" fill="url(#sa-dawn)" opacity=".62" stroke="#d9b46b" stroke-opacity=".22"/>' +
+      '<rect x="168" y="26" width="112" height="112" rx="4" fill="#16294a" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.5"/>' +
+      '<circle cx="224" cy="106" r="19" fill="#f0d79f" fill-opacity=".5"/>' +
+      '<path d="M224 26 V138 M168 82 H280" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.5"/>' +
+      '<ellipse cx="224" cy="112" rx="86" ry="68" fill="url(#sa-glow)" opacity=".55"/>' +
+      '<path d="M6 192 H354" stroke="#d9b46b" stroke-opacity=".28" stroke-width="1.5"/>' +
+      '<g fill="#040b09">' +
+        '<circle cx="116" cy="94" r="19"/>' +
+        '<path d="M74 214 Q78 134 116 122 Q154 134 158 214 Z"/>' +
+      '</g>' +
+      '<path d="M146 150 L180 140 L182 152 L148 164 Z" fill="#040b09"/>' +
+      '<g transform="rotate(-14 192 140)">' +
+        '<rect x="176" y="126" width="28" height="40" rx="4" fill="#123026" stroke="#d9b46b" stroke-opacity=".75" stroke-width="1.5"/>' +
+        '<path d="M184 134 H196 M184 142 H196 M184 150 H192" stroke="#d9b46b" stroke-opacity=".45" stroke-width="1.3"/>' +
+      '</g>' +
+      '<g fill="#050d0b" stroke="#d9b46b" stroke-opacity=".34" stroke-width="1.2">' +
+        '<circle cx="304" cy="130" r="15"/>' +
+        '<path d="M274 214 Q276 166 304 160 Q332 166 334 214 Z"/>' +
+      '</g>',
+    /* 파산 1. 소등 — 하나씩 꺼지는 테이블 조명 */
+    'lights-out':
+      '<ellipse cx="180" cy="120" rx="150" ry="82" fill="url(#sa-glow)" opacity=".2"/>' +
+      '<path d="M70 0 V34 M180 0 V22 M290 0 V34" stroke="#d9b46b" stroke-opacity=".4" stroke-width="1.5"/>' +
+      '<g class="art-lamp" style="--d:.05s">' +
+        '<circle cx="70" cy="72" r="44" fill="url(#sa-glow)"/>' +
+        '<path d="M46 56 L70 28 L94 56 Z" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.5"/>' +
+        '<ellipse cx="70" cy="60" rx="10" ry="5" fill="#f0d79f"/>' +
+      '</g>' +
+      '<g class="art-lamp" style="--d:.45s">' +
+        '<circle cx="180" cy="60" r="44" fill="url(#sa-glow)"/>' +
+        '<path d="M156 44 L180 16 L204 44 Z" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.5"/>' +
+        '<ellipse cx="180" cy="48" rx="10" ry="5" fill="#f0d79f"/>' +
+      '</g>' +
+      '<g class="art-lamp" style="--d:.85s">' +
+        '<circle cx="290" cy="72" r="44" fill="url(#sa-glow)"/>' +
+        '<path d="M266 56 L290 28 L314 56 Z" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.5"/>' +
+        '<ellipse cx="290" cy="60" rx="10" ry="5" fill="#f0d79f"/>' +
+      '</g>' +
+      '<path d="M28 170 H332" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.6"/>' +
+      '<path d="M60 170 L40 214 M300 170 L320 214" stroke="#d9b46b" stroke-opacity=".22" stroke-width="1.5"/>' +
+      '<ellipse cx="180" cy="172" rx="110" ry="9" fill="#020705" opacity=".6"/>' +
+      '<g opacity=".5">' +
+        '<rect x="140" y="158" width="24" height="14" rx="2" fill="#0b241c" stroke="#d9b46b" stroke-opacity=".5" transform="rotate(-8 152 165)"/>' +
+        '<rect x="196" y="158" width="24" height="14" rx="2" fill="#0b241c" stroke="#d9b46b" stroke-opacity=".5" transform="rotate(7 208 165)"/>' +
+      '</g>',
+    /* 파산 2. 한마디 — 희미한 불빛 아래 채권자 */
+    'creditor-cold':
+      '<ellipse cx="180" cy="110" rx="150" ry="82" fill="url(#sa-glow)" opacity=".22"/>' +
+      '<g fill="url(#sa-sil)" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.2">' +
+        '<ellipse cx="180" cy="74" rx="28" ry="32"/>' +
+        '<path d="M126 60 H234 L212 44 H148 Z"/>' +
+        '<path d="M148 40 H212 L200 14 H160 Z"/>' +
+        '<path d="M104 220 Q108 126 180 112 Q252 126 256 220 Z"/>' +
+      '</g>' +
+      '<path d="M126 60 H234" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.8"/>' +
+      '<path d="M164 84 H196" stroke="#d9b46b" stroke-opacity=".5" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<path d="M0 196 H360" stroke="#d9b46b" stroke-opacity=".22"/>',
+    /* 파산 3. 후일담 — 끌려가는 실루엣과 지하 철문 */
+    'steel-door':
+      '<ellipse cx="180" cy="120" rx="150" ry="82" fill="url(#sa-glow)" opacity=".26"/>' +
+      '<path d="M0 26 L96 56 V196 L0 220 Z" fill="#08150f" stroke="#d9b46b" stroke-opacity=".22"/>' +
+      '<path d="M360 26 L264 56 V196 L360 220 Z" fill="#08150f" stroke="#d9b46b" stroke-opacity=".22"/>' +
+      '<rect x="120" y="42" width="120" height="164" rx="4" fill="#132720" stroke="#d9b46b" stroke-opacity=".55" stroke-width="1.8"/>' +
+      '<path d="M120 74 H240 M120 170 H240" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.4"/>' +
+      '<circle cx="224" cy="128" r="5" fill="none" stroke="#d9b46b" stroke-opacity=".7" stroke-width="1.8"/>' +
+      '<rect x="132" y="52" width="96" height="14" rx="3" fill="#1d3c31"/>' +
+      '<circle cx="180" cy="34" r="7" fill="#d94f45" opacity=".85"/>' +
+      '<ellipse cx="180" cy="34" rx="26" ry="20" fill="#d94f45" opacity=".14"/>' +
+      '<g fill="#040b09">' +
+        '<circle cx="146" cy="120" r="14"/>' +
+        '<path d="M116 196 Q118 148 146 140 Q172 148 174 196 Z"/>' +
+        '<circle cx="196" cy="132" r="13"/>' +
+        '<path d="M170 200 Q176 158 204 154 Q232 162 232 200 Z"/>' +
+      '</g>' +
+      '<path d="M166 152 L186 148" stroke="#040b09" stroke-width="7" stroke-linecap="round"/>' +
+      '<path d="M180 42 L180 206" stroke="#d9b46b" stroke-opacity=".32" stroke-width="1.6" stroke-dasharray="10 8"/>' +
+      '<path d="M0 206 H360" stroke="#d9b46b" stroke-opacity=".25"/>',
+    /* 막판 파산 3. 끌려가며 — 손을 뻗은 채 끌려가는 주인공 */
+    'dragged':
+      '<ellipse cx="180" cy="112" rx="150" ry="82" fill="url(#sa-glow)" opacity=".24"/>' +
+      '<path d="M0 196 H360" stroke="#d9b46b" stroke-opacity=".22"/>' +
+      '<g fill="#040b09">' +
+        '<circle cx="236" cy="102" r="17"/>' +
+        '<path d="M198 206 Q200 138 236 128 Q272 138 274 206 Z"/>' +
+      '</g>' +
+      '<g fill="#050d0b" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.2">' +
+        '<circle cx="140" cy="120" r="16"/>' +
+        '<path d="M104 206 Q108 150 140 140 Q168 148 174 178 L182 206 Z"/>' +
+      '</g>' +
+      '<path d="M118 152 L66 122 L72 112 L126 136 Z" fill="#050d0b" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.2"/>' +
+      '<path d="M62 118 L50 110 M62 118 L52 124 M62 118 L50 130" stroke="#d9b46b" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<path d="M214 146 L176 142" stroke="#040b09" stroke-width="9" stroke-linecap="round"/>' +
+      '<g opacity=".7">' +
+        '<rect x="70" y="164" width="22" height="30" rx="3" fill="#e9e4d6" transform="rotate(-20 81 179)"/>' +
+        '<rect x="96" y="186" width="22" height="30" rx="3" fill="#e9e4d6" transform="rotate(16 107 201)"/>' +
+      '</g>',
+    /* 막판 파산 4. 후일담 — 주인 없는 테이블, 마지막 패와 빚 장부, 닫히는 철문 */
+    'empty-table':
+      '<ellipse cx="180" cy="112" rx="150" ry="80" fill="url(#sa-glow)" opacity=".16"/>' +
+      '<path d="M180 0 V16" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.5"/>' +
+      '<path d="M160 34 L180 16 L200 34 Z" fill="#0d251d" stroke="#d9b46b" stroke-opacity=".4"/>' +
+      '<g opacity=".95">' +
+        '<rect x="136" y="34" width="88" height="116" rx="3" fill="#0a1813" stroke="#d9b46b" stroke-opacity=".42" stroke-width="1.6"/>' +
+        '<path d="M180 34 V150" stroke="#d9b46b" stroke-opacity=".45" stroke-width="1.6"/>' +
+        '<path d="M144 50 H170 M190 50 H216" stroke="#d9b46b" stroke-opacity=".3" stroke-width="1.4"/>' +
+        '<circle cx="194" cy="100" r="3.5" fill="none" stroke="#d9b46b" stroke-opacity=".6" stroke-width="1.4"/>' +
+      '</g>' +
+      '<ellipse cx="180" cy="150" rx="126" ry="42" fill="#0c241c" stroke="#d9b46b" stroke-opacity=".45" stroke-width="1.6"/>' +
+      '<path d="M86 186 L70 216 M274 186 L290 216" stroke="#d9b46b" stroke-opacity=".22" stroke-width="1.5"/>' +
+      '<g transform="rotate(-10 150 142)">' +
+        '<rect x="134" y="124" width="30" height="40" rx="4" fill="#e9e4d6"/>' +
+        '<text x="139" y="140" font-size="11" font-weight="700" font-family="monospace" fill="#c0392b">A</text>' +
+        '<text x="146" y="158" font-size="14" fill="#c0392b">♥</text>' +
+      '</g>' +
+      '<g transform="rotate(8 190 146)">' +
+        '<rect x="176" y="128" width="30" height="40" rx="4" fill="#e9e4d6"/>' +
+        '<text x="181" y="144" font-size="11" font-weight="700" font-family="monospace" fill="#16201c">K</text>' +
+        '<text x="188" y="162" font-size="14" fill="#16201c">♠</text>' +
+      '</g>' +
+      '<g transform="rotate(-5 250 154)">' +
+        '<rect x="226" y="132" width="52" height="44" rx="4" fill="#0d221b" stroke="#d9b46b" stroke-opacity=".55"/>' +
+        '<path d="M234 144 H270 M234 154 H270 M234 164 H256" stroke="#d9b46b" stroke-opacity=".35" stroke-width="1.4"/>' +
+      '</g>'
+  };
+
+  function storyArtHtml(name) {
+    var body = STORY_ART[name] || STORY_ART.broke;
+    return '<svg class="story-svg" viewBox="0 0 360 220" role="img" aria-hidden="true" focusable="false">' +
+      STORY_ART_DEFS + body + '</svg>';
+  }
+
+  /* 컷 하나의 순수 HTML — storyRoot(#story)에 그대로 들어간다.
+   * info(선택): { difficulty, chips, paidTotal } — 완주 엔딩 마지막 컷 요약에 쓴다. */
+  function storySceneHtml(chapterId, index, info) {
+    var ch = STORY[chapterId];
+    if (!ch) return '';
+    var total = ch.cuts.length;
+    var i = Math.max(0, Math.min(total - 1, Number(index) | 0));
+    var cut = ch.cuts[i];
+    var dots = '';
+    for (var d = 0; d < total; d++) dots += '<i' + (d === i ? ' class="on"' : '') + '></i>';
+    var speakerCls = cut.speaker === '주인공' ? ' hero' : (cut.speaker === '채권자' ? ' creditor' : '');
+    var speaker = cut.speaker ? '<span class="story-speaker' + speakerCls + '">' + esc(cut.speaker) + '</span>' : '';
+    var detail = '';
+    if (cut.debt) {
+      detail = '<div class="story-debt">' + DIFFICULTY_KEYS.map(function (k) {
+        var dc = DIFFICULTIES[k];
+        return '<span><i>' + dc.label + ' · ' + dc.hands + '쌍</i><b>' + fmt(totalDebt(k)) + '칩</b></span>';
+      }).join('') + '</div>';
+    }
+    var summary = '';
+    if (cut.summary && info) {
+      summary = '<div class="story-summary">' +
+        '<div><span>최종 보유</span><b>' + fmt(info.chips) + '</b></div>' +
+        '<div><span>갚은 빚</span><b>' + fmt(info.paidTotal) + '</b></div>' +
+        '<div><span>난이도</span><b>' + esc(info.difficulty || '—') + '</b></div>' +
+        '</div>';
+    }
+    var mit = cut.mit ? '<a class="story-mit" href="' + STORY_MIT_URL + '">MIT 블랙잭 →</a>' : '';
+    var actions = '';
+    if (cut.final) {
+      actions = '<div class="story-actions">' +
+        '<button type="button" class="btn primary" data-story="retry">다시 도전</button>' +
+        '<button type="button" class="btn ghost" data-story="home">첫 화면으로</button>' +
+        '</div>';
+    }
+    var foot;
+    if (cut.final) {
+      foot = '<div class="story-foot"><div class="story-dots" aria-hidden="true">' + dots + '</div></div>';
+    } else {
+      foot = '<div class="story-foot">' +
+        '<span class="story-hint">탭 · Enter · Space 로 계속</span>' +
+        '<button type="button" class="story-next" data-story="next">' + esc(cut.cta || '다음 →') + '</button>' +
+        '<div class="story-dots" aria-hidden="true">' + dots + '</div>' +
+        '</div>';
+    }
+    var skipLabel = chapterId === 'opening' ? '건너뛰기 ▶' : '엔딩 건너뛰기 ▶';
+    return '<div class="story-stage" data-chapter="' + chapterId + '">' +
+      '<div class="story-top">' +
+        '<span class="story-kicker">' + esc(ch.kicker) + '</span>' +
+        '<button type="button" class="story-skip" data-story="skip">' + skipLabel + '</button>' +
+      '</div>' +
+      '<div class="story-scene" data-cut="' + i + '">' +
+        '<div class="story-art">' + storyArtHtml(cut.art) + '</div>' +
+        '<div class="story-meta"><span class="story-count">' + (i + 1) + ' / ' + total + '</span>' + speaker + '</div>' +
+        '<h2 class="story-title">' + esc(cut.title) + '</h2>' +
+        '<p class="story-line">' + esc(cut.line) + '</p>' +
+        (cut.sub ? '<p class="story-sub">' + esc(cut.sub) + '</p>' : '') +
+        detail + summary + mit + actions +
+      '</div>' +
+      foot +
+      '</div>';
+  }
+
+  /* ======================================================================
    * UI
    * ==================================================================== */
   var LB_KEY = 'holdemBettor.lb.v1';
@@ -2087,8 +2629,11 @@
     var view = document.getElementById('view');
     var bar = document.getElementById('bar');
     var modal = document.getElementById('modal');
+    var storyRoot = document.getElementById('story');
 
-    var S = { game: null, difficulty: 'normal', betting: 10, showdown: null, showdownTimer: null };
+    var S = { game: null, difficulty: 'normal', betting: 10, showdown: null, showdownTimer: null, endingInfo: null };
+    /* v23: 스토리 컷신 오버레이 상태 */
+    var Story = { open: false, chapter: null, index: 0, busy: false, onDone: null, timer: null };
     /* v14: 저장된 무늬 색 모드(2색/4색)를 불러와 #holdem-app의 data-suit-colors로 알린다. */
     setColorMode(loadColorMode());
     /* v16: 저장된 소리 설정(on/off)을 불러온다. BGM은 첫 사용자 조작 때 unlock()으로 시작. */
@@ -2182,9 +2727,9 @@
       closeModal();
       view.innerHTML = [
         '<section class="start">',
-        '<p class="kicker">52-CARD · MULTI-HAND BETTING</p>',
-        '<h1 class="title">홀덤 다중 핸드<em>빚 상환 10세트</em></h1>',
-        '<p class="lead">한 덱에서 고른 난이도의 핸드를 나눠 받습니다 — <b>쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</b>. ' +
+        '<p class="kicker">52-CARD · SOLO HOLD\'EM</p>',
+        '<h1 class="title">1인용 홀덤<em>“사기라며? 그럼 혼자 해 봐”</em></h1>',
+        '<p class="lead">채권자의 제안으로 시작된 혼자만의 홀덤 — 한 덱에서 고른 난이도의 핸드를 나눠 받습니다 — <b>쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</b>. ' +
         '이길 것 같은 쌍에 배팅하고(한 판에 <b>전체 핸드의 50% 이하</b>), 2·3차에는 <b>1차에 베팅한 핸드에만</b> 추가 베팅합니다. 같은 단계의 <b>살아 있는 모든 핸드에 생존 핸드 수(K) × 단계 계수</b> 공통 배율이 붙으며, 리버에서 정산. ' +
         '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
@@ -2205,6 +2750,7 @@
         soundToggleHtml(soundMode),
         '</div>',
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
+        '<button type="button" class="story-open" data-act="story"><span class="so-play" aria-hidden="true">▶</span> 프롤로그 스토리 보기</button>',
         '<ul class="rules">',
         '<li><b>난이도</b> 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</li>',
         '<li><b>공통 배율</b> 그 단계에서 <b>살아 있는 핸드 수(K) × 단계 계수</b>를 소수 둘째 자리까지 <b>내림</b>한 배율이 살아 있는 모든 핸드에 똑같이 붙습니다(1차 미진입 핸드도 K에 포함). <b>탈락한 핸드는 K에서 빠지므로</b> 핸드가 죽을수록 배율도 바로 내려갑니다. 2·3차는 남은 핸드에 똑같이 1/K씩 나눠 걸어도 원금에 못 미치게(<1) 설계되어 양방(전 핸드 분산)으로 확정 이익을 낼 수 없습니다. 상단 HUD에 <b>공통 배율 ×N.NN (K핸드)</b>가 표시됩니다</li>',
@@ -2222,7 +2768,8 @@
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
         '<li><b>빚 계산</b> <b>총 빚 = 1승 최대금액 × N</b> (N = 쌍 수: 쉬움 2 · 보통 4 · 어려움 6 · 매우 어려움 9). 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩) → 총 빚 = 쉬움 4,000 · 보통 16,000 · 어려움 36,000 · 매우 어려움 81,000칩. 이 총 빚을 10세트에 세트마다 <b>20%씩</b> 커지게 나눕니다(등비 1.2배, 5칩 단위 반올림·10세트 잔차 보정)</li>',
         '<li><b>난이도별 10세트 빚 상환액</b> ' + fmtDebtTable() + ' — 1~10세트: ' + fmtDebtScheduleTable() + '. 10세트를 모두 갚으면 청산입니다</li>',
-        '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되면 리버 결과를 확인한 뒤 파산으로 끝납니다</li>',
+        '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되거나 세트 상환액을 못 채우면 <b>리버 결과를 확인한 뒤</b> 파산으로 끝납니다 — 1~8세트는 일반 파산 엔딩, 9~10세트는 막판 파산 엔딩</li>',
+        '<li><b>엔딩</b> 10세트를 모두 갚으면 완주 엔딩(후일담은 MIT 블랙잭으로 이어집니다), 파산하면 파산 엔딩이 이어집니다. 스토리는 첫 방문 시 자동 재생되고, <b>프롤로그 스토리 보기</b> 버튼으로 언제든 다시 볼 수 있습니다</li>',
         '</ul>',
         '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·공통 배율만 보고 직접 판단하세요. ' +
         '같은 단계의 살아 있는 핸드는 모두 같은 배율이니, <b>평균보다 강한 패</b>(페어·높은 수티드·높은 카드, 플랍·턴의 메이드·강한 드로우)를 골라 기대값 1을 넘는 빈틈에 들어가세요. ' +
@@ -2315,28 +2862,112 @@
       openModal(settleHtml(snapshot(g)));
     }
 
-    function showVictory() {
-      var g = S.game;
-      addRecord(g.chips, g.difficulty);
-      openModal('<p class="m-kicker">10세트 완주 · 빚 청산</p>' +
-        '<h2 class="m-title">청산 완료</h2>' +
-        '<div class="m-money">' +
-        '<div><span>최종 보유</span><b class="gold-t">' + fmt(g.chips) + '</b></div>' +
-        '<div><span>갚은 빚</span><b>' + fmt(g.paidTotal) + '</b></div>' +
-        '<div><span>난이도</span><b>' + DIFFICULTIES[g.difficulty].label + '</b></div>' +
-        '</div>' +
-        '<p class="m-note">기록이 이 기기에 저장되었습니다.</p>' +
-        '<button type="button" class="btn primary big" data-act="restart">다시 시작</button>');
+    /* ------------------------------------------------- v23 스토리 컷신 오버레이 */
+    function renderStoryCut() {
+      if (!Story.open || !storyRoot) return;
+      storyRoot.innerHTML = storySceneHtml(Story.chapter, Story.index, S.endingInfo);
     }
 
-    function showBankrupt() {
-      var g = S.game;
-      if (!g) return;
-      openModal(bankruptHtml(snapshot(g)));
+    /* 페이드 아웃 → 컷 교체 → 페이드 인 */
+    function storySwapTo(index) {
+      if (!Story.open) return;
+      Story.busy = true;
+      var scene = storyRoot.querySelector('.story-scene');
+      if (scene) scene.classList.add('leaving');
+      window.setTimeout(function () {
+        if (!Story.open) { Story.busy = false; return; }
+        Story.index = index;
+        renderStoryCut();
+        Story.busy = false;
+      }, 150);
+    }
+
+    function openStory(chapter, onDone, info) {
+      if (!storyRoot || !storyChapter(chapter)) return;
+      if (Story.timer) { clearTimeout(Story.timer); Story.timer = null; }
+      Story.open = true;
+      Story.chapter = chapter;
+      Story.index = 0;
+      Story.busy = false;
+      Story.onDone = onDone || null;
+      if (info !== undefined) S.endingInfo = info || null;
+      storyRoot.hidden = false;
+      storyRoot.className = 'story-root';
+      storyRoot.scrollTop = 0;
+      renderStoryCut();
+    }
+
+    /* 오버레이 닫기 — 오프닝이면 '봤음' 플래그를 저장한다. */
+    function closeStory(immediate) {
+      if (!storyRoot || !Story.open) return;
+      var done = Story.onDone;
+      var chapter = Story.chapter;
+      Story.open = false;
+      Story.onDone = null;
+      if (chapter === 'opening') saveStorySeen();
+      function finish() {
+        storyRoot.hidden = true;
+        storyRoot.className = 'story-root';
+        storyRoot.innerHTML = '';
+        Story.busy = false;
+        Story.chapter = null;
+        if (typeof done === 'function') done(chapter);
+      }
+      if (immediate) { finish(); return; }
+      Story.busy = true;
+      storyRoot.classList.add('closing');
+      Story.timer = window.setTimeout(function () { Story.timer = null; finish(); }, 260);
+    }
+
+    /* 다음 컷 — 마지막 컷이면(오프닝) 닫고 시작 화면으로. */
+    function storyNext() {
+      if (!Story.open || Story.busy) return;
+      var ch = storyChapter(Story.chapter);
+      if (!ch) return;
+      if (Story.index >= ch.cuts.length - 1) { closeStory(false); return; }
+      AudioFx.click();
+      storySwapTo(Story.index + 1);
+    }
+
+    /* 건너뛰기 — 오프닝은 바로 닫고, 엔딩은 마지막 컷(다시 도전 / 첫 화면으로)으로 점프 */
+    function storySkip() {
+      if (!Story.open || Story.busy) return;
+      var ch = storyChapter(Story.chapter);
+      if (!ch) return;
+      if (Story.chapter === 'opening') { closeStory(false); return; }
+      if (Story.index >= ch.cuts.length - 1) return;
+      AudioFx.click();
+      storySwapTo(ch.cuts.length - 1);
+    }
+
+    function storyRetry() {
+      var diff = S.difficulty;
+      closeStory(true);
+      cancelShowdown();
+      closeModal(true);
+      S.game = createGame({ difficulty: diff });
+      renderPlay({ enterHands: true });
+      try { window.scrollTo(0, 0); } catch (e) {}
+    }
+
+    function storyHome() {
+      closeStory(true);
+      renderStart();
+      try { window.scrollTo(0, 0); } catch (e) {}
+    }
+
+    /* 엔딩 시작 — 파산은 마지막 판 리버 결과(결과 확인 버튼)를 본 뒤에만 부른다. */
+    function playEnding(chapter, g) {
+      var info = {
+        difficulty: DIFFICULTIES[g.difficulty].label,
+        chips: g.chips,
+        paidTotal: g.paidTotal
+      };
+      openStory(chapter, null, info);
     }
 
     function showHelp() {
-      openModal('<p class="m-kicker">게임 방법</p><h2 class="m-title">홀덤 다중 핸드</h2>' +
+      openModal('<p class="m-kicker">게임 방법</p><h2 class="m-title">1인용 홀덤</h2>' +
         '<ol class="m-list">' +
         '<li>한 덱을 섞어 <b>2쌍(쉬움) · 4쌍(보통) · 6쌍(어려움) · 9쌍(매우 어려움)</b> 중 고른 난이도의 핸드를 나눠 받습니다. 커뮤니티 5장은 뒤집힌 채 대기합니다.</li>' +
         '<li>승률(%)은 어디에도 표시되지 않습니다. 핸드 2장·커뮤니티·배당률만 보고 판단합니다.</li>' +
@@ -2350,7 +2981,8 @@
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 이미 승부가 끝난 상태입니다. 그 핸드는 배율 없이 <b>승리 확정</b>으로 표시되고 추가 베팅이 막히며, 남은 커뮤니티 카드를 자동으로 공개한 뒤 리버 정산으로 넘어갑니다.</li>' +
         '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
         '<li>회수 = Σ(단계별 베팅 × 그 단계의 공통 배율). 이긴 핸드가 여럿이면 똑같이 나눠 갖습니다(스플릿).</li>' +
-        '<li><b>5게임 = 1세트</b>. 세트마다 빚을 갚습니다. <b>총 빚 = 1승 최대금액 × N</b> — 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩), N = 쌍 수(2·4·6·9) → 총 빚 쉬움 4,000 · 보통 16,000 · 어려움 36,000 · 매우 어려움 81,000칩. 세트마다 <b>20%씩</b> 커지게 10세트에 나눕니다 — ' + fmtDebtScheduleTable() + '. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산 모달에는 방금 끝난 마지막 판 요약과 <b>다시 시작</b> 버튼만 있습니다. 10세트를 넘기면 청산.</li>' +
+        '<li><b>5게임 = 1세트</b>. 세트마다 빚을 갚습니다. <b>총 빚 = 1승 최대금액 × N</b> — 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩), N = 쌍 수(2·4·6·9) → 총 빚 쉬움 4,000 · 보통 16,000 · 어려움 36,000 · 매우 어려움 81,000칩. 세트마다 <b>20%씩</b> 커지게 10세트에 나눕니다 — ' + fmtDebtScheduleTable() + '. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산은 마지막 판 결과를 먼저 보고 <b>결과 확인</b>을 누를 때 엔딩으로 전환됩니다(1~8세트 일반 파산 · 9~10세트 막판 파산). 10세트를 넘기면 완주 엔딩. 모든 엔딩 마지막 컷에 <b>다시 도전</b> / <b>첫 화면으로</b> 버튼이 있습니다.</li>' +
+        '<li><b>스토리</b> 첫 방문에는 오프닝(4컷)이 자동으로 재생됩니다. 컷은 클릭·탭·Enter·Space 로 넘기고 우측 상단 <b>건너뛰기</b>로 바로 지나갈 수 있습니다. 다시 보려면 시작 화면의 <b>프롤로그 스토리 보기</b> 버튼을 누르세요.</li>' +
         '</ol>' +
         '<button type="button" class="btn ghost big" data-act="close">닫기</button>');
     }
@@ -2498,12 +3130,22 @@
       if (!g || g.status !== 'playing' || g.stage !== 4 || S.showdown) return;
       closeModal();
       var r = nextGame(g);
-      /* v10: 파산이면 다음 게임을 딜하지 않고 바로 파산 종료 모달로. */
-      if (r === 'bankrupt') { AudioFx.bankrupt(); renderPlay(); showBankrupt(); return; }
+      /* v10/v23: 파산이면 다음 게임을 딜하지 않는다. v23부터는 파산 모달 대신
+       * 마지막 판 리버 결과를 본 뒤 '결과 확인'을 누른 이 시점에 파산 엔딩이 이어진다. */
+      if (r === 'bankrupt') {
+        AudioFx.bankrupt();
+        renderPlay();
+        playEnding(endingChapterForBankrupt(g.setIndex), g);
+        return;
+      }
       if (r === 'setcleared') {
         renderPlay();
+        if (g.chips < setNeed(g)) {
+          AudioFx.bankrupt();
+          playEnding(endingChapterForBankrupt(g.setIndex), g);
+          return;
+        }
         showSettle();
-        if (g.chips < setNeed(g)) AudioFx.bankrupt();   /* 세트 마지막 판에서 상환액 미달 → 파산 모달 */
         return;
       }
       if (r === 'next') { AudioFx.click(); renderPlay({ enterHands: true }); }
@@ -2514,8 +3156,18 @@
       if (!g) return;
       var res = repaySet(g);
       if (!res) return;
-      if (res.status === 'bankrupt') { AudioFx.bankrupt(); closeModal(); renderPlay(); showBankrupt(); return; }
-      if (res.status === 'cleared') { AudioFx.cleared(); closeModal(); renderPlay(); showVictory(); return; }
+      if (res.status === 'bankrupt') {
+        AudioFx.bankrupt(); closeModal(true); renderPlay();
+        playEnding(endingChapterForBankrupt(g.setIndex), g);
+        return;
+      }
+      /* v23: 10세트 상환 완료 → 기록 저장 후 완주 엔딩(6컷, MIT 블랙잭 연결 후일담) */
+      if (res.status === 'cleared') {
+        AudioFx.cleared(); closeModal(true); renderPlay();
+        addRecord(g.chips, g.difficulty);
+        playEnding('cleared', g);
+        return;
+      }
       /* v16: 세트 상환 성공 — 짧은 상행 징글. */
       AudioFx.setRepaid();
       closeModal();
@@ -2553,6 +3205,7 @@
           return;
         }
         if (a === 'diff') S.difficulty = act.getAttribute('data-diff');
+        if (a === 'story') { AudioFx.click(); openStory('opening', null); return; }
         if (a === 'restart') { AudioFx.click(); closeModal(); renderStart(); }      }
       var diff = e.target.closest('[data-diff]');
       if (diff) { AudioFx.click(); S.difficulty = diff.getAttribute('data-diff'); renderStart(); }
@@ -2603,13 +3256,44 @@
       var a = act.getAttribute('data-act');
       if (a === 'next') { AudioFx.click(); doNext(); }
       else if (a === 'repay') doRepay();
-      else if (a === 'bankrupt') { closeModal(); renderPlay(); showBankrupt(); }
       else if (a === 'restart') { AudioFx.click(); closeModal(); renderStart(); }
       else if (a === 'close') { AudioFx.click(); closeModal(); }
       else if (a === 'quit-yes') { AudioFx.click(); closeModal(); renderStart(); }
     });
 
+    /* v23: 스토리 컷신 — 오버레이 어디를 눌러도 다음 컷, 버튼은 각자 동작한다. */
+    storyRoot.addEventListener('click', function (e) {
+      AudioFx.unlock();
+      var el = e.target.closest('[data-story]');
+      if (el) {
+        var a = el.getAttribute('data-story');
+        if (a === 'skip') { storySkip(); return; }
+        if (a === 'next') { storyNext(); return; }
+        if (a === 'retry') { AudioFx.click(); storyRetry(); return; }
+        if (a === 'home') { AudioFx.click(); storyHome(); return; }
+        return;
+      }
+      if (e.target.closest('a')) return;   /* MIT 블랙잭 링크 */
+      storyNext();
+    });
+
+    /* v23: Enter · Space · → 로 다음 컷, Esc 로 건너뛰기 */
+    document.addEventListener('keydown', function (e) {
+      if (!Story.open) return;
+      if (e.key === 'Escape') { e.preventDefault(); storySkip(); return; }
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.key === 'ArrowRight') {
+        if (e.key !== 'ArrowRight') {
+          var tag = e.target && e.target.tagName ? String(e.target.tagName).toUpperCase() : '';
+          if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT') return;   /* 포커스된 버튼은 기본 동작에 맡긴다 */
+        }
+        e.preventDefault();
+        storyNext();
+      }
+    });
+
     renderStart();
+    /* v23: 첫 방문이면 오프닝 스토리를 자동으로 보여 준다. 한 번 본 뒤에는 스토리 버튼으로만 재생. */
+    if (!loadStorySeen()) openStory('opening', null);
   }
 
   var api = {
@@ -2686,6 +3370,19 @@
     geomSum: geomSum,
     configure: configure,
 
+    /* v23: 이름·스토리 컷신 */
+    TITLE: TITLE,
+    TAGLINE: TAGLINE,
+    STORY: STORY,
+    STORY_SEEN_KEY: STORY_SEEN_KEY,
+    STORY_MIT_URL: STORY_MIT_URL,
+    storyChapter: storyChapter,
+    endingChapterForBankrupt: endingChapterForBankrupt,
+    loadStorySeen: loadStorySeen,
+    saveStorySeen: saveStorySeen,
+    storyArtHtml: storyArtHtml,
+    storySceneHtml: storySceneHtml,
+
     maxBetHands: maxBetHands,
     betHandCount: betHandCount,
     canBetHand: canBetHand,
@@ -2728,7 +3425,9 @@
       settle: settleHtml,
       bankrupt: bankruptHtml,
       showdownBanner: showdownBannerHtml,
-      stageReturns: stageReturns
+      stageReturns: stageReturns,
+      storyScene: storySceneHtml,
+      storyArt: storyArtHtml
     },
     fmt: fmt,
     esc: esc,
