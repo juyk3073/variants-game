@@ -1,0 +1,358 @@
+/* 제갈량 v2 — sound.js · Web Audio API 프로시저럴 BGM + 효과음
+ * 외부 음원 파일 없이 오실레이터·노이즈로 직접 합성한다(오프라인·CORS 문제 없음).
+ *  · BGM 2곡: menu(잔잔한 동양풍 5음계 전략 음악) / battle(템포가 오른 경쾌한 전장 음악)
+ *  · SFX: click·back·buy·place·battleStart·swordHit·bowShoot·arrowHit·evade·splash·death·victory·defeat
+ *  · 브라우저 자동재생 정책: 첫 사용자 입력(pointerdown/keydown)에서 AudioContext를 연다.
+ *  · 설정(BGM/SFX ON·OFF, 볼륨)은 localStorage 'zhuge.settings.v2'에 저장.
+ */
+(function (root) {
+  'use strict';
+  var KEY = 'zhuge.settings.v2';
+  var settings = { bgmOn: true, sfxOn: true, bgmVol: 0.55, sfxVol: 0.85 };
+  try {
+    var raw = root.localStorage && root.localStorage.getItem(KEY);
+    if (raw) {
+      var s = JSON.parse(raw);
+      if (s && typeof s === 'object') {
+        if (typeof s.bgmOn === 'boolean') settings.bgmOn = s.bgmOn;
+        if (typeof s.sfxOn === 'boolean') settings.sfxOn = s.sfxOn;
+        if (isFinite(s.bgmVol)) settings.bgmVol = Math.max(0, Math.min(1, Number(s.bgmVol)));
+        if (isFinite(s.sfxVol)) settings.sfxVol = Math.max(0, Math.min(1, Number(s.sfxVol)));
+      }
+    }
+  } catch (e) { /* 저장소를 못 쓰는 환경 무시 */ }
+
+  var listeners = [];
+  function persist() {
+    try { root.localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) {}
+    for (var i = 0; i < listeners.length; i++) { try { listeners[i](settings); } catch (e2) {} }
+  }
+
+  /* ── 오디오 그래프 ── */
+  var ctx = null, master = null, bgmBus = null, sfxBus = null, bgmIn = null, delay = null;
+  var noiseBuf = null;
+  var unlocked = false;
+  var currentTrack = null;      // 'menu' | 'battle' | null
+  var schedTimer = null;
+  var nextStepTime = 0, stepIndex = 0;
+
+  function ensure() {
+    if (ctx) return ctx;
+    var AC = root.AudioContext || root.webkitAudioContext;
+    if (!AC) return null;
+    try { ctx = new AC(); } catch (e) { ctx = null; return null; }
+    master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
+    bgmBus = ctx.createGain(); bgmBus.gain.value = settings.bgmOn ? settings.bgmVol : 0; bgmBus.connect(master);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = settings.sfxOn ? settings.sfxVol : 0; sfxBus.connect(master);
+    // BGM: 잔향 느낌의 짧은 피드백 딜레이
+    bgmIn = ctx.createGain(); bgmIn.gain.value = 1; bgmIn.connect(bgmBus);
+    delay = ctx.createDelay(1.0); delay.delayTime.value = 0.29;
+    var fb = ctx.createGain(); fb.gain.value = 0.26;
+    var wet = ctx.createGain(); wet.gain.value = 0.32;
+    var dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 1900;
+    bgmIn.connect(delay); delay.connect(dlp); dlp.connect(fb); fb.connect(delay); dlp.connect(wet); wet.connect(bgmBus);
+    // 노이즈 버퍼(1초 백색소음)
+    var len = Math.floor(ctx.sampleRate * 1.0);
+    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var data = noiseBuf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return ctx;
+  }
+
+  function unlock() {
+    if (unlocked) return;
+    var c = ensure();
+    if (!c) { unlocked = true; return; }
+    try { if (c.state === 'suspended') c.resume(); } catch (e) {}
+    unlocked = true;
+    if (currentTrack && settings.bgmOn) startScheduler();
+  }
+  root.addEventListener('pointerdown', unlock, true);
+  root.addEventListener('keydown', unlock, true);
+  root.addEventListener('touchstart', unlock, true);
+
+  /* ── 기본 음향 재료 ── */
+  function tone(bus, type, f0, f1, t, dur, gain, opt) {
+    if (!ctx) return;
+    opt = opt || {};
+    var o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    if (opt.detune) o.detune.value = opt.detune;
+    var g = ctx.createGain();
+    var a = opt.attack == null ? 0.006 : opt.attack;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), t + a);
+    if (opt.hold) g.gain.setValueAtTime(Math.max(0.0002, gain), t + a + opt.hold);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    var out = g;
+    if (opt.lowpass) {
+      var f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = opt.lowpass; f.Q.value = opt.q || 0.7;
+      g.connect(f); out = f;
+    }
+    out.connect(bus);
+    o.start(t); o.stop(t + dur + 0.04);
+  }
+
+  function noise(bus, t, dur, gain, filterType, freq, q, opt) {
+    if (!ctx || !noiseBuf) return;
+    opt = opt || {};
+    var src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), t + (opt.attack == null ? 0.004 : opt.attack));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    var f = ctx.createBiquadFilter();
+    f.type = filterType || 'bandpass';
+    f.frequency.setValueAtTime(freq || 1000, t);
+    if (opt.freqTo) f.frequency.exponentialRampToValueAtTime(Math.max(40, opt.freqTo), t + dur);
+    f.Q.value = q || 1;
+    src.connect(f); f.connect(g); g.connect(bus);
+    src.start(t); src.stop(t + dur + 0.03);
+  }
+
+  /* 거문고/고쟁 느낌의 뜯는 소리 (BGM 멜로디·화음, 승리 팡파르) */
+  function pluck(freq, t, dur, gain, bus) {
+    if (!ctx) return;
+    bus = bus || bgmIn;
+    var o1 = ctx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = freq;
+    var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = freq * 2.004;
+    var g2 = ctx.createGain(); g2.gain.value = 0.22;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    var f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; f.Q.value = 0.8;
+    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(f); f.connect(bus);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  }
+
+  function drum(t, gain, bus) {
+    if (!ctx) return;
+    tune(bus, t, gain);
+    noise(bus, t, 0.16, gain * 0.5, 'lowpass', 340, 0.9);
+  }
+  function tune(bus, t, gain) {
+    tone(bus, 'sine', 118, 46, t, 0.3, gain, { attack: 0.004, lowpass: 300 });
+  }
+  function tick(t, gain, bus) {
+    noise(bus, t, 0.05, gain * 0.5, 'bandpass', 2400, 4);
+    tone(bus, 'triangle', 1300, 900, t, 0.05, gain * 0.35, {});
+  }
+
+  /* ── BGM 패턴 ── */
+  var SCALE_MENU = [293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.25, 739.99, 880.00];  // D 장조 5음계 (D E F# A B)
+  var SCALE_BATTLE = [220.00, 246.94, 293.66, 329.63, 369.99, 440.00, 493.88, 587.33, 659.25]; // A 5음계 (A B D E F#)
+
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function makeMelody(seed, len, density, scale, startIdx) {
+    var rnd = mulberry32(seed);
+    var idx = startIdx == null ? 3 : startIdx;
+    var out = [];
+    for (var i = 0; i < len; i++) {
+      if (i === len - 1 || rnd() < density) {
+        var r = rnd();
+        if (r < 0.42) idx += 1; else if (r < 0.84) idx -= 1; else idx += (rnd() < 0.5 ? 2 : -2);
+        idx = Math.max(0, Math.min(scale.length - 1, idx));
+        out.push(scale[idx]);
+      } else out.push(null);
+    }
+    return out;
+  }
+
+  var TRACKS = {
+    menu: {
+      bpm: 74, stepsPerLoop: 32,
+      melody: makeMelody(11, 32, 0.42, SCALE_MENU, 4),
+      melodyHi: makeMelody(23, 32, 0.16, SCALE_MENU, 6),
+      bass: [73.42, null, null, null, null, null, null, null, 110.00, null, null, null, null, null, null, null,
+        73.42, null, null, null, null, null, null, null, 82.41, null, null, null, null, null, 110.00, null]
+    },
+    battle: {
+      bpm: 110, stepsPerLoop: 32,
+      melody: makeMelody(37, 32, 0.62, SCALE_BATTLE, 4),
+      melodyHi: makeMelody(53, 32, 0.22, SCALE_BATTLE, 6),
+      bass: [110.00, null, null, null, 110.00, null, null, null, 146.83, null, null, null, 110.00, null, null, null,
+        98.00, null, null, null, 98.00, null, null, null, 146.83, null, null, null, 110.00, null, 164.81, null]
+    }
+  };
+
+  function scheduleStep(trackId, step, t) {
+    var tr = TRACKS[trackId];
+    if (!tr) return;
+    var s = step % tr.stepsPerLoop;
+    var mel = tr.melody[s];
+    if (mel) pluck(mel, t, trackId === 'battle' ? 0.42 : 0.85, trackId === 'battle' ? 0.16 : 0.2);
+    var hi = tr.melodyHi[s];
+    if (hi) pluck(hi, t + 0.01, 0.6, trackId === 'battle' ? 0.07 : 0.09);
+    var bass = tr.bass[s];
+    if (bass) {
+      tone(bgmIn, 'triangle', bass, bass, t, trackId === 'battle' ? 0.5 : 1.3, trackId === 'battle' ? 0.2 : 0.15,
+        { attack: 0.02, lowpass: 420 });
+    }
+    if (trackId === 'battle') {
+      if (s % 8 === 0) drum(t, 0.42, bgmIn);
+      if (s % 8 === 4) tune(bgmIn, t, 0.28);
+      if (s % 8 === 2 || s % 8 === 6) tick(t, 0.24, bgmIn);
+      if (s % 2 === 1) noise(bgmIn, t, 0.03, 0.05, 'highpass', 5200, 0.7);
+    } else {
+      if (s === 0) tone(bgmIn, 'sine', 146.83, 146.83, t, 3.2, 0.05, { attack: 0.8, lowpass: 500 });
+      if (s === 16) tick(t, 0.1, bgmIn);
+      if (s % 8 === 4) noise(bgmIn, t, 0.06, 0.035, 'bandpass', 1800, 2);
+    }
+  }
+
+  function startScheduler() {
+    if (!ctx || !unlocked) return;
+    stopScheduler();
+    var tr = TRACKS[currentTrack];
+    if (!tr) return;
+    stepIndex = 0;
+    nextStepTime = ctx.currentTime + 0.08;
+    schedTimer = setInterval(function () {
+      if (!ctx || !currentTrack) return;
+      var t2 = TRACKS[currentTrack];
+      var stepDur = 60 / t2.bpm / 4;
+      var guard = 0;
+      while (nextStepTime < ctx.currentTime + 0.16 && guard++ < 8) {
+        if (settings.bgmOn) scheduleStep(currentTrack, stepIndex, Math.max(nextStepTime, ctx.currentTime + 0.01));
+        stepIndex++;
+        nextStepTime += stepDur;
+      }
+      if (nextStepTime < ctx.currentTime - 0.5) nextStepTime = ctx.currentTime + 0.05; // 탭 전환 복귀
+    }, 30);
+  }
+  function stopScheduler() {
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+  }
+
+  /* ── 효과음 ── */
+  function sfx(name) {
+    if (!settings.sfxOn) return;
+    var c = ensure();
+    if (!c || !unlocked) return;
+    var t = c.currentTime + 0.005;
+    var b = sfxBus;
+    switch (name) {
+      case 'click':
+        tone(b, 'sine', 760, 920, t, 0.07, 0.22, {});
+        break;
+      case 'back':
+        tone(b, 'sine', 720, 480, t, 0.09, 0.2, {});
+        break;
+      case 'buy':
+        pluck(659.25, t, 0.25, 0.35, b);
+        pluck(880.00, t + 0.08, 0.35, 0.35, b);
+        break;
+      case 'place':
+        tone(b, 'triangle', 1050, 700, t, 0.07, 0.32, { lowpass: 1800 });
+        noise(b, t, 0.04, 0.14, 'bandpass', 1600, 2);
+        break;
+      case 'battleStart':
+        drum(t, 0.7, b);
+        drum(t + 0.22, 0.8, b);
+        tone(b, 'sine', 196, 98, t, 0.9, 0.28, { attack: 0.005 });
+        noise(b, t, 0.5, 0.1, 'highpass', 3200, 0.8);
+        break;
+      case 'swordHit':
+        noise(b, t, 0.07, 0.32, 'bandpass', 1500, 1.2);
+        tone(b, 'sine', 190, 90, t, 0.1, 0.34, { lowpass: 700 });
+        break;
+      case 'bowShoot':
+        tone(b, 'sawtooth', 520, 170, t, 0.14, 0.16, { lowpass: 1400 });
+        noise(b, t, 0.09, 0.16, 'highpass', 2600, 0.8);
+        break;
+      case 'arrowHit':
+        tone(b, 'triangle', 280, 120, t, 0.07, 0.34, { lowpass: 1200 });
+        noise(b, t, 0.05, 0.2, 'bandpass', 2000, 2);
+        break;
+      case 'evade':
+        noise(b, t, 0.17, 0.26, 'bandpass', 950, 1.6, { freqTo: 320 });
+        break;
+      case 'splash':
+        noise(b, t, 0.28, 0.24, 'lowpass', 820, 0.7, { freqTo: 280 });
+        tone(b, 'sine', 320, 140, t + 0.02, 0.18, 0.14, { lowpass: 600 });
+        break;
+      case 'death':
+        tone(b, 'triangle', 320, 95, t, 0.3, 0.3, { lowpass: 1200 });
+        noise(b, t + 0.05, 0.18, 0.12, 'lowpass', 700, 0.8);
+        break;
+      case 'victory':
+        (function () {
+          var notes = [587.33, 739.99, 880.00, 1174.66];
+          for (var i = 0; i < notes.length; i++) pluck(notes[i], t + i * 0.13, 0.7, 0.4, b);
+          drum(t, 0.5, b); drum(t + 0.52, 0.45, b);
+          tone(b, 'sine', 293.66, 293.66, t, 1.2, 0.12, { attack: 0.05, lowpass: 600 });
+        })();
+        break;
+      case 'defeat':
+        (function () {
+          var notes = [440.00, 369.99, 293.66, 220.00];
+          for (var i = 0; i < notes.length; i++) tone(b, 'triangle', notes[i], notes[i] * 0.98, t + i * 0.22, 0.55, 0.26, { lowpass: 900 });
+          tone(b, 'sine', 110, 82, t + 0.66, 1.0, 0.22, { attack: 0.05, lowpass: 400 });
+        })();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ── 공개 API ── */
+  var Sound = {
+    unlock: unlock,
+    play: sfx,
+    setTrack: function (name) {
+      name = (name === 'menu' || name === 'battle') ? name : null;
+      if (name === currentTrack) return;
+      currentTrack = name;
+      if (!ctx) return;
+      if (!name) { stopScheduler(); return; }
+      if (unlocked && settings.bgmOn) startScheduler();
+      else stopScheduler();
+    },
+    getTrack: function () { return currentTrack; },
+    getSettings: function () { return { bgmOn: settings.bgmOn, sfxOn: settings.sfxOn, bgmVol: settings.bgmVol, sfxVol: settings.sfxVol }; },
+    isBgmOn: function () { return settings.bgmOn; },
+    isSfxOn: function () { return settings.sfxOn; },
+    isUnlocked: function () { return unlocked; },
+    onChange: function (cb) { listeners.push(cb); },
+    toggleBgm: function () {
+      settings.bgmOn = !settings.bgmOn;
+      if (bgmBus && ctx) bgmBus.gain.setTargetAtTime(settings.bgmOn ? settings.bgmVol : 0, ctx.currentTime, 0.03);
+      if (settings.bgmOn && currentTrack && unlocked) startScheduler(); else if (!settings.bgmOn) stopScheduler();
+      persist();
+      return settings.bgmOn;
+    },
+    toggleSfx: function () {
+      settings.sfxOn = !settings.sfxOn;
+      if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(settings.sfxOn ? settings.sfxVol : 0, ctx.currentTime, 0.02);
+      persist();
+      return settings.sfxOn;
+    },
+    setBgmVol: function (v) {
+      settings.bgmVol = Math.max(0, Math.min(1, Number(v) || 0));
+      if (bgmBus && ctx) bgmBus.gain.setTargetAtTime(settings.bgmOn ? settings.bgmVol : 0, ctx.currentTime, 0.03);
+      persist();
+    },
+    setSfxVol: function (v) {
+      settings.sfxVol = Math.max(0, Math.min(1, Number(v) || 0));
+      if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(settings.sfxOn ? settings.sfxVol : 0, ctx.currentTime, 0.03);
+      persist();
+    }
+  };
+
+  root.ZHUGE_SOUND = Sound;
+})(typeof window !== 'undefined' ? window : globalThis);
