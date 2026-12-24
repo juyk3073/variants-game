@@ -1603,8 +1603,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
   /* 17-6. 캐시 쿼리 v=19 (v19에서 올림) */
-  ok(/style\.css\?v=25/.test(htmlFile), 'index.html style.css?v=25');
-  ok(/script\.js\?v=25/.test(htmlFile), 'index.html script.js?v=25');
+  ok(/style\.css\?v=26/.test(htmlFile), 'index.html style.css?v=26');
+  ok(/script\.js\?v=26/.test(htmlFile), 'index.html script.js?v=26');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1617,8 +1617,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
   /* 18-1. 캐시 쿼리 v=19 + BGM 파일 */
-  ok(/style\.css\?v=25/.test(htmlFile), 'index.html style.css?v=25');
-  ok(/script\.js\?v=25/.test(htmlFile), 'index.html script.js?v=25');
+  ok(/style\.css\?v=26/.test(htmlFile), 'index.html style.css?v=26');
+  ok(/script\.js\?v=26/.test(htmlFile), 'index.html script.js?v=26');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1752,7 +1752,7 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'index.html 캐시 쿼리 v=25');
+  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'index.html 캐시 쿼리 v=26');
   eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
@@ -2065,7 +2065,7 @@ group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매�
   ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
     'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
   ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
-  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'v18: 캐시 쿼리 v=25');
+  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'v18: 캐시 쿼리 v=26');
 })();
 
 /* ------------------------------------ 21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21) */
@@ -2295,7 +2295,7 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v21: 옛 고정 배율표·배지·규칙 문구 제거');
   ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0 && htmlFile.indexOf('핸드 수 K × 단계 계수') >= 0 &&
      htmlFile.indexOf('탈락 핸드는 K에서 빠져') >= 0, 'v21: index.html 메타 설명에 50% 한도·생존 K 유동 배율');
-  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'v24: 캐시 쿼리 v=25');
+  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'v24: 캐시 쿼리 v=26');
   ok(/\.bet-count\s*\{/.test(css) && /\.bet-count\.full\s*\{/.test(css),
     'v21 CSS: .bet-count · .bet-count.full');
   ok(/\.bet-cap-note\s*\{/.test(css) && /\.bet-row\.capped\s+\.bet-btn\s*\{/.test(css),
@@ -2638,7 +2638,7 @@ group('23. v22 옵션 A — 2·3차 추가 베팅은 1차 진입 핸드만 · 1�
      htmlFile.indexOf('1차 1.00 · 2차 0.82 · 3차 0.68') >= 0 &&
      htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0,
     'v25: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
-  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'v24: index.html 캐시 ?v=25');
+  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'v24: index.html 캐시 ?v=26');
 })();
 
 /* --------------------------------- 24. v23 이름·스토리·엔딩 컷신 */
@@ -2660,19 +2660,23 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(hud.indexOf('HOLDEM') < 0, 'HUD에 옛 HOLDEM 브랜드 없음');
   ok(scriptSrc.indexOf('홀덤 다중 핸드') < 0, 'script.js에 옛 이름 없음');
   ok(scriptSrc.indexOf('1인용 홀덤<em>') >= 0 && scriptSrc.indexOf('“사기라며? 그럼 혼자 해 봐”') >= 0, '시작 화면 제목 + 태그라인');
-  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'index.html 캐시 v=25');
+  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'index.html 캐시 v=26');
   ok(/class="story-root" id="story"/.test(htmlFile), 'index.html에 #story 스토리 오버레이');
 
-  /* 24-2. 오프닝 4컷 — 확정 대사 */
+  /* 24-2. 오프닝 4컷 — 확정 대사 (v26 개편) */
   eq(E.STORY.opening.cuts.length, 4, '오프닝 = 4컷');
   var op = E.STORY.opening.cuts;
   eq(op.map(function (c) { return c.title; }), ['빈털터리', '적반하장', '채권자의 제안', '마감 조건'], '오프닝 4컷 제목');
-  ok(op[0].line.indexOf('“돈 벌 수 있다”') >= 0 && op[0].line.indexOf('빌린 돈') >= 0, '오프닝 1컷: 빈털터리 · 빌린 돈');
-  eq(op[1].line, '“이거 사기 도박이야!”', '오프닝 2컷: 이거 사기 도박이야!');
-  eq(op[2].line, '“그럼 어디 해 봐. 너 혼자서 홀덤을 해서 돈을 벌어 봐라.”', '오프닝 3컷: 채권자의 제안');
-  ok(op[2].sub.indexOf('다중 핸드 1인용 홀덤') >= 0, '오프닝 3컷: 1인용 홀덤 규칙 탄생');
-  eq(op[3].line, '“이 정도는 더 이상 사기라고 하지 말고, 네 실력으로 커버해 봐라.”', '오프닝 4컷: 마감 조건');
-  ok(op[3].sub.indexOf('+20%') >= 0, '오프닝 4컷: 세트마다 +20%');
+  ok(op[0].line.indexOf('“돈 벌 수 있다”') >= 0 && op[0].line.indexOf('빌린 돈으로 올인') >= 0, '오프닝 1컷: 빈털터리 · 빌린 돈으로 올인');
+  eq(op[0].line, '“돈 벌 수 있다”며 큰소리치고 빌린 돈으로 올인했다.', '오프닝 1컷 대사');
+  eq(op[0].sub, '손에 남은 건 빈 지갑과 밀린 빚뿐이다.', '오프닝 1컷 부연');
+  eq(op[0].speaker, '내레이션', '오프닝 1컷 화자 = 내레이션');
+  eq(op[1].line, '“이건 사기야! 확률상 이건 말도 안 돼!”', '오프닝 2컷 대사');
+  eq(op[2].line, '“그럼 네가 직접 패를 돌리며 증명해 봐.”', '오프닝 3컷: 채권자의 제안');
+  eq(op[2].sub, '직접 카드를 나누고 이길 패를 골라 거는 1인용 홀덤.', '오프닝 3컷 부연');
+  eq(op[3].line, '“5세트. 세트마다 20%씩 붙는다. 이 정도도 못 넘기면 다 변명인 줄 알아.”', '오프닝 4컷: 마감 조건');
+  ok(op[3].line.indexOf('20%') >= 0 && op[3].line.indexOf('5세트') >= 0, '오프닝 4컷: 5세트 · 세트마다 20%');
+  eq(op[3].sub, '사기라며 우긴 대가. 이제 실력으로 보여 줄 차례다.', '오프닝 4컷 부연');
   ok(op[3].debt === true, '오프닝 4컷: 빚 금액 상세');
   var opHtml = E.storySceneHtml('opening', 3);
   ok(opHtml.indexOf('2,400칩') >= 0 && opHtml.indexOf('9,600칩') >= 0 && opHtml.indexOf('21,600칩') >= 0 && opHtml.indexOf('48,600칩') >= 0, '오프닝 4컷 빚 금액 2,400/9,600/21,600/48,600칩 (v25 60% 통일)');
@@ -2681,17 +2685,22 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(opHtml.indexOf('4 / 4') >= 0, '컷 번호 4 / 4');
   ok(/style="--d:/.test(E.storySceneHtml('bankrupt', 0)) && /class="art-lamp"/.test(E.storySceneHtml('bankrupt', 0)), '파산 1컷: 하나씩 꺼지는 조명(art-lamp)');
 
-  /* 24-3. 완주 엔딩 6컷 */
-  eq(E.STORY.cleared.cuts.length, 6, '완주 엔딩 = 6컷');
+  /* 24-3. 완주 엔딩 5컷 (v26: 6컷에서 5컷으로) */
+  eq(E.STORY.cleared.cuts.length, 5, '완주 엔딩 = 5컷');
   var cl = E.STORY.cleared.cuts;
-  eq(cl[0].line, '“흠… 운이 좋네. 그래, 아까 그 판은 사기 도박이었던 걸로 인정할게.”', '완주 1컷 대사');
-  eq(cl[1].line, '“그래, 똑똑한 거 인정할게. 근데 왜 정식 카지노가 아니라 이런 데서 하는 거지? 그 머리로는 일이나 해도 성공할 텐데.”', '완주 2컷 대사');
-  ok(cl[2].line.indexOf('MIT 블랙잭 팀') >= 0 && cl[2].line.indexOf('백오프') >= 0, '완주 3컷: MIT 블랙잭 팀 출신 · 백오프');
-  eq(cl[3].line, '“…네 얼굴은 카지노가 다 알겠지. 그럼 안 알려진 놈한테 가르쳐서 들여보내면 되잖아.”', '완주 4컷 대사');
-  eq(cl[4].line, '“오늘부터 시작이야. 신입 키워서 빚 갚아라.”', '완주 5컷: 채권자 퇴장 대사');
-  ok(cl[5].final === true && cl[5].mit === true && cl[5].summary === true, '완주 6컷: 후일담 · MIT 링크 · 요약 · 최종 컷');
-  ok(cl[5].line.indexOf('새벽') >= 0 && cl[5].line.indexOf('낡은 카드 덱') >= 0 && cl[5].line.indexOf('신입') >= 0, '완주 6컷: 새벽 · 낡은 카드 덱 · 신입');
-  var clLast = E.storySceneHtml('cleared', 5, { difficulty: '보통', chips: 12340, paidTotal: 16000 });
+  eq(cl.map(function (c) { return c.title; }), ['소문', '백오프', '거래', '퇴장', '새벽'], '완주 엔딩 5컷 제목');
+  eq(cl[0].line, '“MIT 출신이라는 소문이 있던데, 진짜였나.”', '완주 1컷 대사');
+  eq(cl[1].line, '“카지노에서 쫓겨나서 못 들어간다더니.”', '완주 2컷 대사');
+  eq(cl[2].line, '“그럼 사람을 붙여 주지. 네가 신입들을 직접 가르쳐 봐. 그걸로 빚을 갚아. 마지막 기회야.”', '완주 3컷 대사');
+  eq(cl[3].line, '채권자가 어둠 속으로 물러난다. 이 판은 증명일 뿐, 진짜 거래는 이제부터다.', '완주 4컷 대사');
+  eq(cl[4].line, '새벽. 주인공이 낡은 카드 덱을 쥔 채 신입 앞에 선다.', '완주 5컷 대사');
+  eq(cl[4].sub, '이제는 가르치는 쪽이다. 다음 무대는 정식 카지노.', '완주 5컷 부연');
+  ok(cl[4].line.indexOf('새벽') >= 0 && cl[4].line.indexOf('낡은 카드 덱') >= 0 && cl[4].line.indexOf('신입') >= 0, '완주 5컷: 새벽 · 낡은 카드 덱 · 신입');
+  ok(cl[4].final === true && cl[4].mit === true && cl[4].summary === true, '완주 5컷: 후일담 · MIT 링크 · 요약 · 최종 컷');
+  ok(JSON.stringify(E.STORY).indexOf('MIT 블랙잭의 시작') < 0, 'v26: "MIT 블랙잭의 시작" 없음 (주인공은 엑스-MIT)');
+  ok(JSON.stringify(E.STORY).indexOf('인정할게') < 0, 'v26: 옛 "인정할게" 대사 없음');
+  var clLast = E.storySceneHtml('cleared', 4, { difficulty: '보통', chips: 12340, paidTotal: 16000 });
+  ok(clLast.indexOf('5 / 5') >= 0, '완주 엔딩 5 / 5');
   ok(clLast.indexOf('data-story="retry"') >= 0 && clLast.indexOf('다시 도전') >= 0, '완주 마지막 컷: 다시 도전');
   ok(clLast.indexOf('data-story="home"') >= 0 && clLast.indexOf('첫 화면으로') >= 0, '완주 마지막 컷: 첫 화면으로');
   ok(clLast.indexOf('MIT 블랙잭 →') >= 0 && clLast.indexOf('mit-blackjack') >= 0, '완주 마지막 컷: MIT 블랙잭 링크');
@@ -2707,14 +2716,18 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   eq(E.STORY.bankrupt.cuts.length, 3, '일반 파산 엔딩 = 3컷');
   var bk = E.STORY.bankrupt.cuts;
   eq(bk[0].line, '테이블 조명이 하나씩 꺼진다.', '일반 파산 1컷: 테이블 조명이 하나씩 꺼진다');
-  eq(bk[1].line, '“결국 너의 실력이네.”', '일반 파산 2컷: 결국 너의 실력이네');
-  ok(bk[2].line.indexOf('붙잡혀') >= 0 && bk[2].line.indexOf('지하 철문') >= 0 && bk[2].line.indexOf('닫힌다') >= 0, '일반 파산 3컷: 후일담 · 붙잡혀 끌려가고 지하 철문이 닫힌다');
+  eq(bk[0].sub, '변명할 틈도 없이 판이 끝났다.', '일반 파산 1컷 부연');
+  eq(bk[1].line, '“소문만 거창했네. 결국 이 정도 실력이었어.”', '일반 파산 2컷: 채권자 대사');
+  eq(bk[2].line, '주인공은 채권자 일행에게 끌려가고, 지하 철문이 쿵— 닫힌다.', '일반 파산 3컷: 후일담');
+  ok(bk[2].line.indexOf('끌려가고') >= 0 && bk[2].line.indexOf('지하 철문') >= 0 && bk[2].line.indexOf('닫힌다') >= 0, '일반 파산 3컷: 후일담 · 끌려가고 지하 철문이 닫힌다');
   eq(E.STORY.late.cuts.length, 4, '막판 파산 엔딩 = 4컷');
   var lt = E.STORY.late.cuts;
   eq(lt[0].line, '테이블 조명이 하나씩 꺼진다.', '막판 파산 1컷: 테이블 조명이 하나씩 꺼진다');
-  eq(lt[1].line, '“결국 안 되는 거잖아. 결국 너의 실력이었어.”', '막판 파산 2컷: 채권자 대사');
-  eq(lt[2].line, '“거의 다 왔었는데…”', '막판 파산 3컷: 주인공 "거의 다 왔었는데…"');
+  eq(lt[0].sub, '4~5세트 — 손끝까지 왔던 마지막 고비.', '막판 파산 1컷 부연');
+  eq(lt[1].line, '“거기까지 가고도 못 넘었네. 결국 안 되는 건 안 되는 거야.”', '막판 파산 2컷: 채권자 대사');
+  eq(lt[2].line, '“한 판만… 거의 다 왔었는데…”', '막판 파산 3컷: 주인공 "한 판만… 거의 다 왔었는데…"');
   eq(lt[2].speaker, '주인공', '막판 파산 3컷 화자 = 주인공');
+  eq(lt[3].line, '빈 테이블 위 마지막 패와 빚 장부만 남긴 채, 불이 꺼지고 철문이 닫힌다.', '막판 파산 4컷: 후일담');
   ok(lt[3].line.indexOf('마지막 패') >= 0 && lt[3].line.indexOf('빚 장부') >= 0 && lt[3].line.indexOf('철문') >= 0, '막판 파산 4컷: 마지막 패 · 빚 장부 · 철문');
   ['bankrupt', 'late'].forEach(function (id) {
     var ch = E.STORY[id];
@@ -2736,7 +2749,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
     });
   });
   ok(allOk, '모든 컷(' + cutCount + '개)에 SVG 일러스트 · 제목 · 110자 이하 대사');
-  eq(cutCount, 17, '전체 컷 수 = 오프닝 4 + 완주 6 + 일반 파산 3 + 막판 파산 4 = 17');
+  eq(cutCount, 16, '전체 컷 수 = 오프닝 4 + 완주 5 + 일반 파산 3 + 막판 파산 4 = 16');
 
   /* 24-6. 첫 방문 자동 재생 플래그 · story 버튼 */
   eq(E.STORY_SEEN_KEY, 'holdemBettor.storySeen.v1', '스토리 열람 플래그 키');
@@ -2836,7 +2849,7 @@ group('25. v24 — 5세트 전환 · 스토리 이전/다음 내비게이션 · 
   var litLast = E.storySceneHtml('bankrupt', 2);
   ok(litLast.indexOf('data-story="retry"') >= 0 && litLast.indexOf('data-story="home"') >= 0, 'v24: 게임 중 엔딩 마지막 컷 = 다시 도전 / 첫 화면으로');
   /* 도감 재시청 모드 */
-  var repLast = E.storySceneHtml('cleared', 5, { difficulty: '보통', chips: 1234, paidTotal: 6400 }, { replay: true });
+  var repLast = E.storySceneHtml('cleared', 4, { difficulty: '보통', chips: 1234, paidTotal: 6400 }, { replay: true });
   ok(repLast.indexOf('data-story="back"') >= 0 && repLast.indexOf('엔딩 도감으로') >= 0, 'v24: 재시청 마지막 컷 = 엔딩 도감으로 버튼');
   ok(repLast.indexOf('data-story="retry"') < 0 && repLast.indexOf('data-story="home"') < 0, 'v24: 재시청 마지막 컷에는 다시 도전/첫 화면으로 없음');
   ok(repLast.indexOf('data-story="prev"') >= 0, 'v24: 재시청 마지막 컷에도 이전 버튼');
@@ -2874,13 +2887,13 @@ group('25. v24 — 5세트 전환 · 스토리 이전/다음 내비게이션 · 
   var mixed = E.endingsModalHtml(['cleared']);
   ok(mixed.indexOf('엔딩 도감') >= 0 && mixed.indexOf('1/3') >= 0, 'v24 도감: 제목 · 카운트 1/3');
   ok(mixed.indexOf('data-ending="cleared"') >= 0 && mixed.indexOf('완주 엔딩') >= 0 && mixed.indexOf('다시 보기') >= 0, 'v24 도감: 해금된 완주 엔딩은 다시 보기 가능');
-  ok(mixed.indexOf('“오늘부터 시작이야. 신입 키워서 빚 갚아라.”') >= 0, 'v24 도감: 해금 엔딩은 한 줄 소개 표시');
+  ok(mixed.indexOf('“그럼 사람을 붙여 주지. 네가 신입들을 직접 가르쳐 봐.”') >= 0, 'v24 도감: 해금 엔딩은 한 줄 소개 표시');
   ok(mixed.indexOf('data-ending="bankrupt_normal"') < 0 && mixed.indexOf('data-ending="bankrupt_late"') < 0, 'v24 도감: 미해금 엔딩은 클릭 버튼 아님');
   ok(mixed.indexOf('data-locked="bankrupt_normal"') >= 0 && mixed.indexOf('data-locked="bankrupt_late"') >= 0, 'v24 도감: 미해금 엔딩 잠금 카드');
   ok(mixed.indexOf('1~3세트 파산 시 해금') >= 0 && mixed.indexOf('4~5세트 파산 시 해금') >= 0, 'v24 도감: 잠금 해금 조건 안내 (5세트 기준)');
   ok(mixed.indexOf('5세트 완주 시 해금') < 0, 'v24 도감: 해금된 완주 엔딩에는 잠금 조건 없음');
   ok(mixed.indexOf('???') >= 0 && mixed.indexOf('미해금') >= 0, 'v24 도감: 잠긴 엔딩은 ??? + 미해금');
-  ok(mixed.indexOf('“결국 너의 실력이네.”') < 0 && mixed.indexOf('“거의 다 왔었는데…”') < 0, 'v24 도감: 잠긴 엔딩 대사는 스포일하지 않음');
+  ok(mixed.indexOf('“소문만 거창했네. 결국 이 정도 실력이었어.”') < 0 && mixed.indexOf('“한 판만… 거의 다 왔었는데…”') < 0, 'v24 도감: 잠긴 엔딩 대사는 스포일하지 않음');
   ok(mixed.indexOf('data-ending="opening"') >= 0 && mixed.indexOf('프롤로그') >= 0 && mixed.indexOf('항상 열림') >= 0, 'v24 도감: 프롤로그는 항상 열림');
   var none = E.endingsModalHtml([]);
   ok(none.indexOf('0/3') >= 0 && none.indexOf('data-ending="cleared"') < 0 && none.indexOf('5세트 완주 시 해금') >= 0 && none.indexOf('data-ending="opening"') >= 0, 'v24 도감: 0/3 — 엔딩 전부 잠김, 프롤로그만 열림');
@@ -2907,8 +2920,8 @@ group('25. v24 — 5세트 전환 · 스토리 이전/다음 내비게이션 · 
   ok(/\.ending-list\s*\{/.test(css) && /\.ending-card\s*\{/.test(css) && /\.ending-card\.on\s*\{/.test(css) && /\.ending-card\.locked\s*\{/.test(css) && /\.ending-go\s*\{/.test(css) && /\.ending-count\s*\{/.test(css), 'v24 CSS: 엔딩 도감 카드(해금/잠금/다시 보기/카운트)');
 })();
 
-/* ------------------------------------------- 26. v25 총 빚 60% 통일 · 캐시 v=25 */
-group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · 캐시 v=25');
+/* ------------------------------------------- 26. v25 총 빚 60% 통일 · 캐시 v=26 */
+group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · 캐시 v=26');
 (function () {
   var fs = require('fs');
   var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
@@ -2947,12 +2960,108 @@ group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · �
   eq(E.ENDINGS_KEY, 'holdemBettor.endingsUnlocked.v1', 'v25 보존: 엔딩 도감 키');
   eq(E.STAGE_FACTOR.slice(1), [1.00, 0.82, 0.68], 'v25 보존: 단계 계수');
 
-  /* 문구·캐시 v=25 */
-  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v25') >= 0, 'v25: script.js 헤더 버전 v25');
+  /* 문구·캐시 v=26 */
+  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v26') >= 0, 'v25: script.js 헤더 버전 v26');
   ok(scriptSrc.indexOf('v25: 총 빚 비율을 모든 난이도 60%로 통일') >= 0, 'v25: script.js 변경 주석');
   ok(scriptSrc.indexOf('max(0.6 × N, 1.2)') >= 0, 'v25: 도움말 공식 max(0.6 × N, 1.2)');
-  ok(htmlFile.indexOf('style.css?v=25') >= 0 && htmlFile.indexOf('script.js?v=25') >= 0, 'v25: index.html 캐시 ?v=25');
+  ok(htmlFile.indexOf('style.css?v=26') >= 0 && htmlFile.indexOf('script.js?v=26') >= 0, 'v25: index.html 캐시 ?v=26');
   ok(htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0, 'v25: index.html 메타 설명 총 빚 범위 2,400~48,600칩');
+})();
+
+/* ------------------------------------------- 27. v26 스토리 대사 전면 개편 · 캐시 v=26 */
+group('27. v26 — 스토리 대사 전면 개편(오프닝 4 · 완주 5 · 일반 파산 3 · 막판 파산 4) · 캐시 v=26');
+(function () {
+  var fs = require('fs');
+  var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
+  var scriptSrc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'script.js'), 'utf8');
+
+  /* 27-1. 확정 대사 그대로 */
+  var op = E.STORY.opening.cuts;
+  eq(op.map(function (c) { return c.art + '|' + c.title + '|' + c.speaker; }), [
+    'broke|빈털터리|내레이션', 'slam|적반하장|주인공', 'deal|채권자의 제안|채권자', 'debt|마감 조건|채권자'
+  ], 'v26 오프닝 4컷 구성');
+  eq(op.map(function (c) { return c.line; }), [
+    '“돈 벌 수 있다”며 큰소리치고 빌린 돈으로 올인했다.',
+    '“이건 사기야! 확률상 이건 말도 안 돼!”',
+    '“그럼 네가 직접 패를 돌리며 증명해 봐.”',
+    '“5세트. 세트마다 20%씩 붙는다. 이 정도도 못 넘기면 다 변명인 줄 알아.”'
+  ], 'v26 오프닝 4컷 대사');
+  eq(op.map(function (c) { return c.sub || ''; }), [
+    '손에 남은 건 빈 지갑과 밀린 빚뿐이다.',
+    '테이블을 내리치며 잃은 돈을 남 탓하기 시작했다.',
+    '직접 카드를 나누고 이길 패를 골라 거는 1인용 홀덤.',
+    '사기라며 우긴 대가. 이제 실력으로 보여 줄 차례다.'
+  ], 'v26 오프닝 4컷 부연');
+  ok(op[3].debt === true && op[3].cta === '시작하기 →', 'v26 오프닝 4컷: debt · cta 유지');
+
+  var cl = E.STORY.cleared.cuts;
+  eq(cl.length, 5, 'v26 완주 엔딩 = 5컷');
+  eq(cl.map(function (c) { return c.art + '|' + c.title + '|' + c.speaker; }), [
+    'casino-question|소문|채권자', 'mit|백오프|채권자', 'idea|거래|채권자', 'walk-away|퇴장|내레이션', 'dawn|새벽|내레이션'
+  ], 'v26 완주 엔딩 5컷 구성');
+  eq(cl.map(function (c) { return c.line; }), [
+    '“MIT 출신이라는 소문이 있던데, 진짜였나.”',
+    '“카지노에서 쫓겨나서 못 들어간다더니.”',
+    '“그럼 사람을 붙여 주지. 네가 신입들을 직접 가르쳐 봐. 그걸로 빚을 갚아. 마지막 기회야.”',
+    '채권자가 어둠 속으로 물러난다. 이 판은 증명일 뿐, 진짜 거래는 이제부터다.',
+    '새벽. 주인공이 낡은 카드 덱을 쥔 채 신입 앞에 선다.'
+  ], 'v26 완주 엔딩 5컷 대사');
+  eq(cl[4].sub, '이제는 가르치는 쪽이다. 다음 무대는 정식 카지노.', 'v26 완주 5컷 부연');
+  ok(cl[4].summary === true && cl[4].mit === true && cl[4].final === true, 'v26 완주 5컷: summary · mit · final');
+  ok(cl[4].sub.indexOf('MIT 블랙잭의 시작') < 0, 'v26 완주 5컷: "MIT 블랙잭의 시작" 아님');
+
+  var bk = E.STORY.bankrupt.cuts;
+  eq(bk.map(function (c) { return c.art + '|' + c.title + '|' + c.speaker; }), [
+    'lights-out|소등|내레이션', 'creditor-cold|한마디|채권자', 'steel-door|후일담|내레이션'
+  ], 'v26 일반 파산 3컷 구성');
+  eq(bk.map(function (c) { return c.line; }), [
+    '테이블 조명이 하나씩 꺼진다.',
+    '“소문만 거창했네. 결국 이 정도 실력이었어.”',
+    '주인공은 채권자 일행에게 끌려가고, 지하 철문이 쿵— 닫힌다.'
+  ], 'v26 일반 파산 3컷 대사');
+  eq(bk[0].sub, '변명할 틈도 없이 판이 끝났다.', 'v26 일반 파산 1컷 부연');
+  ok(bk[2].final === true, 'v26 일반 파산 3컷: final');
+
+  var lt = E.STORY.late.cuts;
+  eq(lt.map(function (c) { return c.art + '|' + c.title + '|' + c.speaker; }), [
+    'lights-out|소등|내레이션', 'creditor-cold|한마디|채권자', 'dragged|끌려가며|주인공', 'empty-table|후일담|내레이션'
+  ], 'v26 막판 파산 4컷 구성');
+  eq(lt.map(function (c) { return c.line; }), [
+    '테이블 조명이 하나씩 꺼진다.',
+    '“거기까지 가고도 못 넘었네. 결국 안 되는 건 안 되는 거야.”',
+    '“한 판만… 거의 다 왔었는데…”',
+    '빈 테이블 위 마지막 패와 빚 장부만 남긴 채, 불이 꺼지고 철문이 닫힌다.'
+  ], 'v26 막판 파산 4컷 대사');
+  eq(lt[0].sub, '4~5세트 — 손끝까지 왔던 마지막 고비.', 'v26 막판 파산 1컷 부연');
+  ok(lt[3].final === true, 'v26 막판 파산 4컷: final');
+
+  /* 27-2. 엔딩 도감 한 줄 소개 */
+  eq(E.PROLOGUE_DEF.sub, '“그럼 네가 직접 패를 돌리며 증명해 봐.”', 'v26 프롤로그 도감 소개');
+  eq(E.endingDef('cleared').sub, '“그럼 사람을 붙여 주지. 네가 신입들을 직접 가르쳐 봐.”', 'v26 완주 엔딩 도감 소개');
+  eq(E.endingDef('bankrupt_normal').sub, '“소문만 거창했네. 결국 이 정도 실력이었어.”', 'v26 일반 파산 도감 소개');
+  eq(E.endingDef('bankrupt_late').sub, '“한 판만… 거의 다 왔었는데…”', 'v26 막판 파산 도감 소개');
+
+  /* 27-3. 옛 대사 잔재 없음 */
+  ['오늘부터 시작이야', '신입 키워서 빚 갚아라', '인정할게', 'MIT 블랙잭의 시작', '어디 해 봐. 너 혼자서', '이거 사기 도박이야', '결국 너의 실력이네', '거의 다 왔었는데…”'].forEach(function (old, idx) {
+    if (idx === 7) return; /* 막판 파산 3컷에 "거의 다 왔었는데"는 새 대사에도 포함 */
+    ok(JSON.stringify(E.STORY).indexOf(old) < 0, 'v26: 옛 대사 잔재 없음 — ' + old);
+  });
+  ok(scriptSrc.indexOf('MIT 블랙잭의 시작') < 0, 'v26: script.js에 "MIT 블랙잭의 시작" 없음');
+  ok(scriptSrc.indexOf('“오늘부터 시작이야. 신입 키워서 빚 갚아라.”') < 0, 'v26: script.js에 옛 완주 도감 소개 없음');
+
+  /* 27-4. 컷 렌더 확인 */
+  var clLast = E.storySceneHtml('cleared', 4, { difficulty: '보통', chips: 5000, paidTotal: 9600 }, { replay: true });
+  ok(clLast.indexOf('5 / 5') >= 0 && clLast.indexOf('data-story="back"') >= 0, 'v26: 완주 5 / 5 · 재시청 도감으로');
+  ok(clLast.indexOf('MIT 블랙잭 →') >= 0, 'v26: 완주 마지막 컷 MIT 블랙잭 링크');
+  var op3 = E.storySceneHtml('opening', 3);
+  ok(op3.indexOf('4 / 4') >= 0 && op3.indexOf('시작하기 →') >= 0, 'v26: 오프닝 4 / 4 · 시작하기 →');
+  ok(op3.indexOf('2,400칩') >= 0 && op3.indexOf('48,600칩') >= 0, 'v26: 오프닝 빚 금액 표 유지');
+
+  /* 27-5. 캐시·헤더 v26 */
+  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v26') >= 0, 'v26: script.js 헤더 버전 v26');
+  ok(scriptSrc.indexOf('v26: 스토리 대사 전면 개편') >= 0, 'v26: script.js 변경 주석');
+  ok(htmlFile.indexOf('style.css?v=26') >= 0 && htmlFile.indexOf('script.js?v=26') >= 0, 'v26: index.html 캐시 ?v=26');
+  ok(!/\?v=25/.test(htmlFile), 'v26: index.html에 ?v=25 잔재 없음');
 })();
 
 /* ------------------------------------------------------------ 요약 */
