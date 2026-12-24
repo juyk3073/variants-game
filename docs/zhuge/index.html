@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ece4d2">
 <title>제갈량 — 전략 자동 전투</title>
-<meta name="description" content="제갈량 v2 — 보병·궁수를 그룹으로 묶고 경로와 방침(어택땅·무브·홀드)을 짜 두면 전투는 자동으로 진행된다. 언덕 +10%, 강 -10%, 스테이지 5개, 직접 합성한 동양풍 BGM과 효과음.">
-<link rel="stylesheet" href="style.css?v=2">
+<meta name="description" content="제갈량 v3 — 손가락으로 곡선 경로를 그리고, 병사를 그룹 사이로 끌어 옮기고, 보병·궁수를 랜덤으로 뽑아 편성한 뒤 전투는 자동으로 진행된다. 언덕 +10%, 강 -10%, 스테이지 5개, 직접 합성한 동양풍 BGM과 효과음.">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div class="app" id="app">
@@ -23,14 +23,14 @@
         <canvas id="menuCanvas" aria-label="보병과 궁수가 싸우는 미리보기"></canvas>
       </div>
       <nav class="menu-nav" aria-label="메인 메뉴">
-        <button type="button" id="btnPlay" class="big-btn primary">게임 시작</button>
-        <button type="button" id="btnStages" class="big-btn">스테이지 선택</button>
-        <button type="button" id="btnSettings" class="big-btn">설정</button>
-        <button type="button" id="btnMenuHelp" class="big-btn ghost">도움말</button>
+        <button type="button" id="btnPlay" class="big-btn primary pressable">게임 시작</button>
+        <button type="button" id="btnStages" class="big-btn pressable">스테이지 선택</button>
+        <button type="button" id="btnSettings" class="big-btn pressable">설정</button>
+        <button type="button" id="btnMenuHelp" class="big-btn ghost pressable">도움말</button>
       </nav>
       <div class="menu-foot">
-        <span class="ver">v2</span>
-        <button type="button" class="sound-chip" id="menuSoundChip" aria-label="소리 켜기/끄기">♪ 소리 켜짐</button>
+        <span class="ver">v3</span>
+        <button type="button" class="sound-chip pressable" id="menuSoundChip" aria-label="소리 켜기/끄기">♪ 소리 켜짐</button>
       </div>
     </div>
   </section>
@@ -38,50 +38,25 @@
   <!-- ══════════ 2. 스테이지 선택 ══════════ -->
   <section class="screen" id="screen-stages" data-screen="stages" hidden>
     <header class="topbar">
-      <button type="button" class="nav-btn" id="stagesBack">← 메뉴</button>
+      <button type="button" class="nav-btn pressable" id="stagesBack">← 메뉴</button>
       <h2 class="topbar-title">스테이지 선택</h2>
       <div class="topbar-tools">
         <span class="gold" title="보유 자금"><i aria-hidden="true">◆</i><b id="stagesGold">20</b>원</span>
-        <button type="button" class="pill-btn" id="stagesBarracks">병영</button>
       </div>
     </header>
+    <p class="stages-note">스테이지를 고르면 출격 준비 화면에서 편성(병사 뽑기·정원·그룹)과 경로 그리기를 한 번에 해요.</p>
     <div class="stage-list" id="stageList"></div>
     <div class="stages-foot">
-      <button type="button" class="pill-btn wide" id="stagesBarracks2">병영 · 고용 / 강화 →</button>
+      <div class="army-strip" id="stagesArmy"></div>
     </div>
   </section>
 
-  <!-- ══════════ 3. 병영 (고용 · 강화) ══════════ -->
-  <section class="screen" id="screen-barracks" data-screen="barracks" hidden>
+  <!-- ══════════ 3. 출격 준비 ══════════ -->
+  <section class="screen prep-screen" id="screen-prep" data-screen="prep" hidden>
     <header class="topbar">
-      <button type="button" class="nav-btn" id="barracksBack">← 스테이지</button>
-      <h2 class="topbar-title">병영</h2>
-      <span class="gold" title="보유 자금"><i aria-hidden="true">◆</i><b id="barracksGold">20</b>원</span>
-    </header>
-    <div class="barracks-body">
-      <section class="card">
-        <h3 class="card-title">보유 병력</h3>
-        <div id="armySummary" class="army-summary"></div>
-        <div class="group-pick" id="barracksGroupTabs"></div>
-      </section>
-      <section class="card">
-        <h3 class="card-title">병사 고용</h3>
-        <p class="card-sub" id="recruitNote">선택한 그룹에 배치됩니다 · 자리가 없으면 빈 그룹으로</p>
-        <div class="recruit-grid" id="recruitGrid"></div>
-      </section>
-      <section class="card">
-        <h3 class="card-title">강화</h3>
-        <div class="upgrade-grid" id="upgradeGrid"></div>
-      </section>
-    </div>
-  </section>
-
-  <!-- ══════════ 4. 출격 준비 ══════════ -->
-  <section class="screen" id="screen-prep" data-screen="prep" hidden>
-    <header class="topbar">
-      <button type="button" class="nav-btn" id="prepBack">← 스테이지</button>
+      <button type="button" class="nav-btn pressable" id="prepBack">← 스테이지</button>
       <h2 class="topbar-title"><span id="prepStageNo">1</span> · <span id="prepStageName">평지 3 vs 3</span></h2>
-      <button type="button" class="pill-btn quiet" id="prepBarracks">병영</button>
+      <span class="gold" title="보유 자금"><i aria-hidden="true">◆</i><b id="prepGold">20</b>원</span>
     </header>
     <div class="field-wrap" id="prepFieldSlot">
       <div class="legend" aria-hidden="true">
@@ -89,33 +64,54 @@
         <span class="lg river">▼ 강 <b>-10%</b></span>
         <span class="lg flat">평지</span>
       </div>
+      <div class="draw-hint" id="drawHint"><span class="dh-finger" aria-hidden="true">✍</span> 지도를 드래그해 경로를 그리세요</div>
     </div>
     <div class="prep-info">
       <p class="hint" id="stageHint"></p>
       <p class="enemy-line"><span class="lbl">적</span> <span id="prepEnemy"></span> · <span class="lbl">아군</span> <span id="prepArmy"></span></p>
     </div>
     <div class="prep-controls">
-      <div class="row group-tabs" id="groupTabs"></div>
-      <div class="row orders">
-        <div class="seg" id="orderSeg">
-          <button type="button" data-order="attack">어택땅</button>
-          <button type="button" data-order="move">무브</button>
+      <div class="row orders-row">
+        <div class="seg" id="orderSeg" role="group" aria-label="방침">
+          <button type="button" data-order="attack" class="pressable">어택땅</button>
+          <button type="button" data-order="move" class="pressable">무브</button>
         </div>
-        <label class="hold" id="holdLabel">
-          <input type="checkbox" id="holdChk">
-          <span>홀드 <em>최대 1분</em></span>
-        </label>
-        <span class="row-lbl path-lbl">경로</span>
-        <button type="button" class="mini" id="btnUndo">되돌리기</button>
-        <button type="button" class="mini" id="btnClear">초기화</button>
+        <span class="sel-tag" id="selTag">그룹 1 경로</span>
+        <button type="button" class="mini pressable" id="btnClearPath">경로 지우기</button>
       </div>
-      <div class="row tap-hint">지도를 눌러 경로를 찍으세요 · 탭한 곳까지 순서대로 이동</div>
-      <div class="row army" id="armyRow"></div>
-      <button type="button" class="start" id="btnStart">전투 시작</button>
+      <div class="group-cards" id="groupCards" aria-label="그룹 편성"></div>
+      <div class="recruit-row" id="recruitRow" role="group" aria-label="편성">
+        <button type="button" class="recruit-btn pressable" id="btnRecruit" data-kind="recruit">
+          <span class="rb-ico" aria-hidden="true">
+            <canvas class="rb-chibi rb-inf" width="46" height="46"></canvas>
+            <canvas class="rb-chibi rb-arc rb-offset" width="46" height="46"></canvas>
+          </span>
+          <span class="rb-name">병사 랜덤 추가</span>
+          <span class="rb-sub">보병·궁수 50:50</span>
+          <span class="rb-cost" id="costRecruit">◆ 12원</span>
+        </button>
+        <button type="button" class="recruit-btn pressable" id="btnCap" data-kind="cap">
+          <span class="rb-ico rb-ico-cap" aria-hidden="true">
+            <span class="cap-dots"><i></i><i></i><i></i><i></i></span>
+          </span>
+          <span class="rb-name">정원 추가</span>
+          <span class="rb-sub">모든 그룹 +1</span>
+          <span class="rb-cost" id="costCap">◆ 20원</span>
+        </button>
+        <button type="button" class="recruit-btn pressable" id="btnGroup" data-kind="group">
+          <span class="rb-ico rb-ico-group" aria-hidden="true">
+            <span class="grp-chip"><i></i><i></i></span>
+          </span>
+          <span class="rb-name">그룹 추가</span>
+          <span class="rb-sub" id="subGroup">그룹 1/4</span>
+          <span class="rb-cost" id="costGroup">◆ 50원</span>
+        </button>
+      </div>
+      <button type="button" class="start pressable" id="btnStart">전투 시작</button>
     </div>
   </section>
 
-  <!-- ══════════ 5. 전투 ══════════ -->
+  <!-- ══════════ 4. 전투 ══════════ -->
   <section class="screen battle-screen" id="screen-battle" data-screen="battle" hidden>
     <header class="battle-top">
       <div class="forces">
@@ -137,15 +133,15 @@
           <button type="button" data-speed="4">4×</button>
           <button type="button" id="btnPause" class="pause" aria-label="일시정지">⏸</button>
         </div>
-        <button type="button" class="mini" id="btnRestart">다시 시작</button>
-        <button type="button" class="mini warn" id="btnGiveUp">포기</button>
+        <button type="button" class="mini pressable" id="btnRestart">다시 시작</button>
+        <button type="button" class="mini warn pressable" id="btnGiveUp">포기</button>
       </div>
       <div class="gstatus" id="groupStatus"></div>
     </div>
     <div class="paused-tag" id="pausedTag" hidden>일시정지</div>
   </section>
 
-  <!-- ══════════ 6. 결과 ══════════ -->
+  <!-- ══════════ 5. 결과 ══════════ -->
   <section class="screen result-screen" id="screen-result" data-screen="result" hidden>
     <div class="result-box" id="resultCard">
       <div class="rc-flag" id="rcFlag">승리</div>
@@ -153,18 +149,18 @@
       <div class="rc-survive" id="rcSurvive"></div>
       <div class="rc-reward" id="rcReward"></div>
       <div class="rc-btns">
-        <button type="button" id="rcNext" class="primary">다음 스테이지</button>
-        <button type="button" id="rcRetry">다시 하기</button>
-        <button type="button" id="rcBack">준비 화면</button>
-        <button type="button" id="rcMenu">메뉴</button>
+        <button type="button" id="rcNext" class="primary pressable">다음 스테이지</button>
+        <button type="button" id="rcRetry" class="pressable">다시 하기</button>
+        <button type="button" id="rcBack" class="pressable">준비 화면</button>
+        <button type="button" id="rcMenu" class="pressable">메뉴</button>
       </div>
     </div>
   </section>
 
-  <!-- ══════════ 7. 설정 ══════════ -->
+  <!-- ══════════ 6. 설정 ══════════ -->
   <section class="screen" id="screen-settings" data-screen="settings" hidden>
     <header class="topbar">
-      <button type="button" class="nav-btn" id="settingsBack">← 메뉴</button>
+      <button type="button" class="nav-btn pressable" id="settingsBack">← 메뉴</button>
       <h2 class="topbar-title">설정</h2>
       <span class="topbar-spacer"></span>
     </header>
@@ -184,16 +180,17 @@
       <section class="card">
         <h3 class="card-title">진행 기록</h3>
         <p class="card-sub" id="resetInfo"></p>
-        <button type="button" class="danger" id="btnReset">세이브 초기화</button>
+        <button type="button" class="danger pressable" id="btnReset">세이브 초기화</button>
       </section>
       <section class="card">
         <h3 class="card-title">병법 요약</h3>
         <ul class="help-list">
-          <li><b>보병</b> 체력 10 · 공격 1 · 사거리 1 — 앞줄을 지킵니다.</li>
-          <li><b>궁수</b> 체력 6 · 공격 1.4 · 사거리 3.5 — 뒷줄에서 화살을 쏩니다.</li>
-          <li><b>언덕</b> 위 유닛은 피해·회피·사거리 <b>+10%</b>.</li>
-          <li><b>강</b> 위 유닛은 주는 피해·이동·공격 속도·사거리 <b>-10%</b>, 받는 피해 <b>+10%</b>.</li>
-          <li><b>홀드</b> 60초 동안 제자리에서 사거리 안의 적만 상대하고 자동 공격 전환.</li>
+          <li><b>경로</b> 지도를 드래그하면 선택한 그룹의 곡선 경로가 그려집니다. 다시 그리면 덮어써요.</li>
+          <li><b>어택땅</b> 경로를 따라가며 가까운 적과 싸우고, 마지막 지점에 닿으면 자유 공격.</li>
+          <li><b>무브</b> 적을 무시하고 목적지까지 직행 → 도착 즉시 자유 공격.</li>
+          <li><b>편성</b> 병사 아이콘을 다른 그룹 카드로 끌어 옮겨요. 모든 그룹의 정원은 같아요.</li>
+          <li><b>보병</b> 체력 10 · 공격 1 · 사거리 1, <b>궁수</b> 체력 6 · 공격 1.4 · 사거리 3.5.</li>
+          <li><b>언덕</b> 피해·회피·사거리 +10%. <b>강</b> 모든 능력 -10% · 받는 피해 +10%.</li>
         </ul>
       </section>
     </div>
@@ -204,21 +201,26 @@
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
     <h2 id="helpTitle">제갈량 · 지휘 요령</h2>
     <ul class="help-list">
-      <li><b>흐름</b> 메뉴 → 스테이지 선택 → 병영(고용·강화) → 출격 준비(경로·방침) → 전투 → 결과.</li>
-      <li><b>어택땅</b> 경로를 따라가며 적이 가까이 오면 먼저 싸우고, 처치하면 다시 경로로. 마지막 지점에 닿으면 자유 공격.</li>
-      <li><b>무브</b> 적을 무시하고 목표 지점까지 직행. <b>홀드</b>를 켜면 도착 후 60초 동안 제자리에서 사거리 안의 적만 상대하고, 60초가 지나면 자동으로 자유 공격.</li>
+      <li><b>흐름</b> 메뉴 → 스테이지 선택 → 출격 준비(편성·경로) → 전투 → 결과.</li>
+      <li><b>경로 그리기</b> 지도를 손가락/마우스로 쭉 끌면 자유 곡선 점선 경로가 그려지고, 병사들이 그 길을 따라 이동해요. 다른 그룹 병사 근처에서 시작하면 그 그룹이 선택돼요.</li>
+      <li><b>어택땅</b> 경로를 따라가며 가까이 온 적과 먼저 싸우고, 처치하면 다시 경로로. 마지막 지점에 닿으면 자유 공격.</li>
+      <li><b>무브</b> 적을 무시하고 목적지까지 직행하고, 도착하는 즉시 자유 공격으로 전환돼요.</li>
+      <li><b>편성</b> 병사 아이콘을 다른 그룹 카드로 끌어다 놓으면 옮겨져요. 모든 그룹이 같은 정원을 쓰고, 빈 칸은 점선 원으로 보여요.</li>
+      <li><b>병사 랜덤 추가</b> 보병·궁수가 50:50으로 뽑혀요. 첫 비용 12원, 살수록 1.3배.</li>
+      <li><b>정원 추가</b> 모든 그룹의 최대 정원 +1 (20원부터 1.6배). <b>그룹 추가</b> 그룹 +1 (50원부터 1.6배, 최대 4그룹).</li>
       <li><b>진형</b> 그룹에 보병과 궁수를 섞으면 앞줄 보병 · 뒷줄 궁수로 자동 대형을 잡아요.</li>
       <li><b>언덕</b> 피해 +10% · 회피 +10% · 사거리 +10%. <b>강</b> 모든 능력 -10% · 받는 피해 +10% — 강을 건너는 적을 언덕에서 궁수로 맞이하세요.</li>
-      <li><b>보병</b> 체력 10 · 공격 1 · 이속 1 · 공속 1 · 사거리 1 · 첫 비용 10원 (살수록 1.3배).</li>
-      <li><b>궁수</b> 체력 6 · 공격 1.4 · 이속 1 · 공속 1.0 · 사거리 3.5 · 첫 비용 15원 (살수록 1.3배).</li>
       <li><b>보상</b> 스테이지 첫 클리어 40~100원, 반복 클리어 10원. 전투가 끝나면 죽은 병사도 전원 복귀합니다.</li>
     </ul>
-    <button type="button" class="primary wide" id="btnHelpClose">닫기</button>
+    <button type="button" class="primary wide pressable" id="btnHelpClose">닫기</button>
   </div>
 </div>
 
-<script src="engine.js?v=2"></script>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="drag-layer" id="dragLayer" aria-hidden="true"></div>
+
+<script src="engine.js?v=3"></script>
 <script src="sound.js?v=2"></script>
-<script src="script.js?v=2"></script>
+<script src="script.js?v=3"></script>
 </body>
 </html>

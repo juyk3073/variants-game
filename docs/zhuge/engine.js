@@ -1,12 +1,15 @@
-/* 제갈량 · ZHUGE v2 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v3 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
  *  · 지형 표(TERRAIN): flat(평지) · hill(언덕: 피해 +10% · 회피 +10% · 사거리 +10%)
  *                      · river(강: 모든 능력 -10% — 피해·이속·공속·사거리 ×0.9, 받는 피해 ×1.1)
  *  · 병사 표(UNIT_TYPES): infantry(보병) · archer(궁수 — 원거리, 화살 투사체)
- *      새 병과는 UNIT_TYPES에 한 줄 추가하면 고용·편성·진형·전투가 그대로 따라온다.
- *  · 그룹 명령: 어택땅(attack) · 무브(move + 선택 홀드 60초) · 홀드(hold) · 자유 공격(free)
+ *  · 그룹 명령: 어택땅(attack) · 무브(move → 마지막 지점 도착 즉시 자유 공격) · 자유 공격(free)
+ *      홀드(hold)는 v3에서 UI·기본 동작에서 제거했다. 내부 구현과 HOLD_SECONDS는 남겨 두고
+ *      HOLD_ENABLED(기본 false)로 다시 켤 수 있다(createBattle opts.holdEnabled).
+ *  · 경로: 자유 곡선(raw 포인터 좌표) → resamplePath()로 등간격·스무딩된 웨이포인트 배열
+ *  · 편성: 모든 그룹이 같은 정원(sharedCap)을 쓴다 · 병사 랜덤 추가(보병·궁수 50:50)
  *  · 진형: 앞줄 보병 · 뒷줄 궁수 (computeSlots)
  *  · 전투 중 개입 없음 — 한 번 step()을 돌리면 규칙만으로 끝까지 진행된다.
  */
@@ -64,16 +67,24 @@
   var FORMATION_SPACING = 0.58;   // 도착 시 일렬 횡대 간격
   var FORMATION_ROW = 0.64;       // 뒷줄(궁수)이 앞줄(보병) 뒤로 물러서는 거리
   var SEPARATION_MIN = 0.54;  // 유닛끼리 겹치지 않는 최소 거리
-  var HOLD_SECONDS = 60;      // 홀드 최대 시간(게임 시간)
+  var HOLD_SECONDS = 60;      // (추후 재도입용) 홀드 최대 시간(게임 시간)
+  var HOLD_ENABLED = false;   // v3: 홀드 비활성 — true 또는 createBattle opts.holdEnabled로 다시 켠다
   var SUDDEN_DEATH_SECONDS = 150; // 이후 모든 그룹 자유 공격
   var MAX_BATTLE_SECONDS = 240;   // 강제 종료(남은 HP 비교)
   var ARROW_SPEED = 8.5;      // 화살 투사체 속도(칸/초)
+
+  /* ── 자유 곡선 경로 ── */
+  var PATH_SPACING = 0.5;     // 경로 웨이포인트 간격(칸) — 0.45~0.6 범위
+  var PATH_MAX_POINTS = 24;   // 경로 최대 웨이포인트 수(18~24)
+  var PATH_MIN_DIST = 0.05;   // 이보다 가까운 raw 포인터 점은 버린다
+  var LANE_SPACING = 0.56;    // 곡선 경로를 따라 행군하는 유닛 차선 간격(겹침 최소거리 0.54보다 큼)
 
   /* ── 경제 ── */
   var START_GOLD = 20;
   var START_UNITS = 3;
   var START_TYPES = ['infantry', 'infantry', 'infantry']; // 시작 편성: 보병 3 (기존 유지)
-  var BASE_GROUP_CAP = 3;
+  var BASE_GROUP_CAP = 3;     // 모든 그룹 공통 정원의 시작값(sharedCap)
+  var MAX_GROUP_CAP = 12;     // 공통 정원 상한
   var MAX_GROUPS = 4;
   var MAX_STAGES = 5;
 
@@ -82,8 +93,10 @@
     var t = UNIT_TYPES[typeId] || UNIT_TYPES.infantry;
     return Math.round(t.baseCost * Math.pow(1.3, n));
   }
-  function soldierCost(n) { return unitCost('infantry', n); } // 10 → 13 → 17 → 22 → 29 → 37 ...
-  function archerCost(n) { return unitCost('archer', n); }    // 15 → 20 → 25 → 33 → 43 → 56 ...
+  function soldierCost(n) { return unitCost('infantry', n); } // (v2 호환) 10 → 13 → 17 → 22 ...
+  function archerCost(n) { return unitCost('archer', n); }    // (v2 호환) 15 → 20 → 25 → 33 ...
+  /* v3 병사 랜덤 추가(보병·궁수 50:50) 비용: 12 → 16 → 20 → 26 → 34 → 45 ... */
+  function randomUnitCost(n) { return Math.round(12 * Math.pow(1.3, n)); }
   function capCost(n) { return Math.round(20 * Math.pow(1.6, n)); }     // 20 → 32 → 51 → 82 → 131 ...
   function groupCost(n) { return Math.round(50 * Math.pow(1.6, n)); }   // 50 → 80 → 128 ...
 
@@ -127,33 +140,34 @@
    *  스테이지 5개
    *   1 평지 입문 · 2 중앙 언덕 · 3 강가 우회 · 4 적 언덕 매복 · 5 강 건너 방어전
    *   3·5스테이지에 강 — 강을 건너는 적은 모든 능력 -10%, 받는 피해 +10%
+   *   v3: 홀드 제거 — 적도 홀드 없이 어택땅/무브로만 움직인다
    * ═════════════════════════════════════════════════════════ */
   var STAGE_DEFS = [
     {
       id: 1,
       name: '평지 3 vs 3',
-      sub: '기본기 — 경로를 찍고 어택땅',
+      sub: '기본기 — 경로를 그리고 어택땅',
       hills: [], rivers: [],
       playerSpawns: [[1.9, 4.4], [1.9, 5.0], [1.9, 5.6], [1.9, 3.8], [1.9, 6.2], [1.9, 3.2], [1.9, 6.8], [1.9, 2.6], [1.9, 7.4], [1.9, 8.0]],
-      defaultPlan: { order: 'attack', hold: false, waypoints: [{ x: 12.6, y: 5.0 }] },
+      defaultPlan: { order: 'attack', waypoints: [{ x: 12.6, y: 5.0 }] },
       enemies: [
-        { name: '보초 부대', count: 3, spawns: [[13.2, 4.4], [13.2, 5.0], [13.2, 5.6], [13.2, 3.8], [13.2, 6.2], [13.2, 3.2], [13.2, 6.8], [13.2, 2.6]], order: 'attack', hold: false, waypoints: [{ x: 7.5, y: 5.0 }, { x: 2.4, y: 5.0 }] }
+        { name: '보초 부대', count: 3, spawns: [[13.2, 4.4], [13.2, 5.0], [13.2, 5.6], [13.2, 3.8], [13.2, 6.2], [13.2, 3.2], [13.2, 6.8], [13.2, 2.6]], order: 'attack', waypoints: [{ x: 7.5, y: 5.0 }, { x: 2.4, y: 5.0 }] }
       ],
       reward: 40, repeat: 10,
-      hint: '그룹 1의 경로를 찍고 [어택땅]으로 [전투 시작]. 보병이 앞줄, 궁수가 뒷줄을 지켜요.'
+      hint: '지도에 손가락으로 경로를 그린 뒤 [어택땅]으로 [전투 시작]. 보병이 앞줄, 궁수가 뒷줄을 지켜요.'
     },
     {
       id: 2,
       name: '중앙 언덕',
-      sub: '무브 + 홀드로 능선을 먼저 차지',
+      sub: '능선을 먼저 차지',
       hills: [{ x0: 3, x1: 13, y0: 4, y1: 5 }], rivers: [],
       playerSpawns: [[1.8, 7.2], [1.8, 7.8], [1.8, 8.4], [1.8, 6.6], [1.8, 9.0], [1.8, 6.0], [1.8, 9.4], [2.4, 7.5], [2.4, 8.7], [1.8, 5.4]],
-      defaultPlan: { order: 'attack', hold: false, waypoints: [{ x: 13.6, y: 7.8 }] },
+      defaultPlan: { order: 'attack', waypoints: [{ x: 4.2, y: 6.2 }, { x: 7.5, y: 4.5 }] },
       enemies: [
-        { name: '적 본대', count: 4, spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', hold: false, waypoints: [{ x: 2.2, y: 7.8 }] }
+        { name: '적 본대', count: 4, spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', waypoints: [{ x: 2.2, y: 7.8 }] }
       ],
       reward: 55, repeat: 10,
-      hint: '적은 평지로 다가와요. [무브] + [홀드]로 능선 한가운데에 먼저 올라가 받아 치면 유리해요.'
+      hint: '적은 평지로 다가와요. 능선 한가운데로 경로를 그려 먼저 올라가 받아 치면 유리해요. 도착하면 곧바로 자유 공격.'
     },
     {
       id: 3,
@@ -162,13 +176,13 @@
       hills: [{ x0: 3, x1: 7, y0: 4, y1: 5 }],
       rivers: [{ x0: 7, x1: 9, y0: 1, y1: 9 }],
       playerSpawns: [[1.8, 7.8], [1.8, 8.4], [1.8, 9.0], [1.8, 7.2], [1.8, 9.6], [1.8, 6.6], [2.4, 8.1], [2.4, 8.7], [1.8, 6.0], [2.6, 9.2]],
-      defaultPlan: { order: 'attack', hold: false, waypoints: [{ x: 11.5, y: 6.0 }] },
+      defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 6.4 }, { x: 5.6, y: 4.5 }] },
       enemies: [
-        { name: '적 추격대', count: 5, spawns: [[13.8, 7.6], [13.8, 8.2], [13.8, 8.8], [13.8, 9.4], [13.8, 7.0], [13.8, 9.7], [14.4, 8.2], [14.4, 8.8]], order: 'attack', hold: false, waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] },
-        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[14.6, 8.2], [14.6, 8.8]], order: 'attack', hold: false, waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] }
+        { name: '적 추격대', count: 4, spawns: [[13.8, 7.6], [13.8, 8.2], [13.8, 8.8], [13.8, 9.4], [13.8, 7.0], [13.8, 9.7], [14.4, 8.2], [14.4, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] },
+        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[14.6, 8.2], [14.6, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] }
       ],
       reward: 65, repeat: 10,
-      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 언덕(왼쪽 위)에 [무브]+[홀드]로 자리 잡으면 강을 건너는 적을 궁수로 유리하게 쏠 수 있어요.'
+      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 언덕(왼쪽 위)으로 경로를 그려 먼저 자리 잡으면 강을 건너는 적을 궁수로 유리하게 쏠 수 있어요.'
     },
     {
       id: 4,
@@ -176,13 +190,13 @@
       sub: '적이 능선을 차지했다 — 병력을 키워 공략',
       hills: [{ x0: 6, x1: 13, y0: 3, y1: 4 }], rivers: [],
       playerSpawns: [[1.7, 4.8], [1.7, 5.4], [1.7, 6.0], [1.7, 4.2], [1.7, 6.6], [1.7, 3.6], [1.7, 7.2], [1.7, 3.0], [2.3, 5.1], [1.7, 7.8]],
-      defaultPlan: { order: 'attack', hold: false, waypoints: [{ x: 9.2, y: 3.5 }] },
+      defaultPlan: { order: 'attack', waypoints: [{ x: 9.2, y: 3.5 }] },
       enemies: [
-        { name: '언덕 수비대', count: 8, spawns: [[6.85, 3.5], [7.4, 3.5], [7.95, 3.5], [8.5, 3.5], [9.05, 3.5], [9.6, 3.5], [10.15, 3.5], [10.7, 3.5], [11.25, 3.5], [11.8, 3.5], [12.35, 3.5]], order: 'hold', hold: true, waypoints: [] },
-        { name: '언덕 궁수', count: 2, unit: 'archer', spawns: [[11.4, 3.5], [12.0, 3.5], [12.5, 3.5]], order: 'hold', hold: true, waypoints: [] }
+        { name: '언덕 수비대', count: 6, spawns: [[6.85, 3.5], [7.4, 3.5], [7.95, 3.5], [8.5, 3.5], [9.05, 3.5], [9.6, 3.5], [10.15, 3.5], [10.7, 3.5], [11.25, 3.5], [11.8, 3.5], [12.35, 3.5]], order: 'attack', waypoints: [{ x: 10.2, y: 3.5 }] },
+        { name: '언덕 궁수', count: 1, unit: 'archer', spawns: [[11.4, 3.5], [12.0, 3.5], [12.5, 3.5]], order: 'attack', waypoints: [{ x: 11.1, y: 3.5 }] }
       ],
       reward: 80, repeat: 10,
-      hint: '능선 위 적은 강해요. 병사를 더 뽑고, 정면 대신 옆으로 돌거나 홀드가 풀릴 때를 노려 보세요. 궁수를 뒤에 두면 능선 위 적을 먼저 깎을 수 있어요.'
+      hint: '능선 위 적은 강해요. 병사를 더 뽑고, 정면 대신 옆으로 돌거나 궁수를 뒤에 두면 능선 위 적을 먼저 깎을 수 있어요.'
     },
     {
       id: 5,
@@ -191,13 +205,13 @@
       hills: [{ x0: 4, x1: 8, y0: 4, y1: 6 }],
       rivers: [{ x0: 8, x1: 10, y0: 0, y1: 10 }],
       playerSpawns: [[1.6, 7.0], [1.6, 7.6], [1.6, 8.2], [1.6, 6.4], [1.6, 8.8], [1.6, 5.8], [1.6, 9.4], [2.2, 7.3], [2.2, 8.5], [1.6, 9.9]],
-      defaultPlan: { order: 'move', hold: true, waypoints: [{ x: 6.0, y: 4.5 }] },
+      defaultPlan: { order: 'attack', waypoints: [{ x: 3.6, y: 6.2 }, { x: 6.0, y: 4.5 }] },
       enemies: [
-        { name: '적 대군', count: 8, spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', hold: false, waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] },
-        { name: '적 궁수', count: 2, unit: 'archer', spawns: [[14.6, 4.6], [14.6, 5.2]], order: 'attack', hold: false, waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] }
+        { name: '적 대군', count: 8, spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] },
+        { name: '적 궁수', count: 2, unit: 'archer', spawns: [[14.6, 4.6], [14.6, 5.2]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] }
       ],
       reward: 100, repeat: 10,
-      hint: '무브 + 홀드로 강둑 언덕을 지키세요. 적은 강을 건너느라 10% 약해지고, 언덕 위 우리 궁수는 사거리가 길어 강 위의 적을 일방적으로 쏠 수 있어요. 홀드는 60초 뒤 자유 공격으로 바뀝니다.'
+      hint: '강둑 언덕으로 가는 경로를 [어택땅]으로 그리세요. 가는 길에 가까운 적과는 싸우면서 나아가고, 적은 강을 건너느라 10% 약해져요. 언덕 위 우리 궁수는 사거리가 길어 강 위의 적을 일방적으로 쏠 수 있어요.'
     }
   ];
 
@@ -224,35 +238,137 @@
   }
 
   /* ═════════════════════════════════════════════════════════
-   *  세이브(경제·편성) v2
+   *  자유 곡선 경로 — raw 포인터 점 → 등간격·스무딩 웨이포인트
+   *   rawPoints: [{x,y}] (월드 좌표)
+   *   opts: { spacing=0.5, maxPoints=24, smooth=2 }
+   *    · 월드 밖은 안쪽으로 클램프, 너무 가까운 점은 버림
+   *    · 호 길이를 따라 spacing 간격으로 균등 재샘플링(최대 maxPoints)
+   *    · 양 끝점은 고정하고 중간점만 이동평균으로 가볍게 스무딩
+   * ═════════════════════════════════════════════════════════ */
+  function round2(v) { return Math.round(v * 100) / 100; }
+  function resamplePath(rawPoints, opts) {
+    opts = opts || {};
+    var spacing = opts.spacing > 0 ? opts.spacing : PATH_SPACING;
+    var maxPoints = opts.maxPoints > 2 ? Math.floor(opts.maxPoints) : PATH_MAX_POINTS;
+    var passes = opts.smooth == null ? 2 : Math.max(0, Math.floor(opts.smooth));
+    var minDist = opts.minDist == null ? PATH_MIN_DIST : opts.minDist;
+    var padX = 0.45, padY = 0.45;
+    var pts = [];
+    if (Array.isArray(rawPoints)) {
+      for (var i = 0; i < rawPoints.length; i++) {
+        var p = rawPoints[i];
+        if (!p) continue;
+        var x = Number(p.x), y = Number(p.y);
+        if (!isFinite(x) || !isFinite(y)) continue;
+        x = Math.max(padX, Math.min(WORLD.w - padX, x));
+        y = Math.max(padY, Math.min(WORLD.h - padY, y));
+        if (pts.length) {
+          var lx = pts[pts.length - 1].x, ly = pts[pts.length - 1].y;
+          if (Math.sqrt((x - lx) * (x - lx) + (y - ly) * (y - ly)) < minDist) continue;
+        }
+        pts.push({ x: x, y: y });
+      }
+    }
+    if (!pts.length) return [];
+    if (pts.length === 1) return [{ x: round2(pts[0].x), y: round2(pts[0].y) }];
+
+    var cum = [0];
+    for (var d = 1; d < pts.length; d++) {
+      var dx = pts[d].x - pts[d - 1].x, dy = pts[d].y - pts[d - 1].y;
+      cum.push(cum[d - 1] + Math.sqrt(dx * dx + dy * dy));
+    }
+    var total = cum[cum.length - 1];
+    if (total < spacing * 0.5) {
+      var lastP = pts[pts.length - 1];
+      return [{ x: round2(lastP.x), y: round2(lastP.y) }];
+    }
+    var n = Math.max(2, Math.min(maxPoints, Math.ceil(total / spacing) + 1));
+    var out = [];
+    var seg = 1;
+    for (var k = 0; k < n; k++) {
+      var target = total * k / (n - 1);
+      while (seg < cum.length - 1 && cum[seg] < target) seg++;
+      var d0 = cum[seg - 1], d1 = cum[seg];
+      var f = d1 - d0 > 1e-9 ? (target - d0) / (d1 - d0) : 0;
+      out.push({
+        x: pts[seg - 1].x + (pts[seg].x - pts[seg - 1].x) * f,
+        y: pts[seg - 1].y + (pts[seg].y - pts[seg - 1].y) * f
+      });
+    }
+    for (var s = 0; s < passes; s++) {
+      var prev = out.map(function (q) { return { x: q.x, y: q.y }; });
+      for (var m = 1; m < n - 1; m++) {
+        out[m].x = prev[m - 1].x * 0.25 + prev[m].x * 0.5 + prev[m + 1].x * 0.25;
+        out[m].y = prev[m - 1].y * 0.25 + prev[m].y * 0.5 + prev[m + 1].y * 0.25;
+      }
+    }
+    for (var c = 0; c < out.length; c++) {
+      out[c].x = round2(Math.max(padX, Math.min(WORLD.w - padX, out[c].x)));
+      out[c].y = round2(Math.max(padY, Math.min(WORLD.h - padY, out[c].y)));
+    }
+    return out;
+  }
+
+  /* ═════════════════════════════════════════════════════════
+   *  세이브(경제·편성) v3
    *   · types[i]  : i번째 병사의 병과 id
    *   · assign[i] : i번째 병사의 소속 그룹
-   *   · bought[type] : 병과별 구매 수(점진적 비용의 지수)
+   *   · soldierBought : '병사 랜덤 추가' 구매 횟수 (비용 12×1.3^n)
+   *   · sharedCap : 모든 그룹 공통 최대 정원 (groupCaps 배열은 v3에서 없어짐)
+   *   · groups    : 그룹 수 (1~4). groupUps = groups - 1 (그룹 추가 비용 지수)
+   *   · bought    : 병과별 누적 고용 수 (표시·v2 호환용)
    * ═════════════════════════════════════════════════════════ */
   function newSave() {
     return {
-      v: 2,
+      v: 3,
       gold: START_GOLD,
       bought: { infantry: 0, archer: 0 },
+      soldierBought: 0,              // 병사 랜덤 추가 구매 횟수
       types: START_TYPES.slice(),
-      capUps: 0,                     // 그룹 정원 +1 업그레이드 누적 횟수
-      groupUps: 0,                   // 그룹 수 +1 업그레이드 누적 횟수
-      groupCaps: [BASE_GROUP_CAP],   // 그룹별 정원
+      capUps: 0,                     // 공통 정원 +1 업그레이드 누적 횟수
+      groupUps: 0,                   // 그룹 +1 업그레이드 누적 횟수 (= groups - 1)
+      groups: 1,                     // 그룹 수
+      sharedCap: BASE_GROUP_CAP,     // 모든 그룹 공통 최대 정원
       assign: [0, 0, 0],             // 병사별 소속 그룹
       unlocked: 1,                   // 열린 최대 스테이지
       cleared: [false, false, false, false, false],
       stage: 1,                      // 현재 보고 있는 스테이지
-      plans: {}                      // { stageId: [{order,hold,waypoints}] }
+      plans: {}                      // { stageId: [{order, waypoints}] } — v3에는 hold 없음
     };
   }
 
   function isTypeId(t) { return !!UNIT_TYPES[t]; }
 
-  /* v1(또는 손상된) 세이브 → v2 세이브로 안전하게 변환 */
+  function sanitizePoints(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length && out.length < PATH_MAX_POINTS + 8; i++) {
+      var p = list[i];
+      if (!p || typeof p !== 'object') continue;
+      var x = Number(p.x), y = Number(p.y);
+      if (!isFinite(x) || !isFinite(y)) continue;
+      out.push({
+        x: round2(Math.max(0.2, Math.min(WORLD.w - 0.2, x))),
+        y: round2(Math.max(0.2, Math.min(WORLD.h - 0.2, y)))
+      });
+    }
+    return out;
+  }
+  /* v3 계획: { order:'attack'|'move', waypoints } — hold 필드는 버린다 */
+  function sanitizePlan(p) {
+    var order = (p && (p.order === 'move' || p.order === 'hold')) ? 'move' : 'attack';
+    var wps = sanitizePoints(p && p.waypoints);
+    if (wps.length > PATH_MAX_POINTS + 4) wps = resamplePath(wps);
+    return { order: order, waypoints: wps };
+  }
+
+  /* v1/v2(또는 손상된) 세이브 → v3 세이브로 안전하게 변환
+   *  · v1/v2의 groupCaps 배열 → sharedCap = Math.max(3, ...groupCaps) (모든 그룹 공통)
+   *  · hold 필드는 무시 — 저장 계획은 {order, waypoints}만 남긴다 */
   function migrateSave(raw) {
     var base = newSave();
     if (!raw || typeof raw !== 'object') return base;
-    if (raw.v !== 1 && raw.v !== 2) return base;
+    if (raw.v !== 1 && raw.v !== 2 && raw.v !== 3) return base;
     var out = newSave();
     var num = function (v, d) { v = Number(v); return isFinite(v) ? v : d; };
     var int = function (v, d) { return Math.round(num(v, d)); };
@@ -288,27 +404,50 @@
       }
     }
 
-    /* 그룹 정원 */
-    var caps = [];
-    if (Array.isArray(raw.groupCaps)) {
-      for (var ci = 0; ci < raw.groupCaps.length && ci < MAX_GROUPS; ci++) caps.push(Math.max(1, Math.min(12, int(raw.groupCaps[ci], BASE_GROUP_CAP))));
+    /* 그룹 수·공통 정원 (v1/v2: groupCaps 배열 → sharedCap = max(3, ...groupCaps)) */
+    var rawCaps = Array.isArray(raw.groupCaps) ? raw.groupCaps : null;
+    var groups;
+    if (rawCaps && rawCaps.length) {
+      groups = rawCaps.length;
+    } else if (raw.v === 3) {
+      groups = int(raw.groups, int(raw.groupUps, 0) + 1);
+    } else {
+      groups = 1 + Math.max(0, int(raw.groupUps, 0));
     }
-    if (!caps.length) caps = base.groupCaps.slice();
-    out.groupCaps = caps;
-    out.capUps = Math.max(0, int(raw.capUps, 0));
-    out.groupUps = Math.max(0, int(raw.groupUps, caps.length - 1));
+    groups = Math.max(1, Math.min(MAX_GROUPS, groups));
+    var cap;
+    if (rawCaps && rawCaps.length) {
+      cap = 0;
+      for (var ci = 0; ci < rawCaps.length; ci++) {
+        var cv = Math.max(1, Math.min(MAX_GROUP_CAP, int(rawCaps[ci], BASE_GROUP_CAP)));
+        if (cv > cap) cap = cv;
+      }
+      cap = Math.max(BASE_GROUP_CAP, cap);
+    } else {
+      cap = Math.max(BASE_GROUP_CAP, Math.min(MAX_GROUP_CAP, int(raw.sharedCap, BASE_GROUP_CAP)));
+    }
+    out.groups = groups;
+    out.sharedCap = cap;
+    out.capUps = Math.max(0, int(raw.capUps, 0), cap - BASE_GROUP_CAP);
+    out.groupUps = groups - 1;
 
-    /* 병사별 소속 그룹 (정원이 넘치면 자리가 있는 그룹으로 재배치) */
+    /* 병사 랜덤 추가 구매 횟수 */
+    var boughtSum = (out.bought.infantry || 0) + (out.bought.archer || 0);
+    var ownedMin = Math.max(0, out.types.length - START_UNITS);
+    if (raw.v === 3) out.soldierBought = Math.max(0, int(raw.soldierBought, Math.max(boughtSum, ownedMin)));
+    else out.soldierBought = Math.max(0, int(raw.soldierBought, Math.max(boughtSum, ownedMin)));
+
+    /* 병사별 소속 그룹 (공통 정원이 넘치면 자리가 있는 그룹으로 재배치) */
     var assign = [];
     var count = out.types.length;
     var used = [];
-    for (var g = 0; g < caps.length; g++) used.push(0);
+    for (var g = 0; g < groups; g++) used.push(0);
     for (var a = 0; a < count; a++) {
       var want = Array.isArray(raw.assign) ? int(raw.assign[a], 0) : 0;
-      if (want < 0 || want >= caps.length) want = 0;
-      if (used[want] >= caps[want]) {
+      if (want < 0 || want >= groups) want = 0;
+      if (used[want] >= out.sharedCap) {
         var found = -1;
-        for (var g2 = 0; g2 < caps.length; g2++) if (used[g2] < caps[g2]) { found = g2; break; }
+        for (var g2 = 0; g2 < groups; g2++) if (used[g2] < out.sharedCap) { found = g2; break; }
         want = found >= 0 ? found : 0;
       }
       used[want]++;
@@ -324,20 +463,31 @@
     for (var s2 = 0; s2 < MAX_STAGES - 1; s2++) if (cleared[s2] && unlocked < s2 + 2) unlocked = s2 + 2;
     out.unlocked = unlocked;
     out.stage = Math.max(1, Math.min(unlocked, int(raw.stage, 1)));
-    out.plans = (raw.plans && typeof raw.plans === 'object' && !Array.isArray(raw.plans)) ? raw.plans : {};
+
+    /* 작전 계획: hold는 버리고 {order, waypoints}만 남긴다 */
+    out.plans = {};
+    var rawPlans = raw.plans;
+    if (rawPlans && typeof rawPlans === 'object' && !Array.isArray(rawPlans)) {
+      for (var pk in rawPlans) {
+        if (!Object.prototype.hasOwnProperty.call(rawPlans, pk)) continue;
+        if (!/^[1-9]$/.test(pk)) continue;
+        var arr = rawPlans[pk];
+        if (!Array.isArray(arr)) continue;
+        var clean = [];
+        for (var pi = 0; pi < arr.length && pi < MAX_GROUPS; pi++) clean.push(sanitizePlan(arr[pi]));
+        out.plans[pk] = clean;
+      }
+    }
     return out;
   }
 
   function unitCount(save) { return save.types.length; }
-  function groupCount(save) { return save.groupCaps.length; }
-  function totalCapacity(save) {
-    var n = 0;
-    for (var i = 0; i < save.groupCaps.length; i++) n += save.groupCaps[i];
-    return n;
-  }
+  function groupCount(save) { return save.groups; }
+  function sharedCapOf(save) { return save.sharedCap; }
+  function totalCapacity(save) { return save.groups * save.sharedCap; }
   function groupCounts(save) {
     var out = [];
-    for (var i = 0; i < save.groupCaps.length; i++) out.push(0);
+    for (var i = 0; i < save.groups; i++) out.push(0);
     for (var j = 0; j < save.assign.length; j++) {
       var g = save.assign[j];
       if (g >= 0 && g < out.length) out[g]++;
@@ -347,7 +497,7 @@
   /* 그룹별 병과 구성: [{infantry: n, archer: n}, ...] */
   function groupTypeCounts(save) {
     var out = [];
-    for (var i = 0; i < save.groupCaps.length; i++) {
+    for (var i = 0; i < save.groups; i++) {
       var rec = {};
       for (var k in UNIT_TYPES) if (Object.prototype.hasOwnProperty.call(UNIT_TYPES, k)) rec[k] = 0;
       out.push(rec);
@@ -361,13 +511,22 @@
     }
     return out;
   }
-  /* 그룹별 병과 목록(전투 생성용): [['infantry','archer'], ...] */
+  /* 그룹별 병과 목록(전투 생성용): [['infantry','archer'], ...]
+   *  병과별로 정렬한다 — 근접(보병) 먼저, 원거리(궁수) 나중.
+   *  랜덤 고용 순서에 따라 스폰·차선 순서가 달라져 같은 편성도 결과가 흔들리는 일을 막는다. */
   function groupUnitTypes(save) {
     var out = [];
-    for (var i = 0; i < save.groupCaps.length; i++) out.push([]);
+    for (var i = 0; i < save.groups; i++) out.push([]);
     for (var j = 0; j < save.types.length; j++) {
       var g = save.assign[j];
       if (g >= 0 && g < out.length) out[g].push(isTypeId(save.types[j]) ? save.types[j] : 'infantry');
+    }
+    for (var gi = 0; gi < out.length; gi++) {
+      out[gi].sort(function (a, b) {
+        var ra = (UNIT_TYPES[a] || UNIT_TYPES.infantry).ranged ? 1 : 0;
+        var rb = (UNIT_TYPES[b] || UNIT_TYPES.infantry).ranged ? 1 : 0;
+        return ra - rb;
+      });
     }
     return out;
   }
@@ -375,64 +534,65 @@
   function boughtOf(save, typeId) {
     return (save.bought && save.bought[typeId]) || 0;
   }
-  function currentUnitCost(save, typeId) { return unitCost(typeId, boughtOf(save, typeId)); }
-  function canBuyUnit(save, typeId) {
-    if (!isTypeId(typeId)) return false;
-    return save.gold >= currentUnitCost(save, typeId) && unitCount(save) < totalCapacity(save);
+
+  /* ── 병사 랜덤 추가 (v3) — 보병·궁수 50:50, 비용 12×1.3^n ── */
+  function recruitCost(save) { return randomUnitCost(save.soldierBought || 0); }
+  function canRecruit(save) {
+    return save.gold >= recruitCost(save) && unitCount(save) < totalCapacity(save);
   }
-  function buyUnit(save, typeId, groupIndex) {
-    typeId = isTypeId(typeId) ? typeId : 'infantry';
-    var cost = currentUnitCost(save, typeId);
+  function recruitUnit(save, groupIndex, rand) {
+    var cost = recruitCost(save);
     if (save.gold < cost) return { ok: false, reason: 'gold' };
     if (unitCount(save) >= totalCapacity(save)) return { ok: false, reason: 'cap' };
+    var roll = typeof rand === 'function' ? Number(rand()) : Math.random();
+    if (!isFinite(roll)) roll = 0.5;
+    var typeId = roll < 0.5 ? 'infantry' : 'archer';
     save.gold -= cost;
+    save.soldierBought = (save.soldierBought || 0) + 1;
     if (!save.bought) save.bought = { infantry: 0, archer: 0 };
     save.bought[typeId] = boughtOf(save, typeId) + 1;
     // 지정 그룹에 자리가 있으면 그곳에, 아니면 빈자리가 있는 첫 그룹에 배치
     var counts = groupCounts(save);
     var gi = -1;
-    if (groupIndex != null && groupIndex >= 0 && groupIndex < save.groupCaps.length && counts[groupIndex] < save.groupCaps[groupIndex]) gi = groupIndex;
+    if (groupIndex != null && groupIndex >= 0 && groupIndex < save.groups && counts[groupIndex] < save.sharedCap) gi = groupIndex;
     if (gi < 0) {
-      for (var i = 0; i < save.groupCaps.length; i++) {
-        if (counts[i] < save.groupCaps[i]) { gi = i; break; }
+      for (var i = 0; i < save.groups; i++) {
+        if (counts[i] < save.sharedCap) { gi = i; break; }
       }
     }
     if (gi < 0) gi = 0;
     save.types.push(typeId);
     save.assign.push(gi);
-    return { ok: true, cost: cost, group: gi, type: typeId };
+    return { ok: true, cost: cost, group: gi, type: typeId, index: save.types.length - 1 };
   }
-  /* v1 호환: 보병 고용 */
-  function canBuySoldier(save) { return canBuyUnit(save, 'infantry'); }
-  function buySoldier(save, groupIndex) { return buyUnit(save, 'infantry', groupIndex); }
 
+  /* 공통 정원 +1 — 모든 그룹에 동시에 적용 */
   function capUpgradeCost(save) { return capCost(save.capUps); }
-  function buyCap(save, groupIndex) {
-    var gi = groupIndex || 0;
-    if (gi < 0 || gi >= save.groupCaps.length) return { ok: false, reason: 'group' };
+  function buyCap(save) {
     var cost = capUpgradeCost(save);
     if (save.gold < cost) return { ok: false, reason: 'gold' };
+    if (save.sharedCap >= MAX_GROUP_CAP) return { ok: false, reason: 'max' };
     save.gold -= cost;
     save.capUps += 1;
-    save.groupCaps[gi] += 1;
-    return { ok: true, cost: cost, group: gi };
+    save.sharedCap += 1;
+    return { ok: true, cost: cost, sharedCap: save.sharedCap };
   }
   function groupUpgradeCost(save) { return groupCost(save.groupUps); }
   function buyGroup(save) {
     var cost = groupUpgradeCost(save);
     if (save.gold < cost) return { ok: false, reason: 'gold' };
-    if (save.groupCaps.length >= MAX_GROUPS) return { ok: false, reason: 'max' };
+    if (save.groups >= MAX_GROUPS) return { ok: false, reason: 'max' };
     save.gold -= cost;
-    save.groupUps += 1;
-    save.groupCaps.push(BASE_GROUP_CAP);
-    return { ok: true, cost: cost };
+    save.groups += 1;
+    save.groupUps = save.groups - 1;
+    return { ok: true, cost: cost, groups: save.groups, sharedCap: save.sharedCap };
   }
   /* 그룹 간 병사 이동 (typeId를 주면 그 병과만 옮긴다) */
   function moveUnit(save, fromGroup, toGroup, typeId) {
     if (fromGroup === toGroup) return { ok: false, reason: 'same' };
-    if (fromGroup < 0 || fromGroup >= save.groupCaps.length || toGroup < 0 || toGroup >= save.groupCaps.length) return { ok: false, reason: 'group' };
+    if (fromGroup < 0 || fromGroup >= save.groups || toGroup < 0 || toGroup >= save.groups) return { ok: false, reason: 'group' };
     var counts = groupCounts(save);
-    if (!counts[fromGroup] || counts[toGroup] >= save.groupCaps[toGroup]) return { ok: false, reason: 'cap' };
+    if (!counts[fromGroup] || counts[toGroup] >= save.sharedCap) return { ok: false, reason: 'cap' };
     // 뒤에서부터 옮겨야 인덱스가 안정적
     for (var i = save.assign.length - 1; i >= 0; i--) {
       if (save.assign[i] !== fromGroup) continue;
@@ -441,6 +601,17 @@
       return { ok: true, index: i, type: save.types[i] };
     }
     return { ok: false, reason: 'none' };
+  }
+  /* 인덱스로 특정 병사 하나를 다른 그룹으로 (드래그 앤 드롭) */
+  function moveUnitIndex(save, unitIndex, toGroup) {
+    if (unitIndex < 0 || unitIndex >= save.assign.length) return { ok: false, reason: 'unit' };
+    var fromGroup = save.assign[unitIndex];
+    if (toGroup < 0 || toGroup >= save.groups) return { ok: false, reason: 'group' };
+    if (toGroup === fromGroup) return { ok: false, reason: 'same' };
+    var counts = groupCounts(save);
+    if (counts[toGroup] >= save.sharedCap) return { ok: false, reason: 'cap' };
+    save.assign[unitIndex] = toGroup;
+    return { ok: true, index: unitIndex, from: fromGroup, to: toGroup, type: save.types[unitIndex] };
   }
 
   /* 스테이지 승리 보상: 첫 클리어는 큰 보상, 반복 클리어는 소액(파밍 방지) */
@@ -458,18 +629,17 @@
   /* 세이브 → 출전 편성 (그룹별 병사 수) */
   function countsFromSave(save) { return groupCounts(save); }
 
-  /* 세이브 → 스테이지 작전 계획 */
+  /* 세이브 → 스테이지 작전 계획 (v3: order는 attack/move 2종, hold 없음) */
   function plansForStage(save, stageId) {
     var st = stageById(stageId);
     var saved = save.plans && save.plans[String(st.id)];
     var out = [];
-    var gcount = save.groupCaps.length;
+    var gcount = save.groups;
     for (var gi = 0; gi < gcount; gi++) {
       var base = (saved && saved[gi]) ? saved[gi] : null;
       if (base) {
         out.push({
           order: base.order === 'move' ? 'move' : 'attack',
-          hold: !!base.hold,
           waypoints: (base.waypoints || []).map(function (w) { return { x: w.x, y: w.y }; })
         });
       } else {
@@ -477,8 +647,7 @@
         // 2번째 그룹부터는 기본 목적지를 살짝 뒤로 물려 같은 자리에서 겹치지 않게 한다
         var stagger = gi === 0 ? 0 : 0.8 * gi;
         out.push({
-          order: st.defaultPlan.order,
-          hold: !!st.defaultPlan.hold,
+          order: st.defaultPlan.order === 'move' ? 'move' : 'attack',
           waypoints: st.defaultPlan.waypoints.map(function (w) {
             return { x: Math.max(0.6, Math.min(WORLD.w - 0.6, w.x - stagger)), y: w.y };
           })
@@ -578,12 +747,45 @@
     }
   }
 
+  /* 그룹의 차선 배정 — 곡선 경로를 따라 유닛들이 서로 밀치지 않고 나란히 행군하도록
+   * 경로 시작점 기준 좌우 순서로 laneSlot(-(n-1)/2 .. +(n-1)/2)을 준다
+   * 곡선 경로에서는 시작 웨이포인트도 각 유닛의 출발 위치에서 가장 가까운 곳으로 잡아
+   * 경로 입장이 늦어지지 않게 한다. */
+  function assignLanes(group) {
+    var us = group.units, n = us.length;
+    for (var i = 0; i < n; i++) us[i].laneSlot = i - (n - 1) / 2;
+    if (n < 2 || group.waypoints.length < 2) return;
+    var w0 = group.waypoints[0], w1 = group.waypoints[1];
+    var dx = w1.x - w0.x, dy = w1.y - w0.y;
+    var dl = Math.sqrt(dx * dx + dy * dy) || 1;
+    var nx = -dy / dl, ny = dx / dl;
+    var order = [];
+    for (var k = 0; k < n; k++) {
+      order.push({ k: k, t: (us[k].homeX - w0.x) * nx + (us[k].homeY - w0.y) * ny });
+    }
+    order.sort(function (A, B) { return A.t - B.t || A.k - B.k; });
+    for (var r = 0; r < n; r++) us[order[r].k].laneSlot = r - (n - 1) / 2;
+    // 경로 진입점: 각 유닛의 출발 위치에서 가장 가까운 웨이포인트(마지막 이전까지)
+    var wps = group.waypoints;
+    var maxStart = wps.length - 2;
+    for (var u = 0; u < n; u++) {
+      var best = 0, bestD = Infinity;
+      for (var wi = 0; wi <= maxStart; wi++) {
+        var ddx = wps[wi].x - us[u].homeX, ddy = wps[wi].y - us[u].homeY;
+        var dd = ddx * ddx + ddy * ddy;
+        if (dd < bestD - 1e-9) { bestD = dd; best = wi; }
+      }
+      us[u].wpIndex = best;
+    }
+  }
+
   function createBattle(opts) {
     opts = opts || {};
     var stage = opts.stage || stageById(opts.stageId || 1);
     var rawCounts = (opts.counts || [3]).slice();
     var plans = opts.plans || [];
     var seed = opts.seed == null ? 1 : opts.seed;
+    var holdEnabled = opts.holdEnabled == null ? HOLD_ENABLED : !!opts.holdEnabled;
 
     var battle = {
       stageId: stage.id,
@@ -594,6 +796,7 @@
       winner: null,
       endReason: null,
       suddenDeath: false,
+      holdEnabled: holdEnabled,
       units: [],
       groups: [],
       projectiles: [],
@@ -629,10 +832,13 @@
       return u;
     }
     function addGroup(team, index, name, order, hold, waypoints, units) {
+      // v3: 홀드를 끄면 hold 주문·hold 플래그는 무시하고 어택땅으로 안전하게 바꾼다
+      if (order === 'hold' && !holdEnabled) order = 'attack';
+      if (order !== 'attack' && order !== 'move' && order !== 'hold') order = 'attack';
       var g = {
         key: (team === 'player' ? 'P' : 'E') + index,
         team: team, index: index, name: name,
-        order: order, initialOrder: order, hold: !!hold,
+        order: order, initialOrder: order, hold: holdEnabled && !!hold,
         waypoints: (waypoints || []).filter(function (w) {
           return w && isFinite(Number(w.x)) && isFinite(Number(w.y));
         }).map(function (w) {
@@ -652,7 +858,7 @@
     /* 플레이어 부대: 그룹별 병과 목록만큼 스폰 */
     var spawnSlot = 0;
     for (var gi = 0; gi < rawCounts.length; gi++) {
-      var plan = plans[gi] || { order: 'attack', hold: false, waypoints: [] };
+      var plan = plans[gi] || { order: 'attack', waypoints: [] };
       var typeList = normalizeGroupTypes(rawCounts[gi]);
       var units = [];
       for (var k = 0; k < typeList.length; k++) {
@@ -662,7 +868,8 @@
         u.groupIndex = gi;
         units.push(u);
       }
-      var g = addGroup('player', gi, '그룹 ' + (gi + 1), plan.order === 'move' ? 'move' : (plan.order === 'hold' ? 'hold' : 'attack'), plan.hold, plan.waypoints, units);
+      var pOrder = plan.order === 'move' ? 'move' : (plan.order === 'hold' && holdEnabled ? 'hold' : 'attack');
+      var g = addGroup('player', gi, '그룹 ' + (gi + 1), pOrder, holdEnabled && plan.hold, plan.waypoints, units);
       for (var a = 0; a < units.length; a++) units[a].group = g;
     }
 
@@ -685,8 +892,8 @@
       for (var a2 = 0; a2 < units.length; a2++) units[a2].group = g2;
     });
 
-    // 모든 유닛이 모인 뒤 적 방향을 바라보는 대형 자리를 잡는다
-    battle.groups.forEach(function (gg) { computeSlots(gg, battle); });
+    // 모든 유닛이 모인 뒤 적 방향을 바라보는 대형 자리를 잡고, 곡선 경로 차선을 배정한다
+    battle.groups.forEach(function (gg) { computeSlots(gg, battle); assignLanes(gg); });
 
     refreshCounts(battle);
     // 시작 상태 정리: 경로가 없는 그룹은 즉시 도착 처리
@@ -711,6 +918,7 @@
   }
 
   function setOrder(battle, group, order, reason) {
+    if (order === 'hold' && !battle.holdEnabled) order = 'free';
     if (group.order === order) return;
     group.order = order;
     if (order === 'hold') group.holdLeft = HOLD_SECONDS;
@@ -727,10 +935,10 @@
     if (group.order === 'attack') {
       setOrder(battle, group, 'free', 'arrived');
     } else if (group.order === 'move') {
-      if (group.hold) {
+      if (battle.holdEnabled && group.hold) {
         computeSlots(group, battle); // 적을 바라보는 횡대로 재정렬
         setOrder(battle, group, 'hold', 'arrived');
-      } else setOrder(battle, group, 'free', 'arrived');
+      } else setOrder(battle, group, 'free', 'arrived'); // v3: 무브 도착 즉시 자유 공격
     }
     if (!silent) {
       battle.events.push({ type: 'arrive', group: group.key, team: group.team, t: battle.time });
@@ -927,19 +1135,39 @@
       }
     } else if (!target && (mode === 'attack' || mode === 'move')) {
       if (u.wpIndex < g.waypoints.length) {
-        var wp = g.waypoints[u.wpIndex];
-        var isLast = (u.wpIndex === g.waypoints.length - 1);
-        var tx = isLast ? u.slotX : wp.x;
-        var ty = isLast ? u.slotY : wp.y;
-        var wdx = tx - u.x, wdy = ty - u.y;
-        var wd = Math.sqrt(wdx * wdx + wdy * wdy);
-        var rad = isLast ? FINAL_ARRIVE_RADIUS : ARRIVE_RADIUS;
-        if (wd <= rad) {
-          u.wpIndex++;
+        var wlen = g.waypoints.length;
+        var isLast = (u.wpIndex === wlen - 1);
+        if (!isLast) {
+          // 중간 웨이포인트: 차선 오프셋 + 통과 판정 — 유닛이 밀치지 않고 곡선을 따라간다
+          var wp0 = g.waypoints[u.wpIndex];
+          var wp1 = g.waypoints[u.wpIndex + 1];
+          var pdx = wp1.x - wp0.x, pdy = wp1.y - wp0.y;
+          var pl = Math.sqrt(pdx * pdx + pdy * pdy) || 1;
+          var dirX = pdx / pl, dirY = pdy / pl;
+          // 경로 끝에 가까워지면 차선 간격을 좁혀 대형(슬롯)으로 자연스럽게 합류
+          var taper = Math.min(1, (wlen - 1 - u.wpIndex) / 3);
+          var off = (u.laneSlot || 0) * LANE_SPACING * taper;
+          var tx0 = wp0.x - dirY * off, ty0 = wp0.y + dirX * off;
+          var along = (u.x - wp0.x) * dirX + (u.y - wp0.y) * dirY;
+          var wd0 = Math.sqrt((tx0 - u.x) * (tx0 - u.x) + (ty0 - u.y) * (ty0 - u.y));
+          if (along > 0.02 || wd0 <= ARRIVE_RADIUS) {
+            u.wpIndex++;
+          } else {
+            var spd0 = u.moveSpeed * terr.moveMul * dt;
+            moveToward(u, tx0, ty0, Math.min(spd0, wd0));
+            u.moving = true;
+          }
         } else {
-          var spd = u.moveSpeed * terr.moveMul * dt;
-          moveToward(u, tx, ty, Math.min(spd, wd));
-          u.moving = true;
+          // 마지막 웨이포인트: 적을 바라보는 대형 슬롯으로
+          var wdxl = u.slotX - u.x, wdyl = u.slotY - u.y;
+          var wdl = Math.sqrt(wdxl * wdxl + wdyl * wdyl);
+          if (wdl <= FINAL_ARRIVE_RADIUS) {
+            u.wpIndex++;
+          } else {
+            var spdl = u.moveSpeed * terr.moveMul * dt;
+            moveToward(u, u.slotX, u.slotY, Math.min(spdl, wdl));
+            u.moving = true;
+          }
         }
       } else if (g.waypoints.length > 0) {
         // 경로를 다 걸었으면 제 자리(슬롯)로 살짝 모인다
@@ -999,7 +1227,7 @@
     var dt = DT;
     battle.time = Math.round((battle.time + dt) * 1e6) / 1e6;
 
-    /* 1. 홀드 타이머 & 시간 초과 규칙 */
+    /* 1. 홀드 타이머(holdEnabled일 때만) & 시간 초과 규칙 */
     for (var gi = 0; gi < battle.groups.length; gi++) {
       var g = battle.groups[gi];
       if (g.order === 'hold') {
@@ -1146,17 +1374,22 @@
     WORLD: WORLD, TERRAIN: TERRAIN, UNIT_TYPES: UNIT_TYPES, UNIT_TYPE_LIST: UNIT_TYPE_LIST,
     STAGES: STAGES, MAX_STAGES: MAX_STAGES, MAX_GROUPS: MAX_GROUPS,
     START_GOLD: START_GOLD, START_UNITS: START_UNITS, START_TYPES: START_TYPES,
-    BASE_GROUP_CAP: BASE_GROUP_CAP, HOLD_SECONDS: HOLD_SECONDS,
+    BASE_GROUP_CAP: BASE_GROUP_CAP, MAX_GROUP_CAP: MAX_GROUP_CAP,
+    HOLD_ENABLED: HOLD_ENABLED, HOLD_SECONDS: HOLD_SECONDS,
     SUDDEN_DEATH_SECONDS: SUDDEN_DEATH_SECONDS, MAX_BATTLE_SECONDS: MAX_BATTLE_SECONDS,
     DT: DT, WINDUP: WINDUP, SWING_TIME: SWING_TIME, SEPARATION_MIN: SEPARATION_MIN,
     FORMATION_SPACING: FORMATION_SPACING, FORMATION_ROW: FORMATION_ROW, ARROW_SPEED: ARROW_SPEED,
-    unitCost: unitCost, soldierCost: soldierCost, archerCost: archerCost, capCost: capCost, groupCost: groupCost,
+    PATH_SPACING: PATH_SPACING, PATH_MAX_POINTS: PATH_MAX_POINTS, LANE_SPACING: LANE_SPACING,
+    unitCost: unitCost, soldierCost: soldierCost, archerCost: archerCost,
+    randomUnitCost: randomUnitCost, capCost: capCost, groupCost: groupCost,
+    resamplePath: resamplePath,
     buildTerrain: buildTerrain, buildStage: buildStage, terrainAtXY: terrainAtXY, stageById: stageById,
     newSave: newSave, migrateSave: migrateSave, unitCount: unitCount, groupCount: groupCount,
-    totalCapacity: totalCapacity, groupCounts: groupCounts, groupTypeCounts: groupTypeCounts, groupUnitTypes: groupUnitTypes,
-    currentUnitCost: currentUnitCost, canBuyUnit: canBuyUnit, buyUnit: buyUnit,
-    canBuySoldier: canBuySoldier, buySoldier: buySoldier, capUpgradeCost: capUpgradeCost,
-    buyCap: buyCap, groupUpgradeCost: groupUpgradeCost, buyGroup: buyGroup, moveUnit: moveUnit,
+    sharedCapOf: sharedCapOf, totalCapacity: totalCapacity, groupCounts: groupCounts,
+    groupTypeCounts: groupTypeCounts, groupUnitTypes: groupUnitTypes,
+    recruitCost: recruitCost, canRecruit: canRecruit, recruitUnit: recruitUnit,
+    capUpgradeCost: capUpgradeCost, buyCap: buyCap, groupUpgradeCost: groupUpgradeCost,
+    buyGroup: buyGroup, moveUnit: moveUnit, moveUnitIndex: moveUnitIndex,
     grantReward: grantReward, countsFromSave: countsFromSave, plansForStage: plansForStage,
     createBattle: createBattle, stepBattle: stepBattle, runBattle: runBattle,
     survivors: survivors, groupLabel: groupLabel, enemySummary: enemySummary, normalizeGroupTypes: normalizeGroupTypes

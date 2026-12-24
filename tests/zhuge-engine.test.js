@@ -1,9 +1,12 @@
-/* 제갈량(ZHUGE) v2 — 엔진 단위·시뮬레이션 테스트
+/* 제갈량(ZHUGE) v3 — 엔진 단위·시뮬레이션 테스트
  * 실행: node tests/zhuge-engine.test.js
  *
- *  v1 기존: 지형(언덕 +10%) · 점진적 비용 · 어택땅/무브/홀드 60초 → 자유 공격 · 교착 방지 · 5스테이지
- *  v2 추가: 궁수(사거리·화살 투사체·비용) · 강 지형(모든 능력 -10%: 피해·이속·공속·사거리·피격 +10%)
- *           · 진형(앞줄 보병 · 뒷줄 궁수) · 5스테이지 밸런스(보병만 vs 궁수·지형 활용) · 세이브 마이그레이션(v1→v2)
+ *  v1: 지형(언덕 +10%) · 점진적 비용 · 어택땅/무브/홀드 → 자유 공격 · 교착 방지 · 5스테이지
+ *  v2: 궁수(사거리·화살 투사체) · 강 지형(-10%) · 진형(앞줄 보병 · 뒷줄 궁수) · 세이브 마이그레이션
+ *  v3: 자유 곡선 경로(resamplePath 등간격·스무딩) · 모든 그룹 공통 정원(sharedCap)
+ *      · 병사 랜덤 추가(보병·궁수 50:50, 12×1.3^n) · 정원 추가는 전 그룹 +1
+ *      · 홀드 제거(기본 비활성, opts.holdEnabled로 재도입 가능) · 무브 도착 즉시 자유 공격
+ *      · v1/v2 → v3 세이브 마이그레이션 · 5스테이지 밸런스(랜덤 고용·곡선 경로)
  */
 'use strict';
 
@@ -25,11 +28,16 @@ function near(a, b, eps, label) {
 function plan(order, hold, pts) {
   return { order: order, hold: !!hold, waypoints: (pts || []).map(function (p) { return { x: p[0], y: p[1] }; }) };
 }
-function runStage(stageId, counts, plans, seed, runs) {
+function v3plan(order, pts) {
+  return { order: order, waypoints: (pts || []).map(function (p) { return { x: p[0], y: p[1] }; }) };
+}
+function runStage(stageId, counts, plans, seed, runs, opts) {
   var wins = 0, i, b;
   runs = runs || 60;
   for (i = 1; i <= runs; i++) {
-    b = Z.createBattle({ stageId: stageId, counts: counts, plans: plans, seed: seed + i * 7919 });
+    var o = { stageId: stageId, counts: counts, plans: plans, seed: seed + i * 7919 };
+    if (opts && opts.holdEnabled) o.holdEnabled = true;
+    b = Z.createBattle(o);
     Z.runBattle(b);
     if (b.winner === 'player') wins++;
   }
@@ -45,14 +53,31 @@ function collectEvents(battle, steps, stopOn) {
   }
   return out;
 }
+/* 시드 RNG (테스트 고정) */
+function makeRng(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function makeArmy(nInf, nArc) {
+  var a = [];
+  for (var i = 0; i < nInf; i++) a.push('infantry');
+  for (var i = 0; i < nArc; i++) a.push('archer');
+  return a;
+}
 
-/* ── 1. 데이터 표 (지형·병과) ── */
+/* ── 1. 데이터 표 (지형·병과·스테이지) ── */
 (function () {
   eq(Z.TERRAIN.flat.dmgMul, 1, '바닥 피해 배율 1');
   eq(Z.TERRAIN.hill.dmgMul, 1.1, '언덕 피해 +10%');
   eq(Z.TERRAIN.hill.eva, 0.1, '언덕 회피 +10%');
   eq(Z.TERRAIN.hill.rangeMul, 1.1, '언덕 사거리 +10%');
-  // 강: 모든 것 -10% 디버프
+  // 강: 모든 것 -10% 디버프 (v3 그대로 유지)
   eq(Z.TERRAIN.river.dmgMul, 0.9, '강 주는 피해 ×0.9');
   eq(Z.TERRAIN.river.moveMul, 0.9, '강 이동 속도 ×0.9');
   eq(Z.TERRAIN.river.atkSpeedMul, 0.9, '강 공격 속도 ×0.9');
@@ -68,122 +93,202 @@ function collectEvents(battle, steps, stopOn) {
   eq(inf.attackSpeed, 1, '보병 공격속도 1');
   eq(inf.range, 1, '보병 사거리 1');
   eq(inf.ranged, false, '보병은 근접');
-  // 궁수 (v2 신규 · 밸런스 시뮬레이션 후 조정된 최종 스탯)
+  // 궁수 (v2 유지)
   var arc = Z.UNIT_TYPES.archer;
   ok(!!arc, '궁수 병과가 UNIT_TYPES에 있다');
   eq(arc.hp, 6, '궁수 HP 6');
-  eq(arc.atk, 1.4, '궁수 공격력 1.4 (초안 1.2 → 시뮬 후 조정)');
+  eq(arc.atk, 1.4, '궁수 공격력 1.4');
   eq(arc.moveSpeed, 1, '궁수 이동속도 1');
-  eq(arc.attackSpeed, 1.0, '궁수 공격속도 1.0 (초안 0.8 → 시뮬 후 조정)');
+  eq(arc.attackSpeed, 1.0, '궁수 공격속도 1.0');
   eq(arc.range, 3.5, '궁수 사거리 3.5');
   eq(arc.aggro, 4.2, '궁수 어그로 4.2');
   eq(arc.ranged, true, '궁수는 원거리');
   eq(arc.baseCost, 15, '궁수 기본 비용 15');
   ok(Object.keys(Z.UNIT_TYPES).length >= 2, '병과 표 구조(향후 확장 가능)');
-  eq(Z.STAGES.length, 5, '스테이지 5개');
-  eq(Z.HOLD_SECONDS, 60, '홀드 최대 60초');
+  eq(Z.STAGES.length, 5, '스테이지 5개 유지');
+  // v3: 홀드 기본 비활성
+  eq(Z.HOLD_ENABLED, false, 'v3 홀드 기본 비활성');
+  eq(Z.HOLD_SECONDS, 60, '홀드 상수는 추후 재도입용으로 보존');
+  eq(Z.PATH_MAX_POINTS, 24, '경로 최대 웨이포인트 24');
+  near(Z.PATH_SPACING, 0.5, 1e-9, '경로 간격 0.5칸');
+  // 스테이지 정의에 홀드가 남아 있지 않다
+  var anyHold = false;
+  for (var s = 0; s < Z.STAGES.length; s++) {
+    var st = Z.STAGES[s];
+    if (st.defaultPlan && (st.defaultPlan.hold || st.defaultPlan.order === 'hold')) anyHold = true;
+    (st.enemies || []).forEach(function (eg) {
+      if (eg.hold || eg.order === 'hold') anyHold = true;
+    });
+  }
+  ok(!anyHold, '스테이지 기본 계획·적 편성에 홀드 없음');
 })();
 
-/* ── 2. 점진적 비용 ── */
+/* ── 2. 점진적 비용 (v3 랜덤 병사 12×1.3^n 포함) ── */
 (function () {
-  var s = [Z.soldierCost(0), Z.soldierCost(1), Z.soldierCost(2), Z.soldierCost(3), Z.soldierCost(4), Z.soldierCost(5)];
-  ok(JSON.stringify(s) === JSON.stringify([10, 13, 17, 22, 29, 37]), '보병 비용 10→13→17→22→29→37 (' + s.join(',') + ')');
-  var a = [Z.archerCost(0), Z.archerCost(1), Z.archerCost(2), Z.archerCost(3), Z.archerCost(4), Z.archerCost(5)];
-  ok(JSON.stringify(a) === JSON.stringify([15, 20, 25, 33, 43, 56]), '궁수 비용 15→20→25→33→43→56 (' + a.join(',') + ')');
-  eq(Z.archerCost(0), Math.round(15 * Math.pow(1.3, 0)), '궁수 공식 15×1.3^n');
-  eq(Z.archerCost(4), Math.round(15 * Math.pow(1.3, 4)), '궁수 5번째 비용 15×1.3^4');
+  var r = [0, 1, 2, 3, 4, 5].map(function (n) { return Z.randomUnitCost(n); });
+  ok(JSON.stringify(r) === JSON.stringify([12, 16, 20, 26, 34, 45]), '병사 랜덤 추가 비용 12→16→20→26→34→45 (' + r.join(',') + ')');
+  eq(Z.randomUnitCost(0), Math.round(12 * Math.pow(1.3, 0)), '랜덤 병사 공식 12×1.3^0');
+  eq(Z.randomUnitCost(3), Math.round(12 * Math.pow(1.3, 3)), '랜덤 병사 공식 12×1.3^3');
+  for (var i = 1; i < 14; i++) ok(Z.randomUnitCost(i) > Z.randomUnitCost(i - 1), '랜덤 병사 비용 단조 증가 #' + i);
   var c = [Z.capCost(0), Z.capCost(1), Z.capCost(2), Z.capCost(3)];
   ok(JSON.stringify(c) === JSON.stringify([20, 32, 51, 82]), '정원 비용 20→32→51→82 (' + c.join(',') + ')');
   var g = [Z.groupCost(0), Z.groupCost(1), Z.groupCost(2)];
   ok(JSON.stringify(g) === JSON.stringify([50, 80, 128]), '그룹 비용 50→80→128 (' + g.join(',') + ')');
-  for (var i = 1; i < 12; i++) {
-    ok(Z.soldierCost(i) > Z.soldierCost(i - 1), '보병 비용 단조 증가 #' + i);
-    ok(Z.archerCost(i) > Z.archerCost(i - 1), '궁수 비용 단조 증가 #' + i);
-    ok(Z.capCost(i) > Z.capCost(i - 1), '정원 비용 단조 증가 #' + i);
+  for (var j = 1; j < 10; j++) {
+    ok(Z.capCost(j) > Z.capCost(j - 1), '정원 비용 단조 증가 #' + j);
+    ok(Z.groupCost(j) > Z.groupCost(j - 1), '그룹 비용 단조 증가 #' + j);
   }
-  eq(Z.soldierCost(0), Math.round(10 * Math.pow(1.3, 0)), '보병 공식 10×1.3^n');
   eq(Z.capCost(2), Math.round(20 * Math.pow(1.6, 2)), '정원 공식 20×1.6^n');
   eq(Z.groupCost(1), Math.round(50 * Math.pow(1.6, 1)), '그룹 공식 50×1.6^n');
+  // v2 호환 비용 함수도 남아 있다
+  eq(Z.soldierCost(0), 10, 'v2 호환 보병 비용 10');
+  eq(Z.archerCost(0), 15, 'v2 호환 궁수 비용 15');
 })();
 
-/* ── 3. 세이브·경제 ── */
+/* ── 3. 세이브·경제 v3 (공통 정원 · 랜덤 고용 · 그룹 추가) ── */
 (function () {
   var save = Z.newSave();
-  eq(save.v, 2, '새 세이브 버전 2');
-  eq(save.gold, Z.START_GOLD, '시작 자금');
+  eq(save.v, 3, '새 세이브 버전 3');
+  eq(save.gold, Z.START_GOLD, '시작 자금 20');
   eq(Z.unitCount(save), 3, '시작 병사 3명');
   eq(Z.groupCount(save), 1, '시작 그룹 1개');
-  eq(save.groupCaps[0], 3, '시작 그룹 정원 3');
+  eq(save.sharedCap, 3, '시작 공통 정원 3');
+  eq(Z.sharedCapOf(save), 3, 'sharedCapOf = 3');
+  eq(Z.totalCapacity(save), 3, '전체 정원 = 그룹 1 × 정원 3');
+  eq(save.groupCaps, undefined, 'v3 세이브에는 groupCaps 배열이 없다');
   eq(Z.groupCounts(save)[0], 3, '처음 3명은 그룹 1에 배치');
   eq(Z.groupUnitTypes(save)[0].filter(function (t) { return t === 'infantry'; }).length, 3, '시작 편성은 보병 3명');
+  eq(Z.recruitCost(save), 12, '첫 랜덤 병사 12원');
 
-  // 정원이 꽉 차서 병사 구매 불가
-  eq(Z.buySoldier(save).ok, false, '정원 초과 시 보병 구매 불가');
-  eq(Z.buyUnit(save, 'archer').ok, false, '정원 초과 시 궁수 구매 불가');
-  // 정원 +1 (20원)
-  var r1 = Z.buyCap(save, 0);
-  ok(r1.ok && r1.cost === 20, '정원 +1 20원');
-  eq(save.gold, Z.START_GOLD - 20, '정원 업그레이드 후 자금');
-  save.gold += 10;
-  // 보병 구매 10원
-  var r2 = Z.buySoldier(save);
-  ok(r2.ok && r2.cost === 10, '첫 보병 10원');
-  eq(Z.unitCount(save), 4, '보병 4명');
+  // 정원이 꽉 차면 고용 불가
+  eq(Z.canRecruit(save), false, '정원이 꽉 차면 고용 불가');
+  eq(Z.recruitUnit(save, 0, function () { return 0.1; }).ok, false, '정원 초과 시 recruitUnit 실패');
+  eq(Z.recruitUnit(save, 0, function () { return 0.1; }).reason, 'cap', '정원 초과 사유 cap');
+
+  // 정원 추가: 20원 → 모든 그룹 공통 정원 +1 (그룹이 2개면 둘 다 +1)
+  var r1 = Z.buyCap(save);
+  ok(r1.ok && r1.cost === 20, '정원 추가 20원');
+  eq(save.gold, Z.START_GOLD - 20, '정원 추가 후 자금 0');
+  eq(save.sharedCap, 4, '정원 추가 → sharedCap 4');
+  eq(Z.totalCapacity(save), 4, '전체 정원 4');
+  eq(Z.capUpgradeCost(save), 32, '다음 정원 추가 32원');
+
+  // 랜덤 병사 50:50 — rand 값으로 결정
+  save.gold += 100;
+  var ri = Z.recruitUnit(save, 0, function () { return 0.1; });
+  ok(ri.ok && ri.cost === 12 && ri.type === 'infantry' && ri.group === 0, '랜덤 병사 #1 12원 · rand 0.1 → 보병 · 그룹 1');
+  eq(save.gold, 100 - 12, '첫 랜덤 병사 후 자금');
+  eq(Z.recruitCost(save), 16, '다음 랜덤 병사 16원');
+  eq(Z.unitCount(save), 4, '병사 4명');
   eq(Z.groupCounts(save)[0], 4, '그룹 1에 4명');
-  // 다음 정원 업그레이드는 32원
-  eq(Z.capUpgradeCost(save), 32, '다음 정원 업그레이드 32원');
-  save.gold += 200;
-  Z.buyCap(save, 0); // 32 → 정원 5
-  var r3 = Z.buySoldier(save); // 13 → 5명
-  ok(r3.ok && r3.cost === 13, '두 번째 구매 보병 13원');
-  eq(Z.capUpgradeCost(save), 51, '세 번째 정원 업그레이드 51원');
-  Z.buyCap(save, 0); // 51 → 정원 6
-  var r4 = Z.buySoldier(save); // 17 → 6명
-  ok(r4.ok && r4.cost === 17, '세 번째 구매 보병 17원');
-  eq(Z.unitCount(save), 6, '보병 6명');
+  // 정원 4가 가득 찼다 → 다음은 정원 부족
+  eq(Z.recruitUnit(save, 0, function () { return 0.9; }).reason, 'cap', '정원 4 가득 → cap 실패');
+  Z.buyCap(save); // 32 → 정원 5
+  eq(save.gold, 88 - 32, '두 번째 정원 추가 32원');
+  var ra = Z.recruitUnit(save, 0, function () { return 0.9; });
+  ok(ra.ok && ra.cost === 16 && ra.type === 'archer' && ra.group === 0, '랜덤 병사 #2 16원 · rand 0.9 → 궁수');
+  eq(save.bought.infantry, 1, '보병 누적 고용 1');
+  eq(save.bought.archer, 1, '궁수 누적 고용 1');
+  eq(save.soldierBought, 2, '랜덤 병사 구매 횟수 2');
+  eq(Z.recruitCost(save), 20, '다음 랜덤 병사 20원');
+  eq(Z.capUpgradeCost(save), 51, '세 번째 정원 추가 51원');
 
-  // 궁수 고용: 보병 비용과 별도로 오르고, 자리가 없으면 정원 부족
+  // 50:50 분포 (시드 RNG 4,000회 → 0.45~0.55)
+  var rng = makeRng(12345);
+  var infN = 0, arcN = 0;
+  for (var i = 0; i < 4000; i++) {
+    if (rng() < 0.5) infN++; else arcN++;
+  }
+  ok(infN / 4000 > 0.45 && infN / 4000 < 0.55, 'rand 50:50 분포 (' + (infN / 4000).toFixed(3) + ')');
+  // recruitUnit이 rand()<0.5 → 보병, >=0.5 → 궁수
   var s2 = Z.newSave();
-  s2.gold = 200;
-  ok(Z.buyUnit(s2, 'archer').ok === false, '정원이 꽉 차면 궁수도 고용 불가');
-  Z.buyCap(s2, 0); // 20 → 정원 4
-  var ra = Z.buyUnit(s2, 'archer');
-  ok(ra.ok && ra.cost === 15, '첫 궁수 15원');
-  eq(ra.group, 0, '궁수는 자리가 있는 그룹 1에 배치');
-  eq(Z.groupUnitTypes(s2)[0].length, 4, '그룹 1 정원 4');
-  eq(Z.groupUnitTypes(s2)[0][3], 'archer', '마지막 병사가 궁수');
-  eq(Z.currentUnitCost(s2, 'archer'), 20, '두 번째 궁수 20원');
-  eq(Z.currentUnitCost(s2, 'infantry'), 10, '궁수를 사도 보병 첫 비용은 그대로 10원');
-  eq(s2.bought.infantry, 0, '보병 구매 수 0 유지');
-  Z.buyCap(s2, 0); // 32 → 정원 5
-  var rb = Z.buyUnit(s2, 'archer');
-  ok(rb.ok && rb.cost === 20, '두 번째 궁수 20원');
-  eq(Z.groupTypeCounts(s2)[0].archer, 2, '그룹 1 궁수 2명');
-  eq(Z.groupTypeCounts(s2)[0].infantry, 3, '그룹 1 보병 3명');
-  ok(Z.canBuyUnit(s2, 'infantry') === false || s2.gold >= 10, '고용 가능 판정 일관성');
+  s2.gold = 500;
+  Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); // 정원 6
+  var rr = makeRng(777);
+  var types = [];
+  for (var k = 0; k < 3; k++) { var res = Z.recruitUnit(s2, 0, rr); types.push(res.type); }
+  ok(types.every(function (t) { return t === 'infantry' || t === 'archer'; }), '랜덤 병사는 보병/궁수만');
+  eq(Z.unitCount(s2), 6, '정원 6까지 고용');
+  eq(Z.groupUnitTypes(s2)[0].length, 6, '그룹 1에 6명');
 
-  // 그룹 수 +1 (50원) + 병과별 그룹 이동
-  save.gold += 60;
-  var r5 = Z.buyGroup(save);
-  ok(r5.ok && r5.cost === 50, '그룹 수 +1 50원');
-  eq(Z.groupCount(save), 2, '그룹 2개');
-  eq(save.groupCaps[1], 3, '새 그룹 정원 3');
-  eq(Z.groupUpgradeCost(save), 80, '다음 그룹 업그레이드 80원');
-  var mv = Z.moveUnit(save, 0, 1);
-  ok(mv.ok, '그룹 간 병사 이동');
-  eq(Z.groupCounts(save)[1], 1, '그룹 2에 1명');
-  eq(Z.moveUnit(save, 1, 1).ok, false, '같은 그룹으로 이동 무시');
+  // 그룹 추가: 50원, 새 그룹도 같은 공통 정원 적용
   var s3 = Z.newSave();
-  s3.gold = 500;
-  Z.buyCap(s3, 0); Z.buyCap(s3, 0); Z.buyCap(s3, 0); // 정원 6
-  Z.buyUnit(s3, 'archer'); Z.buyUnit(s3, 'archer');
-  Z.buyGroup(s3); Z.buyGroup(s3);
-  var mva = Z.moveUnit(s3, 0, 1, 'archer');
+  s3.gold = 400;
+  Z.buyCap(s3); // 정원 4
+  eq(s3.sharedCap, 4, '정원 4');
+  var rg = Z.buyGroup(s3);
+  ok(rg.ok && rg.cost === 50, '그룹 추가 50원');
+  eq(Z.groupCount(s3), 2, '그룹 2개');
+  eq(s3.sharedCap, 4, '그룹을 추가해도 공통 정원 유지 4');
+  eq(Z.totalCapacity(s3), 8, '전체 정원 = 2그룹 × 4 = 8');
+  eq(Z.groupUpgradeCost(s3), 80, '다음 그룹 추가 80원');
+  // 정원 추가는 전 그룹 동시 +1
+  Z.buyCap(s3); // 32
+  eq(s3.sharedCap, 5, '정원 추가 → 공통 정원 5');
+  eq(Z.totalCapacity(s3), 10, '그룹 2개 × 정원 5 = 10 (모든 그룹 동일)');
+  eq(Z.groupCounts(s3).length, 2, '그룹 수만큼 정원 칸');
+  // 그룹 추가 최대 4
+  s3.gold = 5000;
+  Z.buyGroup(s3); // 80 → 3
+  Z.buyGroup(s3); // 128 → 4
+  eq(Z.groupCount(s3), 4, '최대 4그룹');
+  eq(Z.buyGroup(s3).reason, 'max', '4그룹 이후 그룹 추가 불가');
+
+  // 빈 자리 있는 선택 그룹에 배치, 없으면 첫 빈 자리 그룹
+  var s4 = Z.newSave();
+  s4.gold = 500;
+  Z.buyCap(s4); // 정원 4
+  Z.buyGroup(s4); // 그룹 2
+  // 그룹 1은 3/4, 그룹 2는 0/4
+  var rb = Z.recruitUnit(s4, 1, function () { return 0.1; });
+  ok(rb.ok && rb.group === 1, '선택 그룹 2(빈 자리)에 배치');
+  eq(Z.groupCounts(s4)[1], 1, '그룹 2에 1명');
+  Z.recruitUnit(s4, 1, function () { return 0.1; }); // 그룹 2: 2/4
+  Z.recruitUnit(s4, 1, function () { return 0.1; }); // 그룹 2: 3/4
+  Z.recruitUnit(s4, 1, function () { return 0.1; }); // 그룹 2: 4/4 가득
+  eq(Z.groupCounts(s4)[1], 4, '그룹 2 가득 4명');
+  var rf = Z.recruitUnit(s4, 1, function () { return 0.1; }); // 선택 그룹 가득 → 빈 자리 첫 그룹(1번)
+  ok(rf.ok && rf.group === 0, '선택 그룹이 가득이면 첫 빈 자리 그룹으로');
+  eq(Z.groupCounts(s4)[0], 4, '그룹 1도 4명 가득');
+
+  // 그룹 간 이동 (병과 지정 / 인덱스 지정)
+  var s5 = Z.newSave();
+  s5.gold = 500;
+  Z.buyCap(s5); Z.buyCap(s5); Z.buyCap(s5); // 정원 6
+  Z.recruitUnit(s5, 0, function () { return 0.9; });
+  Z.recruitUnit(s5, 0, function () { return 0.9; });
+  Z.buyGroup(s5); Z.buyGroup(s5);
+  var mv = Z.moveUnit(s5, 0, 1);
+  ok(mv.ok, '그룹 간 병사 이동');
+  eq(Z.groupCounts(s5)[1], 1, '그룹 2에 1명');
+  eq(Z.moveUnit(s5, 1, 1).ok, false, '같은 그룹으로 이동 무시');
+  var mva = Z.moveUnit(s5, 0, 2, 'archer');
   ok(mva.ok && mva.type === 'archer', '병과 지정 이동: 궁수만 옮김');
-  eq(Z.groupTypeCounts(s3)[1].archer, 1, '그룹 2 궁수 1명');
-  eq(Z.groupTypeCounts(s3)[1].infantry, 0, '그룹 2 보병 0명');
-  eq(Z.groupTypeCounts(s3)[0].infantry, 3, '그룹 1 보병 3명 유지');
-  eq(Z.groupTypeCounts(s3)[0].archer, 1, '그룹 1 궁수 1명 남음');
+  eq(Z.groupTypeCounts(s5)[2].archer, 1, '그룹 3 궁수 1명');
+  // moveUnitIndex: 특정 병사(인덱스)를 다른 그룹으로 (드래그 앤 드롭)
+  var beforeG0 = Z.groupCounts(s5)[0];
+  var mvi = Z.moveUnitIndex(s5, 0, 2);
+  ok(mvi.ok && mvi.from === 0 && mvi.to === 2, 'moveUnitIndex: 0번 병사를 그룹 3으로');
+  eq(s5.assign[0], 2, 'assign[0] = 2');
+  eq(Z.groupCounts(s5)[0], beforeG0 - 1, '그룹 1 인원 -1');
+  eq(Z.moveUnitIndex(s5, 0, 2).reason, 'same', '같은 그룹이면 same');
+  eq(Z.moveUnitIndex(s5, 999, 1).reason, 'unit', '없는 병사 인덱스');
+  eq(Z.moveUnitIndex(s5, 0, 9).reason, 'group', '없는 그룹');
+  // 정원이 꽉 찬 그룹으로는 이동 불가
+  var s6 = Z.newSave();
+  s6.gold = 500;
+  Z.buyCap(s6); // 정원 4
+  Z.buyGroup(s6); // 그룹 2
+  Z.recruitUnit(s6, 0, function () { return 0.1; }); // 그룹 1 4/4 가득
+  var full = Z.recruitUnit(s6, 0, function () { return 0.1; }); // → 그룹 2로
+  ok(full.ok && full.group === 1, '그룹 1 가득 → 그룹 2에 배치');
+  eq(Z.moveUnitIndex(s6, 0, 1).ok, true, '그룹 2(1/4)로 이동 가능');
+  // 그룹 2를 4명으로 채운 뒤 이동 시도 → cap
+  Z.recruitUnit(s6, 1, function () { return 0.1; });
+  Z.recruitUnit(s6, 1, function () { return 0.1; });
+  Z.recruitUnit(s6, 1, function () { return 0.1; });
+  eq(Z.groupCounts(s6)[1], 4, '그룹 2 가득 4명');
+  eq(Z.moveUnitIndex(s6, 2, 1).reason, 'cap', '정원 가득 찬 그룹으로 이동 거부(cap)');
 
   // 보상: 첫 클리어는 큰 보상, 반복은 소액
   var save2 = Z.newSave();
@@ -198,22 +303,24 @@ function collectEvents(battle, steps, stopOn) {
   var rw3 = Z.grantReward(save2, 5);
   eq(save2.unlocked, 2, '5스테이지 클리어가 열린 스테이지를 넘어서지 않음');
   ok(rw3.first, '5스테이지 보상');
-  // 반복 파밍 방지: 첫 보상이 반복 보상보다 훨씬 큼
-  for (var i = 1; i <= 5; i++) {
-    ok(Z.stageById(i).repeat <= 10 && Z.stageById(i).reward >= 40, 'S' + i + ' 보상표(첫 40~100 · 반복 10)');
+  for (var st = 1; st <= 5; st++) {
+    ok(Z.stageById(st).repeat <= 10 && Z.stageById(st).reward >= 40, 'S' + st + ' 보상표(첫 40~100 · 반복 10)');
   }
-  // 세이브 → 편성 변환
+
+  // 스테이지 계획 기본값: 그룹 수만큼, hold 없음, 2번째 그룹은 살짝 뒤
   var plans = Z.plansForStage(save2, 1);
   eq(plans.length, 1, '스테이지 계획 수 = 그룹 수');
   ok(plans[0].waypoints.length > 0, '기본 경로가 있다');
-  // 그룹 2의 기본 계획은 그룹 1과 겹치지 않게 살짝 뒤로 물러선다
+  ok(!('hold' in plans[0]), 'v3 계획에는 hold 필드가 없다');
   var savePlans = Z.newSave();
   savePlans.gold = 500;
-  savePlans.groupCaps = [3, 3];
+  savePlans.groups = 2;
   var pp = Z.plansForStage(savePlans, 5);
   eq(pp.length, 2, '두 그룹 기본 계획');
-  ok(pp[1].waypoints[0].x < pp[0].waypoints[0].x, '그룹 2 기본 목적지는 그룹 1보다 뒤 (' + pp[1].waypoints[0].x + ' < ' + pp[0].waypoints[0].x + ')');
-  ok(pp[1].hold === true && pp[1].order === 'move', '5스테이지 기본 계획은 무브+홀드');
+  ok(pp[1].waypoints[0].x < pp[0].waypoints[0].x, '그룹 2 기본 목적지는 그룹 1보다 뒤');
+  ok(pp[0].order === 'attack' && !('hold' in pp[0]), '5스테이지 기본 계획은 어택땅(홀드 없음)');
+  ok(pp[0].waypoints.length >= 2, '5스테이지 기본 계획은 능선으로 가는 곡선 경로');
+  for (var pi = 0; pi < pp.length; pi++) ok(pp[pi].order === 'attack' || pp[pi].order === 'move', '계획 order는 attack/move 2종만');
 })();
 
 /* ── 4. 지형 판정 (언덕·강·우선순위) ── */
@@ -222,13 +329,10 @@ function collectEvents(battle, steps, stopOn) {
   eq(Z.terrainAtXY(st.terrain, 7.5, 4.5).id, 'hill', '2스테이지 능선 위 = 언덕');
   eq(Z.terrainAtXY(st.terrain, 7.5, 7.0).id, 'flat', '2스테이지 능선 아래 = 바닥');
   eq(Z.terrainAtXY(st.terrain, -5, 50).id, 'flat', '맵 밖 좌표는 바닥으로 보정');
-  // 1스테이지는 전부 평지
   for (var y = 0; y < 10; y++) for (var x = 0; x < 16; x++) {
     if (Z.terrainAtXY(Z.stageById(1).terrain, x + 0.5, y + 0.5).id !== 'flat') { ok(false, '1스테이지는 전부 평지'); return; }
   }
   ok(true, '1스테이지는 전부 평지');
-
-  // 강은 최소 2개 스테이지에 있다
   function countTerrain(terrain, id) {
     var n = 0;
     for (var r = 0; r < Z.WORLD.h; r++) for (var c = 0; c < Z.WORLD.w; c++) {
@@ -237,16 +341,13 @@ function collectEvents(battle, steps, stopOn) {
     return n;
   }
   var riverStages = [];
-  for (var s = 1; s <= 5; s++) {
-    if (countTerrain(Z.stageById(s).terrain, 'river') > 0) riverStages.push(s);
-  }
+  for (var s = 1; s <= 5; s++) if (countTerrain(Z.stageById(s).terrain, 'river') > 0) riverStages.push(s);
   ok(riverStages.length >= 2, '강이 있는 스테이지 최소 2개 (' + riverStages.join(',') + ')');
   ok(riverStages.indexOf(3) >= 0 && riverStages.indexOf(5) >= 0, '3·5스테이지에 강');
   eq(Z.terrainAtXY(Z.stageById(5).terrain, 8.5, 5.0).id, 'river', '5스테이지 중앙 강 = river');
   eq(Z.terrainAtXY(Z.stageById(5).terrain, 5.5, 4.5).id, 'hill', '5스테이지 강둑 언덕 = hill');
   eq(Z.terrainAtXY(Z.stageById(3).terrain, 7.5, 4.0).id, 'river', '3스테이지 강가 = river');
   eq(Z.terrainAtXY(Z.stageById(3).terrain, 4.5, 4.5).id, 'hill', '3스테이지 왼쪽 언덕 = hill');
-  // 겹침 우선순위: hill > river > flat
   var terr = Z.buildTerrain([{ x0: 4, x1: 7, y0: 4, y1: 5 }], [{ x0: 5, x1: 9, y0: 4, y1: 6 }]);
   eq(terr[4].charAt(5), '^', '언덕·강 겹침 → 언덕 우선');
   eq(terr[4].charAt(7), '~', '언덕 밖 강 → 강');
@@ -255,17 +356,16 @@ function collectEvents(battle, steps, stopOn) {
   eq(terr[0].charAt(0), '.', '둘 다 아님 → 평지');
 })();
 
-/* ── 5. 전투: 언덕 보너스 (피해 1.1 · 사거리 1.1 · 회피 10%) ── */
+/* ── 5. 전투: 언덕 보너스 (피해 1.1 · 사거리 1.1 · 회피 10%) ──
+ *  홀드 비활성 v3에서도 지형 규칙 검증을 위해 정지 상태는 holdEnabled 옵션으로 만든다 */
 (function () {
-  // 언덕 위 1명이 바닥의 적 1명과 싸울 때: 첫 일격 피해가 1.1
   var st = Z.buildStage({
     id: 90, name: 'hill-duel', hills: [{ x0: 5, x1: 9, y0: 4, y1: 6 }],
     playerSpawns: [[7.5, 4.5]],
     enemies: [{ name: 'e', count: 1, spawns: [[7.5, 5.4]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b = Z.createBattle({ stage: st, counts: [1], plans: [plan('hold', true, [])], seed: 5 });
-  // 'hold' 로 시작하면 바로 홀드 상태
-  eq(b.groups[0].order, 'hold', '경로 없는 홀드 그룹은 처음부터 홀드');
+  var b = Z.createBattle({ stage: st, counts: [1], plans: [plan('hold', true, [])], seed: 5, holdEnabled: true });
+  eq(b.groups[0].order, 'hold', 'holdEnabled 옵션으로 홀드 상태 재도입 가능');
   ok(b.groups[0].holdLeft === 60, '홀드 타이머 60초로 시작');
   var hillHit = null;
   for (var i = 0; i < 60 * 3 && !hillHit; i++) {
@@ -278,13 +378,12 @@ function collectEvents(battle, steps, stopOn) {
   ok(!!hillHit, '언덕 유닛이 공격함');
   if (hillHit) near(hillHit.dmg, 1.1, 1e-9, '언덕 유닛 피해 = 1.1 (+10%)');
 
-  // 사거리 +10%: 언덕 유닛(사거리 1.1)은 거리 1.05의 적을 때릴 수 있다.
   var st2 = Z.buildStage({
     id: 91, name: 'range', hills: [{ x0: 5, x1: 9, y0: 4, y1: 6 }],
     playerSpawns: [[7.5, 4.5]],
     enemies: [{ name: 'e', count: 1, spawns: [[7.5, 5.55]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b2 = Z.createBattle({ stage: st2, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var b2 = Z.createBattle({ stage: st2, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var rangeHit = false;
   for (var j = 0; j < 60 * 2; j++) {
     Z.stepBattle(b2);
@@ -292,13 +391,12 @@ function collectEvents(battle, steps, stopOn) {
   }
   ok(rangeHit, '언덕 유닛은 1.05 거리의 적을 때린다(사거리 1.1)');
 
-  // 같은 거리에서 바닥 유닛은 못 때린다
   var st3 = Z.buildStage({
     id: 92, name: 'range-flat', hills: [],
     playerSpawns: [[7.5, 3.5]],
     enemies: [{ name: 'e', count: 1, spawns: [[7.5, 4.55]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b3 = Z.createBattle({ stage: st3, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var b3 = Z.createBattle({ stage: st3, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var flatRangeHit = false;
   for (var m = 0; m < 60 * 2; m++) {
     Z.stepBattle(b3);
@@ -306,20 +404,18 @@ function collectEvents(battle, steps, stopOn) {
   }
   ok(!flatRangeHit, '바닥 유닛(사거리 1.0)은 1.05 거리의 적을 못 때린다');
 
-  // 회피 10%: 언덕 위 대상을 4,000틱 공격했을 때 빗나감 비율 ≈ 10%
   var st4 = Z.buildStage({
     id: 93, name: 'eva', hills: [{ x0: 5, x1: 9, y0: 4, y1: 6 }],
-    playerSpawns: [[7.5, 4.55]],   // 언덕 위 대상
+    playerSpawns: [[7.5, 4.55]],
     enemies: [{ name: 'e', count: 1, spawns: [[7.5, 3.75]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b4 = Z.createBattle({ stage: st4, counts: [1], plans: [plan('hold', true, [])], seed: 77 });
+  var b4 = Z.createBattle({ stage: st4, counts: [1], plans: [plan('hold', true, [])], seed: 77, holdEnabled: true });
   var hits = 0, misses = 0;
   for (var t = 0; t < 60 * 4200 && !b4.over; t++) {
     Z.stepBattle(b4);
-    // 회피율 측정용: 맞아도 계속 살아 있게 되돌린다
     for (var q = 0; q < b4.events.length; q++) {
       var ev2 = b4.events[q];
-      if (ev2.id !== 2) continue; // 바닥 쪽 공격자(2번)의 공격만 센다
+      if (ev2.id !== 2) continue;
       if (ev2.type === 'hit') hits++;
       if (ev2.type === 'miss') misses++;
     }
@@ -335,13 +431,12 @@ function collectEvents(battle, steps, stopOn) {
 
 /* ── 6. 궁수: 사거리 · 화살 투사체 · 비용 ── */
 (function () {
-  // 6-1. 사거리 3.3의 적에게 활을 쏘아 화살이 날아가 맞는다 (사거리 3.5)
   var st = Z.buildStage({
     id: 110, name: 'archer-shot', hills: [],
     playerSpawns: [[3.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[6.3, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b = Z.createBattle({ stage: st, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3 });
+  var b = Z.createBattle({ stage: st, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var sawProjectile = false, sawShoot = null, sawHit = null, sawSwing = null;
   for (var i = 0; i < 60 * 3; i++) {
     Z.stepBattle(b);
@@ -360,68 +455,47 @@ function collectEvents(battle, steps, stopOn) {
   ok(!!sawHit && sawHit.kind === 'arrow', '화살 명중(hit, kind=arrow)');
   if (sawHit) eq(sawHit.dmg, 1.4, '궁수 화살 피해 1.4');
   if (sawShoot && sawHit) {
-    ok(sawHit.t > sawShoot.t, '화살은 발사 뒤 비행 시간을 거쳐 명중 (' + (sawHit.t - sawShoot.t).toFixed(2) + '초 비행)');
+    ok(sawHit.t > sawShoot.t, '화살은 발사 뒤 비행 시간을 거쳐 명중');
     ok(sawHit.t - sawShoot.t > 0.1, '화살 비행 시간이 있다(즉시 타격 아님)');
   }
   eq(b.units[0].ranged, true, '궁수 유닛은 ranged');
   eq(b.units[0].maxHp, 6, '궁수 HP 6');
   eq(b.units[0].range, 3.5, '궁수 사거리 3.5');
 
-  // 6-2. 사거리 밖(3.6)의 적은 쏘지 않는다
   var stOut = Z.buildStage({
     id: 111, name: 'archer-out', hills: [],
     playerSpawns: [[3.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[6.6, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bOut = Z.createBattle({ stage: stOut, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3 });
-  var shotOut = false;
+  var bOut = Z.createBattle({ stage: stOut, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var evOut = collectEvents(bOut, 60 * 3, function (evs) { return evs.some(function (e) { return e.type === 'shoot'; }); });
-  shotOut = evOut.some(function (e) { return e.type === 'shoot'; });
-  ok(!shotOut, '궁수는 사거리 3.5 밖(3.6)의 적을 쏘지 않는다');
+  ok(!evOut.some(function (e) { return e.type === 'shoot'; }), '궁수는 사거리 3.5 밖(3.6)의 적을 쏘지 않는다');
   eq(bOut.units[1].hp, 10, '사거리 밖 적은 피해 없음');
 
-  // 6-3. 보병은 화살을 쏘지 않는다(근접 hit)
   var stInf = Z.buildStage({
     id: 112, name: 'inf-melee', hills: [],
     playerSpawns: [[3.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[3.9, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bInf = Z.createBattle({ stage: stInf, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var bInf = Z.createBattle({ stage: stInf, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var evInf = collectEvents(bInf, 60 * 3, function (evs) { return evs.some(function (e) { return e.type === 'hit'; }); });
   ok(!evInf.some(function (e) { return e.type === 'shoot'; }), '보병은 화살 투사체를 쏘지 않는다');
   ok(evInf.some(function (e) { return e.type === 'hit' && e.kind === 'melee' && e.dmg === 1; }), '보병은 근접 피해 1');
   eq(bInf.projectiles.length, 0, '보병 전투에는 투사체가 없다');
-
-  // 6-4. 궁수 고용 비용 (점진적 15×1.3^n)
-  var s = Z.newSave();
-  s.gold = 100;
-  eq(Z.canBuyUnit(s, 'archer'), false, '정원이 꽉 차면 궁수 고용 불가');
-  Z.buyCap(s, 0); // 정원 4
-  eq(Z.currentUnitCost(s, 'archer'), 15, '궁수 첫 비용 15원');
-  var r1 = Z.buyUnit(s, 'archer');
-  ok(r1.ok && r1.cost === 15, '궁수 고용 15원');
-  eq(Z.currentUnitCost(s, 'archer'), 20, '궁수 다음 비용 20원');
-  Z.buyCap(s, 0); Z.buyCap(s, 0); // 정원 6
-  var r2 = Z.buyUnit(s, 'archer');
-  ok(r2.ok && r2.cost === 20, '두 번째 궁수 20원');
-  eq(Z.unitCount(s), 5, '병사 5명(보병 3 + 궁수 2)');
-  eq(Z.groupTypeCounts(s)[0].archer, 2, '그룹 1 궁수 2명');
-  // 궁수는 보병보다 체력이 낮다
   ok(Z.UNIT_TYPES.archer.hp < Z.UNIT_TYPES.infantry.hp, '궁수는 보병보다 체력이 낮다');
   ok(Z.UNIT_TYPES.archer.range > Z.UNIT_TYPES.infantry.range, '궁수는 보병보다 사거리가 길다');
 })();
 
 /* ── 7. 강 지형: 모든 것 -10% 디버프 ── */
 (function () {
-  // 7-1. 강 위에서 주는 피해 ×0.9 (강 공격자 → 평지 대상)
   var stA = Z.buildStage({
     id: 120, name: 'river-attacker', hills: [], rivers: [{ x0: 3, x1: 4, y0: 0, y1: 10 }],
-    playerSpawns: [[3.5, 5.0]],                        // 강 위(col 3)
-    enemies: [{ name: 'e', count: 1, spawns: [[4.2, 5.0]], order: 'hold', hold: true, waypoints: [] }] // 평지(col 4)
+    playerSpawns: [[3.5, 5.0]],
+    enemies: [{ name: 'e', count: 1, spawns: [[4.2, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
   eq(Z.terrainAtXY(stA.terrain, 3.5, 5.0).id, 'river', '공격자 위치 = 강');
   eq(Z.terrainAtXY(stA.terrain, 4.2, 5.0).id, 'flat', '대상 위치 = 평지');
-  var bA = Z.createBattle({ stage: stA, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var bA = Z.createBattle({ stage: stA, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var hitA = null;
   for (var i = 0; i < 60 * 3 && !hitA; i++) {
     Z.stepBattle(bA);
@@ -430,14 +504,12 @@ function collectEvents(battle, steps, stopOn) {
   ok(!!hitA, '강 위 공격자가 때린다');
   if (hitA) near(hitA.dmg, 0.9, 1e-9, '강 위 유닛이 주는 피해 0.9 (-10%)');
 
-  // 7-2. 강 위에서 받는 피해 ×1.1 (평지 공격자 → 강 대상)
   var stB = Z.buildStage({
     id: 121, name: 'river-target', hills: [], rivers: [{ x0: 4, x1: 5, y0: 0, y1: 10 }],
-    playerSpawns: [[1.5, 5.0]],                        // 평지
-    enemies: [{ name: 'e', count: 1, spawns: [[4.5, 5.0]], order: 'hold', hold: true, waypoints: [] }] // 강 위(col 4)
+    playerSpawns: [[1.5, 5.0]],
+    enemies: [{ name: 'e', count: 1, spawns: [[4.5, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  // 공격자는 사거리 0.65 앞(3.85 → col 3 평지)에 멈춘다
-  var bB = Z.createBattle({ stage: stB, counts: [1], plans: [plan('attack', false, [[5.0, 5.0]])], seed: 3 });
+  var bB = Z.createBattle({ stage: stB, counts: [1], plans: [plan('attack', false, [[5.0, 5.0]])], seed: 3, holdEnabled: true });
   var hitB = null;
   for (var j = 0; j < 60 * 10 && !hitB; j++) {
     Z.stepBattle(bB);
@@ -449,12 +521,11 @@ function collectEvents(battle, steps, stopOn) {
     eq(Z.terrainAtXY(stB.terrain, bB.units[0].x, bB.units[0].y).id, 'flat', '공격자는 평지에서 때림');
   }
 
-  // 7-2b. 강 대 강: 0.9 × 1.1 = 0.99
   var stC = Z.buildStage({
     id: 122, name: 'river-both', hills: [], rivers: [{ x0: 3, x1: 6, y0: 0, y1: 10 }],
     playerSpawns: [[3.2, 5.0]], enemies: [{ name: 'e', count: 1, spawns: [[3.9, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bC = Z.createBattle({ stage: stC, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var bC = Z.createBattle({ stage: stC, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var hitC = null;
   for (var k = 0; k < 60 * 3 && !hitC; k++) {
     Z.stepBattle(bC);
@@ -463,13 +534,12 @@ function collectEvents(battle, steps, stopOn) {
   ok(!!hitC, '강 대 강 교전');
   if (hitC) near(hitC.dmg, 0.99, 1e-9, '강 위→강 위 피해 = 1 × 0.9 × 1.1 = 0.99');
 
-  // 7-3. 이동 속도 ×0.9: 강 위 1초 이동 = 0.9칸 (평지 1.0칸)
   var stM = Z.buildStage({
     id: 123, name: 'river-move', hills: [], rivers: [{ x0: 2, x1: 9, y0: 0, y1: 10 }],
     playerSpawns: [[2.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[14.0, 9.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bM = Z.createBattle({ stage: stM, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1 });
+  var bM = Z.createBattle({ stage: stM, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1, holdEnabled: true });
   for (var m = 0; m < 60; m++) Z.stepBattle(bM);
   near(bM.units[0].x - 2.0, 0.9, 0.02, '강 위 이동 속도 0.9칸/초');
   var stM2 = Z.buildStage({
@@ -477,17 +547,16 @@ function collectEvents(battle, steps, stopOn) {
     playerSpawns: [[2.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[14.0, 9.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bM2 = Z.createBattle({ stage: stM2, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1 });
+  var bM2 = Z.createBattle({ stage: stM2, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1, holdEnabled: true });
   for (var m2 = 0; m2 < 60; m2++) Z.stepBattle(bM2);
   near(bM2.units[0].x - 2.0, 1.0, 0.02, '평지 이동 속도 1.0칸/초');
 
-  // 7-4. 공격 속도 ×0.9: 공격 간격 1 / (1 × 0.9) = 1.111초 (평지 1.0초)
   var stS = Z.buildStage({
     id: 125, name: 'river-speed', hills: [], rivers: [{ x0: 3, x1: 6, y0: 0, y1: 10 }],
     playerSpawns: [[3.5, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[4.2, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bS = Z.createBattle({ stage: stS, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var bS = Z.createBattle({ stage: stS, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var swingTimes = [];
   for (var s = 0; s < 60 * 6; s++) {
     Z.stepBattle(bS);
@@ -498,17 +567,14 @@ function collectEvents(battle, steps, stopOn) {
     for (var ru = 0; ru < bS.units.length; ru++) { bS.units[ru].hp = 10; bS.units[ru].alive = true; }
   }
   ok(swingTimes.length >= 3, '강 위 공격 표본 충분(' + swingTimes.length + ')');
-  if (swingTimes.length >= 3) {
-    var interval = swingTimes[2] - swingTimes[1];
-    near(interval, 1 / 0.9, 0.02, '강 위 공격 간격 1.111초 (공속 ×0.9)');
-  }
-  // 평지에서의 공격 간격 1.0초
+  if (swingTimes.length >= 3) near(swingTimes[2] - swingTimes[1], 1 / 0.9, 0.02, '강 위 공격 간격 1.111초 (공속 ×0.9)');
+
   var stS2 = Z.buildStage({
     id: 126, name: 'flat-speed', hills: [], rivers: [],
     playerSpawns: [[3.5, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[4.2, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bS2 = Z.createBattle({ stage: stS2, counts: [1], plans: [plan('hold', true, [])], seed: 3 });
+  var bS2 = Z.createBattle({ stage: stS2, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var sw2 = [];
   for (var s2 = 0; s2 < 60 * 5; s2++) {
     Z.stepBattle(bS2);
@@ -519,28 +585,25 @@ function collectEvents(battle, steps, stopOn) {
   if (sw2.length >= 3) near(sw2[2] - sw2[1], 1.0, 0.02, '평지 공격 간격 1.0초');
   else ok(false, '평지 공격 표본 충분(' + sw2.length + ')');
 
-  // 7-5. 사거리 ×0.9: 강 위 궁수 사거리 3.15 → 거리 3.3의 적을 못 쏜다
   var stR = Z.buildStage({
     id: 127, name: 'river-range', hills: [], rivers: [{ x0: 2, x1: 5, y0: 0, y1: 10 }],
-    playerSpawns: [[3.0, 5.0]],                         // 강 위(col 3)
-    enemies: [{ name: 'e', count: 1, spawns: [[6.3, 5.0]], order: 'hold', hold: true, waypoints: [] }] // 거리 3.3
+    playerSpawns: [[3.0, 5.0]],
+    enemies: [{ name: 'e', count: 1, spawns: [[6.3, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bR = Z.createBattle({ stage: stR, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3 });
+  var bR = Z.createBattle({ stage: stR, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var evR = collectEvents(bR, 60 * 3, function (evs) { return evs.some(function (e) { return e.type === 'shoot'; }); });
   ok(!evR.some(function (e) { return e.type === 'shoot'; }), '강 위 궁수(사거리 3.15)는 거리 3.3의 적을 못 쏜다');
-  // 같은 궁수가 평지에서는 거리 3.3의 적을 쏜다(테스트 6-1)
-  // 거리 3.1이면 강 위에서도 쏜다
   var stR2 = Z.buildStage({
     id: 128, name: 'river-range-in', hills: [], rivers: [{ x0: 2, x1: 5, y0: 0, y1: 10 }],
     playerSpawns: [[3.0, 5.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[6.1, 5.0]], order: 'hold', hold: true, waypoints: [] }] // 거리 3.1
+    enemies: [{ name: 'e', count: 1, spawns: [[6.1, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var bR2 = Z.createBattle({ stage: stR2, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3 });
+  var bR2 = Z.createBattle({ stage: stR2, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
   var evR2 = collectEvents(bR2, 60 * 2, function (evs) { return evs.some(function (e) { return e.type === 'shoot'; }); });
   ok(evR2.some(function (e) { return e.type === 'shoot'; }), '강 위 궁수는 거리 3.1의 적은 쏜다');
 })();
 
-/* ── 8. 어택땅 · 무브 · 홀드 → 자유 공격 ── */
+/* ── 8. 어택땅 · 무브 → 즉시 자유 공격 (홀드 제거 v3) ── */
 (function () {
   function flatStage() {
     return Z.buildStage({
@@ -549,8 +612,16 @@ function collectEvents(battle, steps, stopOn) {
       enemies: [{ name: 'e', count: 1, spawns: [[13.5, 5.0]], order: 'hold', hold: true, waypoints: [] }]
     });
   }
+  function farStage() {
+    return Z.buildStage({
+      id: 95, name: 'orders-far', hills: [],
+      playerSpawns: [[1.5, 1.2]],
+      enemies: [{ name: 'e', count: 1, spawns: [[15.0, 9.3]], order: 'attack', waypoints: [] }]
+    });
+  }
   // 8-1. 어택땅: 경로 중 적을 만나면 멈춰 싸운다
-  var b = Z.createBattle({ stage: flatStage(), counts: [1], plans: [plan('attack', false, [[15.4, 5.0]])], seed: 2 });
+  // (정지한 적은 holdEnabled 옵션으로 만든다 — 플레이어 계획은 v3처럼 hold 없이 어택땅)
+  var b = Z.createBattle({ stage: flatStage(), counts: [1], plans: [v3plan('attack', [[15.4, 5.0]])], seed: 2, holdEnabled: true });
   var foughtEarly = false;
   for (var i = 0; i < 60 * 20; i++) {
     Z.stepBattle(b);
@@ -558,12 +629,11 @@ function collectEvents(battle, steps, stopOn) {
   }
   ok(foughtEarly, '어택땅: 경로 도중 적과 교전');
   ok(b.units[0].x < 13.4 && !b.groups[0].arrived, '어택땅: 목적지(15.4)에 닿기 전에 교전이 시작됨 (x=' + b.units[0].x.toFixed(1) + ')');
-  // 적을 처치한 뒤에는 경로를 재개해 목적지(자유 공격)로 향한다
   Z.runBattle(b, 30);
   eq(b.winner, 'player', '어택땅: 교전 승리');
 
-  // 8-2. 무브: 적을 무시하고 목적지까지 지나쳐 간다
-  var b2 = Z.createBattle({ stage: flatStage(), counts: [1], plans: [plan('move', false, [[14.8, 5.0]])], seed: 2 });
+  // 8-2. 무브: 적을 무시하고 목적지까지 → 도착 즉시 자유 공격 (60초 홀드 없음)
+  var b2 = Z.createBattle({ stage: flatStage(), counts: [1], plans: [v3plan('move', [[14.8, 5.0]])], seed: 2, holdEnabled: true });
   var passedEnemy = false, hitDuringMove = false;
   for (var j = 0; j < 60 * 30 && !b2.groups[0].arrived; j++) {
     Z.stepBattle(b2);
@@ -572,60 +642,62 @@ function collectEvents(battle, steps, stopOn) {
   }
   ok(passedEnemy && b2.units[1].alive && b2.units[1].hp === 10 && !hitDuringMove, '무브: 싸우지 않고 적을 지나쳐 목적지로');
   eq(b2.units[0].group.arrived, true, '무브: 목적지 도착');
-  eq(b2.groups[0].order, 'free', '무브(홀드 X): 도착 즉시 자유 공격');
-  Z.stepBattle(b2); Z.stepBattle(b2);
-  ok(b2.units[0].targetId != null, '자유 공격: 적을 추격');
+  eq(b2.groups[0].order, 'free', '무브 도착 즉시 자유 공격 (홀드 없음)');
+  var arriveAt = b2.time;
+  var orderEv = null;
+  for (var k2 = 0; k2 < 60 * 10 && !orderEv; k2++) {
+    Z.stepBattle(b2);
+    for (var e2 = 0; e2 < b2.events.length; e2++) {
+      if (b2.events[e2].type === 'order' && b2.events[e2].order === 'free') orderEv = b2.events[e2];
+    }
+  }
+  ok(!!orderEv && Math.abs(orderEv.t - arriveAt) < 0.05, '무브→자유 공격 전환이 도착 시각과 같다 (지연 없음)');
+  ok(b2.groups[0].holdLeft === 0, '홀드 타이머 없음(u)');
 
-  // 8-3. 무브 + 홀드: 도착 후 60초 홀드 → 자유 공격
-  var st3 = Z.buildStage({
-    id: 95, name: 'hold', hills: [],
+  // 8-3. 예전 세이브처럼 hold:true가 남아 있어도 무시되고 도착 즉시 자유 공격
+  var b3 = Z.createBattle({ stage: farStage(), counts: [1], plans: [plan('move', true, [[2.8, 1.2]])], seed: 3 });
+  eq(b3.holdEnabled, false, '기본 전투는 holdEnabled=false');
+  for (var k = 0; k < 60 * 8 && !b3.groups[0].arrived; k++) Z.stepBattle(b3);
+  ok(b3.groups[0].arrived, '무브(hold:true 잔재) 도착');
+  eq(b3.groups[0].order, 'free', 'hold:true는 무시 — 도착 즉시 자유 공격');
+  eq(b3.groups[0].hold, false, '그룹 hold 플래그 false');
+  var hadHold = b3.groups.some(function (g) { return g.order === 'hold'; });
+  ok(!hadHold, '기본 전투에서는 어떤 그룹도 홀드 상태가 되지 않는다');
+
+  // 8-4. order:'hold' 계획은 어택땅으로 안전 변환
+  var b4 = Z.createBattle({ stage: farStage(), counts: [1], plans: [{ order: 'hold', hold: true, waypoints: [{ x: 2.8, y: 1.2 }] }], seed: 4 });
+  eq(b4.groups[0].order, 'attack', "order:'hold' 계획 → 어택땅으로 안전 변환");
+  ok(b4.groups[0].hold === false, "order:'hold' 계획의 hold 플래그도 false");
+  eq(b4.groups[0].waypoints.length, 1, "order:'hold' 계획의 경로는 보존");
+
+  // 8-5. 엔진 옵션 holdEnabled:true로 홀드를 다시 켤 수 있다 (추후 재도입 대비)
+  var st5 = Z.buildStage({
+    id: 96, name: 'hold-option', hills: [],
     playerSpawns: [[1.5, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[6.5, 1.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b3 = Z.createBattle({ stage: st3, counts: [1], plans: [plan('move', true, [[7.0, 8.0]])], seed: 4 });
+  var b5 = Z.createBattle({ stage: st5, counts: [1], plans: [plan('move', true, [[7.0, 8.0]])], seed: 4, holdEnabled: true });
   var arriveT = null, holdEndT = null;
-  for (var k = 0; k < 60 * 90 && !b3.over; k++) {
-    Z.stepBattle(b3);
-    var g = b3.groups[0];
-    if (arriveT === null && g.order === 'hold') { arriveT = b3.time; ok(g.holdLeft > 59 && g.holdLeft <= 60, '홀드 시작 시 타이머 60초'); }
-    if (arriveT !== null && holdEndT === null && g.order === 'free') { holdEndT = b3.time; }
+  for (var m = 0; m < 60 * 90 && !b5.over; m++) {
+    Z.stepBattle(b5);
+    var g = b5.groups[0];
+    if (arriveT === null && g.order === 'hold') { arriveT = b5.time; ok(g.holdLeft > 59 && g.holdLeft <= 60, 'holdEnabled: 홀드 시작 타이머 60초'); }
+    if (arriveT !== null && holdEndT === null && g.order === 'free') holdEndT = b5.time;
   }
-  ok(arriveT !== null, '무브+홀드: 도착 후 홀드 상태 진입');
-  ok(holdEndT !== null, '무브+홀드: 60초 뒤 자유 공격 전환');
-  if (arriveT !== null && holdEndT !== null) near(holdEndT - arriveT, 60, 0.1, '홀드 유지 시간 = 60초');
-  eq(b3.winner, 'player', '홀드 만료 뒤 자유 공격으로 적을 처치');
-
-  // 8-4. 홀드는 사거리 안의 적만 때린다(추격하지 않는다)
-  var st4 = Z.buildStage({
-    id: 96, name: 'hold-range', hills: [],
-    playerSpawns: [[3.0, 5.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[10.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
-  });
-  var b4 = Z.createBattle({ stage: st4, counts: [1], plans: [plan('hold', true, [])], seed: 4 });
-  for (var m = 0; m < 60 * 5; m++) Z.stepBattle(b4);
-  eq(b4.units[0].x, 3.0, '홀드 중에는 제자리 유지');
-  eq(b4.units[1].hp, 10, '홀드 중 사거리 밖 적은 공격하지 않음');
-
-  // 8-5. 홀드 궁수는 사거리 3.5 안의 적만 쏜다
-  var st5 = Z.buildStage({
-    id: 98, name: 'hold-archer', hills: [],
-    playerSpawns: [[3.0, 5.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[7.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
-  });
-  var b5 = Z.createBattle({ stage: st5, counts: [['archer']], plans: [plan('hold', true, [])], seed: 4 });
-  for (var m5 = 0; m5 < 60 * 4; m5++) Z.stepBattle(b5);
-  eq(b5.units[0].x, 3.0, '홀드 궁수는 제자리 유지');
-  eq(b5.units[1].hp, 10, '홀드 궁수는 사거리 3.5 밖(4.0) 적을 쏘지 않음');
+  ok(arriveT !== null, 'holdEnabled:true면 무브+홀드 동작');
+  ok(holdEndT !== null, 'holdEnabled:true면 60초 뒤 자유 공격');
+  if (arriveT !== null && holdEndT !== null) near(holdEndT - arriveT, 60, 0.1, '재도입 옵션: 홀드 60초 유지');
 })();
 
-/* ── 9. 교착 방지: 양측 홀드 → 60초 만료 → 반드시 끝난다 ── */
+/* ── 9. 교착 방지 ── */
 (function () {
+  // holdEnabled 옵션(재도입 대비): 양측 홀드 → 60초 만료 → 반드시 끝난다
   var st = Z.buildStage({
     id: 97, name: 'stalemate', hills: [],
     playerSpawns: [[4.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[12.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b = Z.createBattle({ stage: st, counts: [1], plans: [plan('hold', true, [])], seed: 9 });
+  var b = Z.createBattle({ stage: st, counts: [1], plans: [plan('hold', true, [])], seed: 9, holdEnabled: true });
   var switched = [];
   for (var i = 0; i < 60 * 90 && !b.over; i++) {
     Z.stepBattle(b);
@@ -635,29 +707,28 @@ function collectEvents(battle, steps, stopOn) {
     }
     b.events.length = 0;
   }
-  eq(switched.length, 2, '양측 모두 홀드 만료로 자유 공격 전환');
-  if (switched.length === 2) {
-    near(switched[0].t, 60, 0.05, '첫 홀드 만료 60초');
-    near(switched[1].t, 60, 0.05, '두 번째 홀드 만료 60초');
-  }
-  ok(b.over, '교착 없이 전투 종료');
-  ok(b.time < 75, '만료 후 곧바로 교전이 붙는다 (' + b.time.toFixed(1) + 's)');
-  ok(b.winner === 'player' || b.winner === 'enemy', '승자 결정');
+  eq(switched.length, 2, 'holdEnabled: 양측 모두 홀드 만료로 자유 공격 전환');
+  if (switched.length === 2) near(switched[0].t, 60, 0.05, '첫 홀드 만료 60초');
+  ok(b.over && b.time < 75, '홀드 만료 후 곧바로 교전이 붙는다 (' + b.time.toFixed(1) + 's)');
 
-  // 시간 초과 강제 종료 규칙(최대 240초)도 존재
+  // v3 기본(홀드 없음): 서로 멀리 있어도 반드시 끝난다
+  var b2 = Z.createBattle({ stage: st, counts: [1], plans: [v3plan('attack', [[8.0, 5.0]])], seed: 9 });
+  Z.runBattle(b2);
+  ok(b2.over, 'v3 기본 전투는 홀드 없이도 반드시 종료 (' + b2.time.toFixed(1) + 's)');
+  ok(b2.winner === 'player' || b2.winner === 'enemy', '승자 결정');
+
   eq(Z.MAX_BATTLE_SECONDS, 240, '최대 전투 시간 240초');
   eq(Z.SUDDEN_DEATH_SECONDS, 150, '150초 이후 자동 자유 공격');
 })();
 
 /* ── 10. 전투 중 개입 없음 — 같은 시드면 결과가 같다 ── */
 (function () {
-  var a = Z.createBattle({ stageId: 2, counts: [4], plans: [plan('attack', false, [[7.5, 4.5]])], seed: 4242 });
-  var c = Z.createBattle({ stageId: 2, counts: [4], plans: [plan('attack', false, [[7.5, 4.5]])], seed: 4242 });
+  var a = Z.createBattle({ stageId: 2, counts: [4], plans: [v3plan('attack', [[7.5, 4.5]])], seed: 4242 });
+  var c = Z.createBattle({ stageId: 2, counts: [4], plans: [v3plan('attack', [[7.5, 4.5]])], seed: 4242 });
   Z.runBattle(a); Z.runBattle(c);
   eq(a.winner, c.winner, '같은 시드 → 같은 승부');
   eq(a.time, c.time, '같은 시드 → 같은 종료 시각');
   ok(a.time < Z.MAX_BATTLE_SECONDS, '일반 전투는 시간 제한 전에 끝남');
-  // 전투 중에는 유닛에게 명령을 바꿀 수 있는 API 자체가 없다(계획은 생성 시 고정)
   ok(typeof a.setOrder === 'undefined', '전투 중 명령 변경 API 없음');
 })();
 
@@ -668,7 +739,7 @@ function collectEvents(battle, steps, stopOn) {
     playerSpawns: [[2.0, 4.0], [2.0, 5.0], [2.0, 6.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[13.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b = Z.createBattle({ stage: st, counts: [['infantry', 'archer', 'infantry']], plans: [plan('attack', false, [[10.0, 5.0]])], seed: 1 });
+  var b = Z.createBattle({ stage: st, counts: [['infantry', 'archer', 'infantry']], plans: [v3plan('attack', [[10.0, 5.0]])], seed: 1, holdEnabled: true });
   var infs = b.units.filter(function (u) { return u.team === 'player' && u.type === 'infantry'; });
   var arcs = b.units.filter(function (u) { return u.team === 'player' && u.type === 'archer'; });
   eq(infs.length, 2, '보병 2명');
@@ -676,203 +747,393 @@ function collectEvents(battle, steps, stopOn) {
   ok(infs.every(function (u) { return u.slotLayer === 0; }), '보병은 앞줄(layer 0)');
   ok(arcs.every(function (u) { return u.slotLayer === 1; }), '궁수는 뒷줄(layer 1)');
   var infX = Math.max.apply(null, infs.map(function (u) { return u.slotX; }));
-  ok(arcs[0].slotX < infX - 0.5, '적을 바라볼 때 궁수 자리가 보병 앞줄보다 뒤 (궁수 ' + arcs[0].slotX.toFixed(2) + ' < 보병 ' + infX.toFixed(2) + ')');
+  ok(arcs[0].slotX < infX - 0.5, '적을 바라볼 때 궁수 자리가 보병 앞줄보다 뒤');
   near(infX - arcs[0].slotX, Z.FORMATION_ROW, 0.05, '앞줄·뒷줄 간격 = ' + Z.FORMATION_ROW);
   var ys = infs.map(function (u) { return u.slotY; }).sort(function (a, c) { return a - c; });
   near(ys[1] - ys[0], Z.FORMATION_SPACING, 0.05, '앞줄 보병 좌우 간격 = ' + Z.FORMATION_SPACING);
   near((ys[0] + ys[1]) / 2, 5.0, 0.01, '앞줄은 목적지 높이에 가운데 정렬');
   near(arcs[0].slotY, 5.0, 0.01, '궁수 1명은 뒷줄 가운데');
 
-  // 반대 방향(오른쪽 → 왼쪽)에서는 궁수 자리가 오른쪽(뒤)이어야 한다
   var st2 = Z.buildStage({
     id: 131, name: 'formation-left', hills: [], rivers: [],
     playerSpawns: [[14.0, 4.6], [14.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[3.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
-  var b2 = Z.createBattle({ stage: st2, counts: [['infantry', 'archer']], plans: [plan('attack', false, [[6.0, 5.0]])], seed: 1 });
+  var b2 = Z.createBattle({ stage: st2, counts: [['infantry', 'archer']], plans: [v3plan('attack', [[6.0, 5.0]])], seed: 1, holdEnabled: true });
   var inf2 = b2.units.find(function (u) { return u.team === 'player' && u.type === 'infantry'; });
   var arc2 = b2.units.find(function (u) { return u.team === 'player' && u.type === 'archer'; });
-  ok(arc2.slotX > inf2.slotX + 0.5, '왼쪽으로 향할 때도 궁수가 뒷줄 (' + arc2.slotX.toFixed(2) + ' > ' + inf2.slotX.toFixed(2) + ')');
+  ok(arc2.slotX > inf2.slotX + 0.5, '왼쪽으로 향할 때도 궁수가 뒷줄');
 
-  // 궁수만 있는 그룹은 목적지 자리(앞줄)에 선다
-  var b3 = Z.createBattle({ stage: st, counts: [['archer', 'archer']], plans: [plan('attack', false, [[10.0, 5.0]])], seed: 1 });
+  var b3 = Z.createBattle({ stage: st, counts: [['archer', 'archer']], plans: [v3plan('attack', [[10.0, 5.0]])], seed: 1, holdEnabled: true });
   var a3 = b3.units.filter(function (u) { return u.team === 'player'; });
   ok(a3.every(function (u) { return Math.abs(u.slotX - 10.0) < 0.01; }), '궁수만 있는 그룹은 목적지에 바로 선다');
 
-  // 실제 전투에서도 보병이 먼저 맞고 궁수가 뒤에서 쏜다 (S3 언덕 홀드)
-  var b4 = Z.createBattle({ stageId: 3, counts: [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], plans: [plan('move', true, [[5.6, 4.5]])], seed: 21 });
+  // v3 실제 전투(홀드 없음): 3스테이지 4보1궁 → 언덕으로 무브, 도착 즉시 자유 공격으로 승리
+  var b4 = Z.createBattle({ stageId: 3, counts: [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], plans: [v3plan('move', [[5.6, 4.5]])], seed: 21 });
   Z.runBattle(b4);
-  eq(b4.winner, 'player', '3스테이지 4보1궁 언덕 홀드 승리');
+  eq(b4.winner, 'player', '3스테이지 4보1궁 무브 언덕(홀드 없음) 승리');
 })();
 
-/* ── 12. 세이브 마이그레이션 (v1 → v2) ── */
+/* ── 12. 세이브 마이그레이션 (v1/v2 → v3) ── */
 (function () {
-  // v1 세이브: 보병만 있고 types/bought가 없다
+  // v1 세이브
   var v1 = {
-    v: 1, gold: 77, purchased: 2, capUps: 1, groupUps: 0,
-    groupCaps: [4], assign: [0, 0, 0, 0, 0], unlocked: 3,
+    v: 1, gold: 77, purchased: 1, capUps: 1, groupUps: 0,
+    groupCaps: [4], assign: [0, 0, 0, 0], unlocked: 3,
     cleared: [true, true, false, false, false], stage: 2,
     plans: { '1': [{ order: 'attack', hold: false, waypoints: [{ x: 12.6, y: 5.0 }] }] }
   };
   var m = Z.migrateSave(v1);
-  eq(m.v, 2, 'v1 → v2 버전 올림');
+  eq(m.v, 3, 'v1 → v3 버전 올림');
   eq(m.gold, 77, '자금 보존');
-  eq(m.types.length, 5, '구매한 보병 2명 + 시작 3명 = 5명');
-  ok(m.types.every(function (t) { return t === 'infantry'; }), 'v1의 병사는 전부 보병으로 변환');
-  eq(m.bought.infantry, 2, '보병 구매 수 2 보존');
-  eq(m.bought.archer, 0, '궁수 구매 수 0');
-  eq(m.assign.join(','), '0,0,0,0,0', '소속 그룹 보존');
-  eq(m.groupCaps.join(','), '4', '그룹 정원 보존');
+  eq(m.types.length, 4, '구매한 보병 1명 + 시작 3명 = 4명');
+  ok(m.types.every(function (t) { return t === 'infantry'; }), 'v1의 병사는 전부 보병');
+  eq(m.bought.infantry, 1, '보병 구매 수 1 보존');
+  eq(m.soldierBought, 1, '랜덤 병사 구매 횟수 = 구매 수 1');
+  eq(m.sharedCap, 4, 'v1 groupCaps [4] → sharedCap 4');
+  eq(m.groups, 1, '그룹 수 1');
+  eq(m.groupCaps, undefined, 'v3에는 groupCaps 배열이 없다');
+  eq(Z.totalCapacity(m), 4, '전체 정원 4');
   eq(m.capUps, 1, '정원 업그레이드 횟수 보존');
   eq(m.unlocked, 3, '열린 스테이지 보존');
   eq(m.cleared[0] && m.cleared[1] && !m.cleared[2], true, '클리어 기록 보존');
   eq(m.stage, 2, '현재 스테이지 보존');
   eq(m.plans['1'][0].waypoints[0].x, 12.6, '작전 계획 보존');
-  eq(Z.unitCount(m), 5, '병사 수 5');
-  // 마이그레이션 세이브로도 고용·전투가 그대로 된다
+  ok(!('hold' in m.plans['1'][0]), 'v1 계획의 hold 필드 제거');
   m.gold += 200;
-  ok(Z.buyCap(m, 0).ok, '마이그레이션 세이브로 정원 강화 #1'); // 32 → 정원 5
-  ok(Z.buyCap(m, 0).ok, '마이그레이션 세이브로 정원 강화 #2'); // 51 → 정원 6
-  ok(Z.buyUnit(m, 'archer').ok, '마이그레이션 세이브로 궁수 고용');
-  eq(Z.groupTypeCounts(m)[0].archer, 1, '마이그레이션 세이브 병영: 궁수 1명 고용됨');
+  ok(Z.buyCap(m).ok, '마이그레이션 세이브로 정원 추가');
+  eq(m.sharedCap, 5, '정원 추가 → 5');
+  ok(Z.recruitUnit(m, 0).ok, '마이그레이션 세이브로 랜덤 병사 고용');
 
-  // v2 세이브 왕복 보존
+  // v2 세이브: 그룹별 정원 [4,3] → sharedCap 4 (최댓값), hold 무시
+  var v2 = {
+    v: 2, gold: 50, bought: { infantry: 1, archer: 1 },
+    types: ['infantry', 'infantry', 'infantry', 'archer', 'infantry'],
+    capUps: 1, groupUps: 1, groupCaps: [4, 3], assign: [0, 0, 0, 1, 1], unlocked: 3,
+    cleared: [true, true, false, false, false], stage: 2,
+    plans: {
+      '1': [{ order: 'move', hold: true, waypoints: [{ x: 12.6, y: 5.0 }, { x: 8.0, y: 5.0 }] }],
+      '2': [{ order: 'attack', hold: false, waypoints: [{ x: 7.5, y: 4.5 }] }]
+    }
+  };
+  var m2 = Z.migrateSave(v2);
+  eq(m2.v, 3, 'v2 → v3 버전 올림');
+  eq(m2.sharedCap, 4, 'v2 groupCaps [4,3] → sharedCap = max(3,4,3) = 4');
+  eq(m2.groups, 2, '그룹 수 2 보존');
+  eq(m2.groupUps, 1, 'groupUps = groups - 1 = 1');
+  eq(Z.totalCapacity(m2), 8, '전체 정원 = 2 × 4 = 8 (모든 그룹 공통)');
+  eq(Z.groupCounts(m2).join(','), '3,2', '소속 그룹 보존');
+  eq(m2.types.join(','), v2.types.join(','), '병과 목록 보존');
+  eq(m2.bought.archer, 1, '궁수 구매 수 보존');
+  eq(m2.soldierBought, 2, 'v2 구매 수(보1+궁1) → soldierBought 2');
+  eq(m2.groupCaps, undefined, 'v3에는 groupCaps 없음');
+  eq(m2.plans['1'][0].order, 'move', 'v2 무브 계획 유지');
+  ok(!('hold' in m2.plans['1'][0]), 'v2 hold:true 필드 무시/제거');
+  eq(m2.plans['1'][0].waypoints.length, 2, '계획 웨이포인트 보존');
+  eq(m2.plans['2'][0].order, 'attack', 'v2 어택땅 계획 유지');
+  // v2 hold-order 계획은 move로 안전 변환
+  var m2b = Z.migrateSave({ v: 2, gold: 10, types: ['infantry', 'infantry', 'infantry'], groupCaps: [3], assign: [0, 0, 0], plans: { '1': [{ order: 'hold', hold: true, waypoints: [] }] } });
+  eq(m2b.plans['1'][0].order, 'move', "v2 order:'hold' 계획 → move로 변환(도착 즉시 자유 공격)");
+  ok(!('hold' in m2b.plans['1'][0]), '변환 계획에도 hold 없음');
+  // groupCaps가 3 미만이어도 공통 정원은 최소 3
+  var low = Z.migrateSave({ v: 2, gold: 10, types: ['infantry', 'infantry', 'infantry'], groupCaps: [2, 2], assign: [0, 0, 1] });
+  eq(low.sharedCap, 3, 'groupCaps [2,2] → sharedCap = max(3, 2, 2) = 3');
+  eq(low.groups, 2, '그룹 수 2 유지');
+  // 정원이 넘게 들어 있는 v1 세이브 → 공통 정원 안으로 재배치
+  var over = Z.migrateSave({ v: 1, gold: 10, purchased: 3, groupCaps: [3, 3], assign: [0, 0, 0, 0, 0, 0], unlocked: 1, cleared: [] });
+  eq(over.sharedCap, 3, 'over: sharedCap 3');
+  eq(Z.groupCounts(over).join(','), '3,3', '정원 초과 소속은 빈 그룹으로 재배치');
+  ok(over.assign.length === 6, '병사 수 유지(6)');
+
+  // v3 왕복 보존
   var s = Z.newSave();
-  s.gold = 150;
-  Z.buyCap(s, 0); Z.buyCap(s, 0);
-  Z.buyUnit(s, 'archer'); Z.buyUnit(s, 'archer');
+  s.gold = 400;
+  Z.buyCap(s); Z.buyCap(s);
+  Z.recruitUnit(s, 0, function () { return 0.9; });
+  Z.recruitUnit(s, 0, function () { return 0.1; });
   Z.buyGroup(s);
-  Z.moveUnit(s, 0, 1, 'archer');
+  Z.moveUnitIndex(s, 0, 1);
   s.cleared[0] = true; s.unlocked = 2; s.stage = 2;
-  s.plans['2'] = [{ order: 'move', hold: true, waypoints: [{ x: 7.5, y: 4.5 }] }];
+  s.plans['2'] = [{ order: 'move', waypoints: Z.resamplePath([{ x: 2, y: 7 }, { x: 4, y: 5 }, { x: 7.5, y: 4.5 }]) }];
   var round = Z.migrateSave(JSON.parse(JSON.stringify(s)));
-  eq(round.v, 2, 'v2 왕복 버전');
-  eq(round.gold, s.gold, 'v2 왕복 자금');
-  eq(round.types.join(','), s.types.join(','), 'v2 왕복 병과 목록');
-  eq(round.assign.join(','), s.assign.join(','), 'v2 왕복 소속 그룹');
-  eq(round.bought.archer, 2, 'v2 왕복 궁수 구매 수');
-  eq(round.groupCaps.join(','), s.groupCaps.join(','), 'v2 왕복 정원');
-  eq(round.plans['2'][0].hold, true, 'v2 왕복 작전 계획');
-  eq(Z.unitCount(round), Z.unitCount(s), 'v2 왕복 병사 수');
+  eq(round.v, 3, 'v3 왕복 버전');
+  eq(round.gold, s.gold, 'v3 왕복 자금');
+  eq(round.types.join(','), s.types.join(','), 'v3 왕복 병과 목록');
+  eq(round.assign.join(','), s.assign.join(','), 'v3 왕복 소속 그룹');
+  eq(round.soldierBought, s.soldierBought, 'v3 왕복 soldierBought');
+  eq(round.sharedCap, s.sharedCap, 'v3 왕복 sharedCap');
+  eq(round.groups, s.groups, 'v3 왕복 groups');
+  eq(round.capUps, s.capUps, 'v3 왕복 capUps');
+  eq(round.groupUps, s.groupUps, 'v3 왕복 groupUps');
+  eq(round.plans['2'][0].order, 'move', 'v3 왕복 계획 order');
+  eq(round.plans['2'][0].waypoints.length, s.plans['2'][0].waypoints.length, 'v3 왕복 곡선 웨이포인트 수');
+  ok(!('hold' in round.plans['2'][0]), 'v3 왕복 계획에 hold 없음');
+  eq(Z.unitCount(round), Z.unitCount(s), 'v3 왕복 병사 수');
 
   // 깨진 세이브는 기본값으로 안전하게
-  var bad = [null, undefined, 'x', 42, {}, { v: 99, gold: 999 }, { v: 1, gold: 'abc', purchased: -5 }];
+  var bad = [null, undefined, 'x', 42, {}, { v: 99, gold: 999 }, { v: 1, gold: 'abc', purchased: -5 }, { v: 3, gold: 10, sharedCap: 'x', groups: 99 }];
   bad.forEach(function (raw, idx) {
     var r = Z.migrateSave(raw);
-    ok(r && r.v === 2 && Array.isArray(r.types) && r.types.length >= Z.START_UNITS, '손상 세이브 ' + idx + ' → 안전한 v2 기본값');
+    ok(r && r.v === 3 && Array.isArray(r.types) && r.types.length >= Z.START_UNITS, '손상 세이브 ' + idx + ' → 안전한 v3 기본값');
     ok(isFinite(r.gold) && r.gold >= 0, '손상 세이브 ' + idx + ' 자금 유효');
-    ok(r.groupCaps.length >= 1 && r.assign.length === r.types.length, '손상 세이브 ' + idx + ' 편성 유효');
+    ok(r.sharedCap >= 3 && r.sharedCap <= Z.MAX_GROUP_CAP && r.groups >= 1 && r.groups <= Z.MAX_GROUPS, '손상 세이브 ' + idx + ' 정원·그룹 유효');
+    ok(r.assign.length === r.types.length, '손상 세이브 ' + idx + ' 편성 유효');
+    ok(r.assign.every(function (g) { return g >= 0 && g < r.groups; }), '손상 세이브 ' + idx + ' 소속 그룹 범위 유효');
   });
   eq(Z.migrateSave({ v: 1, gold: 50 }).gold, 50, 'v1 최소 세이브 자금 보존');
   eq(Z.migrateSave({ v: 1, gold: 50 }).types.length, 3, 'v1 최소 세이브 시작 3명');
-
-  // 정원이 넘게 들어 있는 v1 세이브 → 자리가 있는 그룹으로 재배치
-  var over = Z.migrateSave({ v: 1, gold: 10, purchased: 3, groupCaps: [3, 3], assign: [0, 0, 0, 0, 0, 0], unlocked: 1, cleared: [] });
-  eq(Z.groupCounts(over).join(','), '3,3', '정원 초과 소속은 빈 그룹으로 재배치');
-  ok(over.assign.length === 6, '병사 수 유지(6)');
   // 잘못된 병과·음수 구매 수 정리
   var weird = Z.migrateSave({ v: 2, gold: 30, types: ['infantry', 'dragon', 'archer'], bought: { infantry: -3, archer: 'x' }, groupCaps: [5], assign: [0, 9, -1] });
   eq(weird.types.join(','), 'infantry,infantry,archer', '알 수 없는 병과는 보병으로');
   ok(weird.bought.infantry >= 0 && weird.bought.archer >= 0, '음수·문자 구매 수 정리');
-  ok(weird.assign.every(function (g) { return g >= 0 && g < weird.groupCaps.length; }), '범위 밖 소속 그룹 정리');
+  ok(weird.assign.every(function (g) { return g >= 0 && g < weird.groups; }), '범위 밖 소속 그룹 정리');
+  eq(weird.sharedCap, 5, 'weird: sharedCap 5');
   eq(weird.bought.archer, 1, '시작 지급분(궁수 1)을 뺀 구매 수 보정');
 })();
 
-/* ── 13. 5개 스테이지 밸런스 (헤드리스 시뮬레이션) ── */
+/* ── 13. 자유 곡선 경로: resamplePath (등간격·스무딩) ── */
 (function () {
-  // 13-1. 자연 진행(궁수를 섞어 고용): 5개 스테이지를 순서대로 클리어
-  function spendAll(save, archerRatio) {
+  // 13-1. 사인 곡선 raw → 등간격·스무딩 웨이포인트
+  var raw = [];
+  for (var x = 2; x <= 10; x += 0.05) raw.push({ x: x, y: 5 + 0.9 * Math.sin((x - 2) * 0.9) });
+  var out = Z.resamplePath(raw);
+  ok(out.length >= 15 && out.length <= Z.PATH_MAX_POINTS, '곡선 웨이포인트 수 15~24 (' + out.length + ')');
+  near(out[0].x, 2, 0.03, '시작점 x 보존');
+  near(out[out.length - 1].x, raw[raw.length - 1].x, 0.06, '끝점 x 보존');
+  var dmin = 99, dmax = 0;
+  for (var i = 1; i < out.length; i++) {
+    var d = Math.sqrt(Math.pow(out[i].x - out[i - 1].x, 2) + Math.pow(out[i].y - out[i - 1].y, 2));
+    if (d < dmin) dmin = d;
+    if (d > dmax) dmax = d;
+  }
+  ok(dmin >= 0.38 && dmin <= 0.62, '웨이포인트 간격 최소 ≈ 0.45~0.6 (' + dmin.toFixed(3) + ')');
+  ok(dmax >= 0.42 && dmax <= 0.62, '웨이포인트 간격 최대 ≈ 0.45~0.6 (' + dmax.toFixed(3) + ')');
+  var maxErr = 0;
+  out.forEach(function (p) {
+    var ey = 5 + 0.9 * Math.sin((p.x - 2) * 0.9);
+    maxErr = Math.max(maxErr, Math.abs(p.y - ey));
+  });
+  ok(maxErr < 0.15, '곡선 모양을 따른다 (사인 곡선 최대 오차 ' + maxErr.toFixed(3) + ')');
+
+  // 13-2. 너무 긴 경로는 최대 24점으로 제한
+  var zig = [];
+  for (var z = 0; z < 60; z++) zig.push({ x: 1 + z * 0.25, y: 5 + ((z % 2) ? 1.2 : -1.2) });
+  var o2 = Z.resamplePath(zig);
+  eq(o2.length, Z.PATH_MAX_POINTS, '긴 경로는 최대 24점으로 제한');
+  for (var z2 = 0; z2 < o2.length; z2++) {
+    ok(o2[z2].x >= 0.45 && o2[z2].x <= Z.WORLD.w - 0.45 && o2[z2].y >= 0.45 && o2[z2].y <= Z.WORLD.h - 0.45, '웨이포인트 월드 범위 ' + z2);
+  }
+
+  // 13-3. 월드 밖 좌표는 안쪽으로 클램프
+  var clamped = Z.resamplePath([{ x: -3, y: 50 }, { x: 1, y: 5 }, { x: 20, y: -4 }]);
+  ok(clamped.length >= 2, '클램프 경로 생성');
+  ok(clamped.every(function (p) { return p.x >= 0.44 && p.x <= Z.WORLD.w - 0.44 && p.y >= 0.44 && p.y <= Z.WORLD.h - 0.44; }), '모든 점이 월드 안으로 클램프');
+
+  // 13-4. 짧은 드래그·빈 입력·한 점
+  eq(Z.resamplePath([]).length, 0, '빈 입력 → 빈 배열');
+  eq(Z.resamplePath(null).length, 0, 'null → 빈 배열');
+  var one = Z.resamplePath([{ x: 3, y: 3 }]);
+  eq(one.length, 1, '한 점 → 한 점');
+  var shortDrag = Z.resamplePath([{ x: 3, y: 3 }, { x: 3.1, y: 3.05 }]);
+  eq(shortDrag.length, 1, '아주 짧은 드래그 → 한 점');
+  // 가까운 중복 점은 버린다
+  var dup = Z.resamplePath([{ x: 2, y: 5 }, { x: 2.01, y: 5 }, { x: 2.02, y: 5.01 }, { x: 4, y: 5 }]);
+  ok(dup.length >= 4, '중복 점이 많아도 곡선 생성 (' + dup.length + ')');
+  ok(dup.every(function (p, idx) { return idx === 0 || p.x > dup[idx - 1].x || Math.abs(p.x - dup[idx - 1].x) > 0.1; }), '웨이포인트가 겹치지 않는다');
+
+  // 13-5. 지글거리는 raw를 가볍게 스무딩
+  var jit = [];
+  for (var j = 0; j <= 80; j++) jit.push({ x: 2 + j * 0.1, y: 5 + ((j % 2) ? 0.18 : -0.18) });
+  function roughness(arr) {
+    var s = 0;
+    for (var k = 1; k < arr.length - 1; k++) s += Math.abs(arr[k].y - (arr[k - 1].y + arr[k + 1].y) / 2);
+    return s / (arr.length - 2);
+  }
+  var jout = Z.resamplePath(jit, { smooth: 2 });
+  ok(roughness(jout) < roughness(jit) * 0.25, '스무딩으로 지글거림 감소 (raw ' + roughness(jit).toFixed(3) + ' → ' + roughness(jout).toFixed(3) + ')');
+  var jflat = Z.resamplePath(jit, { smooth: 0 });
+  ok(roughness(jout) < roughness(jflat), 'smooth 2가 smooth 0보다 더 부드럽다');
+
+  // 13-6. 전투에서 곡선 경로를 따라 이동 → 도착 → 자유 공격
+  var curveRaw = [{ x: 1.9, y: 5.0 }];
+  for (var cu = 0; cu <= 30; cu++) {
+    var t = cu / 30;
+    curveRaw.push({ x: 1.9 + t * 9.1, y: 5.0 + Math.sin(t * Math.PI * 2) * 1.1 });
+  }
+  var curve = Z.resamplePath(curveRaw);
+  ok(curve.length >= 15, '곡선 경로 생성 (' + curve.length + '점)');
+  var stCurve = Z.buildStage({
+    id: 140, name: 'curve-walk', hills: [], rivers: [],
+    playerSpawns: [[1.9, 5.0], [1.9, 5.3], [1.9, 5.6]],
+    enemies: [{ name: 'e', count: 1, spawns: [[15.0, 8.8]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var b = Z.createBattle({ stage: stCurve, counts: [makeArmy(3, 0)], plans: [v3plan('move', curve.map(function (p) { return [p.x, p.y]; }))], seed: 3, holdEnabled: true });
+  eq(b.groups[0].waypoints.length, curve.length, '전투 그룹이 곡선 웨이포인트를 그대로 받는다');
+  var maxDev = 0;
+  var arrived = false, movedAny = false;
+  for (var st = 0; st < 60 * 30 && !b.over; st++) {
+    Z.stepBattle(b);
+    for (var ui = 0; ui < b.units.length; ui++) {
+      var u = b.units[ui];
+      if (u.team !== 'player' || !u.alive) continue;
+      if (u.moving) movedAny = true;
+      if (!b.groups[0].arrived) {
+        var best = 99;
+        for (var wi = 0; wi < b.groups[0].waypoints.length; wi++) {
+          var w = b.groups[0].waypoints[wi];
+          var dd = Math.sqrt(Math.pow(u.x - w.x, 2) + Math.pow(u.y - w.y, 2));
+          if (dd < best) best = dd;
+        }
+        if (best > maxDev) maxDev = best;
+      }
+    }
+    if (b.groups[0].arrived) arrived = true;
+  }
+  ok(movedAny, '병사들이 곡선 경로를 따라 움직인다');
+  ok(maxDev < 1.3, '병사들이 곡선 경로 근처를 따라 이동 (최대 이탈 ' + maxDev.toFixed(2) + '칸)');
+  ok(arrived, '곡선 경로를 끝까지 따라 목적지 도착');
+  eq(b.groups[0].order, 'free', '곡선 경로 도착 후 자유 공격');
+  ok(b.winner === 'player', '곡선 경로 전투 승리');
+})();
+
+/* ── 14. 5개 스테이지 밸런스 (헤드리스 시뮬레이션 · v3 랜덤 고용·곡선 경로) ── */
+(function () {
+  /* v3 자연 진행: 병사 랜덤 추가(보병·궁수 50:50)와 공통 정원/그룹 추가를 적당히 쓰고,
+   * 경로는 곡선(리샘플)으로 그려 능선·언덕으로 [어택땅]. */
+  function spendAll(save, rng) {
     var guard = 0;
-    while (guard++ < 200) {
-      var archers = save.types.filter(function (t) { return t === 'archer'; }).length;
-      var wantArcher = archers < Math.round((save.types.length + 1) * archerRatio);
-      if (Z.unitCount(save) < Z.totalCapacity(save)) {
-        var tid = wantArcher ? 'archer' : 'infantry';
-        if (Z.canBuyUnit(save, tid)) { Z.buyUnit(save, tid, 0); continue; }
-        var other = tid === 'archer' ? 'infantry' : 'archer';
-        if (Z.canBuyUnit(save, other)) { Z.buyUnit(save, other, 0); continue; }
-      }
+    while (guard++ < 400) {
+      var cap = Z.totalCapacity(save), n = Z.unitCount(save);
+      var rc = Z.recruitCost(save);
+      if (n < cap && save.gold >= rc) { Z.recruitUnit(save, 0, rng); continue; }
       var cc = Z.capUpgradeCost(save), gc = Z.groupUpgradeCost(save), groups = Z.groupCount(save);
-      if (groups < 2 && save.gold >= gc && (save.gold < cc || cc > gc * 0.8)) { Z.buyGroup(save); continue; }
-      if (save.gold >= cc) {
-        var counts = Z.groupCounts(save), gi = 0;
-        for (var i = 1; i < counts.length; i++) if (counts[i] > counts[gi]) gi = i;
-        Z.buyCap(save, gi); continue;
-      }
       if (groups < 2 && save.gold >= gc) { Z.buyGroup(save); continue; }
+      if (save.gold >= cc) { Z.buyCap(save); continue; }
+      if (groups < 4 && save.gold >= gc) { Z.buyGroup(save); continue; }
       break;
     }
   }
-  var tactic = {
-    1: plan('attack', false, [[12.6, 5.0]]),
-    2: plan('move', true, [[7.5, 4.5]]),
-    3: plan('move', true, [[5.6, 4.5]]),
-    4: plan('attack', false, [[9.2, 3.5]]),
-    5: plan('move', true, [[6.0, 4.5]])
-  };
-  var save = Z.newSave();
-  var rates = {};
-  for (var sid = 1; sid <= 5; sid++) {
-    spendAll(save, 0.3);
-    var groups = Z.groupUnitTypes(save);
-    var plans = Z.plansForStage(save, sid);
-    plans[0] = tactic[sid];
-    rates[sid] = runStage(sid, groups, plans, 100, 60);
-    ok(rates[sid] >= 0.85, '스테이지 ' + sid + ' 자연 진행 승률 ≥ 85% (' + Math.round(rates[sid] * 100) + '%, 병력 ' + Z.unitCount(save) + '명 ' + JSON.stringify(Z.groupCounts(save)) + ')');
-    Z.grantReward(save, sid);
+  function curved(order, pts) {
+    return { order: order, waypoints: Z.resamplePath(pts.map(function (pt) { return { x: pt[0], y: pt[1] }; })) };
   }
-  ok(rates[1] >= 0.95, '스테이지 1은 기본 경로로 편안한 승리 (' + Math.round(rates[1] * 100) + '%)');
+  var tactics = {
+    1: curved('attack', [[2.0, 5.0], [6.0, 4.2], [10.0, 5.4], [12.6, 5.0]]),
+    2: curved('attack', [[2.0, 7.8], [4.2, 6.2], [7.5, 4.5]]),
+    3: curved('attack', [[2.0, 8.2], [3.8, 6.4], [5.6, 4.5]]),
+    4: curved('attack', [[1.9, 4.8], [4.2, 2.8], [9.2, 3.5]]),
+    5: curved('attack', [[2.0, 7.6], [3.6, 6.2], [6.0, 4.5]])
+  };
+  function plansFor(lines, sid) {
+    var t = tactics[sid];
+    var out = [];
+    for (var gi = 0; gi < lines; gi++) {
+      out.push({
+        order: t.order,
+        waypoints: t.waypoints.map(function (w, wi) {
+          var back = gi > 0 ? 0.8 * gi * (wi / Math.max(1, t.waypoints.length - 1)) : 0;
+          return { x: Math.max(0.6, w.x - back), y: w.y };
+        })
+      });
+    }
+    return out;
+  }
 
-  // 13-2. 1스테이지: 시작 편성(보병 3) + 기본 경로
-  var s1 = runStage(1, [['infantry', 'infantry', 'infantry']], [plan('attack', false, [[12.6, 5.0]])], 7, 60);
+  // 14-1. 자연 진행: 5개 스테이지를 순서대로 클리어
+  var trials = 120;
+  var reached = [0, 0, 0, 0, 0], wins = [0, 0, 0, 0, 0];
+  for (var tr = 0; tr < trials; tr++) {
+    var save = Z.newSave();
+    var rng = makeRng(1000 + tr * 131);
+    for (var sid = 1; sid <= 5; sid++) {
+      reached[sid - 1]++;
+      spendAll(save, rng);
+      var groups = Z.groupUnitTypes(save);
+      var b = Z.createBattle({ stageId: sid, counts: groups, plans: plansFor(groups.length, sid), seed: 1000 + tr * 977 + sid * 31 });
+      Z.runBattle(b);
+      if (b.winner === 'player') {
+        wins[sid - 1]++;
+        Z.grantReward(save, sid);
+      } else break;
+    }
+  }
+  var rates = wins.map(function (w, i) { return reached[i] ? w / reached[i] : 0; });
+  ok(rates[0] >= 0.95, '자연 진행 1스테이지 승률 ≥ 95% (' + Math.round(rates[0] * 100) + '%)');
+  ok(rates[1] >= 0.85, '자연 진행 2스테이지 승률 ≥ 85% (' + Math.round(rates[1] * 100) + '%)');
+  ok(rates[2] >= 0.85, '자연 진행 3스테이지 승률 ≥ 85% (' + Math.round(rates[2] * 100) + '%)');
+  ok(rates[3] >= 0.85, '자연 진행 4스테이지 승률 ≥ 85% (' + Math.round(rates[3] * 100) + '%)');
+  ok(rates[4] >= 0.85, '자연 진행 5스테이지 승률 ≥ 85% (' + Math.round(rates[4] * 100) + '%)');
+  ok(reached[4] >= trials * 0.85, '자연 진행으로 5스테이지까지 도달 (' + reached[4] + '/' + trials + ')');
+
+  // 14-2. 1스테이지: 시작 편성(보병 3) + 기본 경로
+  var s1 = runStage(1, [makeArmy(3, 0)], [v3plan('attack', [[12.6, 5.0]])], 7, 60);
   ok(s1 >= 0.95, '1스테이지 시작 보병 3명 기본 경로 ≥ 95% (' + Math.round(s1 * 100) + '%)');
+  var s1c = runStage(1, [makeArmy(3, 0)], [tactics[1]], 7, 60);
+  ok(s1c >= 0.95, '1스테이지 곡선 경로도 ≥ 95% (' + Math.round(s1c * 100) + '%)');
 
-  // 13-3. 2스테이지: 언덕 무브+홀드
-  var hill2 = runStage(2, [['infantry', 'infantry', 'infantry', 'infantry']], [plan('move', true, [[7.5, 4.5]])], 7, 60);
-  ok(hill2 >= 0.85, '2스테이지 4보병 능선 무브+홀드 ≥ 85% (' + Math.round(hill2 * 100) + '%)');
-  var hill2a = runStage(2, [['infantry', 'infantry', 'infantry', 'archer']], [plan('move', true, [[7.5, 4.5]])], 7, 60);
-  ok(hill2a >= 0.85, '2스테이지 3보1궁 능선 무브+홀드 ≥ 85% (' + Math.round(hill2a * 100) + '%)');
+  // 14-3. 2스테이지: 능선으로 경로를 그려 [어택땅] — 기본 경로만으로도 이긴다
+  var hill2 = runStage(2, [makeArmy(4, 0)], [tactics[2]], 7, 60);
+  ok(hill2 >= 0.85, '2스테이지 4보병 능선 어택땅 ≥ 85% (' + Math.round(hill2 * 100) + '%)');
+  var hill2a = runStage(2, [makeArmy(3, 1)], [tactics[2]], 7, 60);
+  ok(hill2a >= 0.85, '2스테이지 3보1궁 능선 어택땅 ≥ 85% (' + Math.round(hill2a * 100) + '%)');
+  var hill2m = runStage(2, [makeArmy(4, 0)], [v3plan('move', tactics[2].waypoints.map(function (w) { return [w.x, w.y]; }))], 7, 60);
+  ok(hill2m >= 0.85, '2스테이지 능선 무브도 ≥ 85% (' + Math.round(hill2m * 100) + '%)');
+  var save2 = Z.newSave(); save2.groups = 1;
+  var def2 = Z.plansForStage(save2, 2);
+  var def2rate = runStage(2, [makeArmy(4, 0)], [def2[0]], 7, 60);
+  ok(def2rate >= 0.85, '2스테이지 기본 경로(그리지 않아도) ≥ 85% (' + Math.round(def2rate * 100) + '%)');
 
-  // 13-4. 3스테이지(강): 언덕+궁수 홀드는 이기고, 정면 돌파는 어렵다
-  var s3hill = runStage(3, [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], [plan('move', true, [[5.6, 4.5]])], 7, 60);
-  ok(s3hill >= 0.85, '3스테이지 4보1궁 언덕 홀드(강 건너 적) ≥ 85% (' + Math.round(s3hill * 100) + '%)');
-  var s3front = runStage(3, [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], [plan('attack', false, [[11.5, 6.0]])], 7, 60);
-  ok(s3front <= 0.5, '3스테이지 정면 돌파는 어렵다 ≤ 50% (' + Math.round(s3front * 100) + '%)');
-  var s3infFront = runStage(3, [['infantry', 'infantry', 'infantry', 'infantry', 'infantry']], [plan('attack', false, [[11.5, 6.0]])], 7, 60);
-  ok(s3infFront <= 0.2, '3스테이지 보병만 정면 돌파는 어렵다 ≤ 20% (' + Math.round(s3infFront * 100) + '%)');
-  var s3infHill = runStage(3, [['infantry', 'infantry', 'infantry', 'infantry', 'infantry']], [plan('move', true, [[5.6, 4.5]])], 7, 60);
-  ok(s3infHill >= 0.8, '3스테이지 보병만이라도 언덕 홀드로는 이긴다 ≥ 80% (' + Math.round(s3infHill * 100) + '%)');
+  // 14-4. 3스테이지(강): 언덕으로 어택땅 + 궁수가 이기고, 보병만·정면 돌파는 어렵다
+  var s3hill = runStage(3, [makeArmy(4, 1)], [tactics[3]], 7, 60);
+  ok(s3hill >= 0.85, '3스테이지 4보1궁 언덕 어택땅 ≥ 85% (' + Math.round(s3hill * 100) + '%)');
+  var s3mix = runStage(3, [makeArmy(3, 2)], [tactics[3]], 7, 60);
+  ok(s3mix >= 0.85, '3스테이지 3보2궁 언덕 어택땅 ≥ 85% (' + Math.round(s3mix * 100) + '%)');
+  var s3inf = runStage(3, [makeArmy(5, 0)], [tactics[3]], 7, 60);
+  ok(s3inf <= 0.2, '3스테이지 보병만으로는 어렵다(궁수 필요) ≤ 20% (' + Math.round(s3inf * 100) + '%)');
+  var s3four = runStage(3, [makeArmy(4, 0)], [tactics[3]], 7, 60);
+  ok(s3four <= 0.2, '3스테이지 4보병(궁수 없음)은 어렵다 ≤ 20% (' + Math.round(s3four * 100) + '%)');
+  var def3rate = runStage(3, [makeArmy(4, 1)], [Z.plansForStage(save2, 3)[0]], 7, 60);
+  ok(def3rate >= 0.85, '3스테이지 기본 경로 ≥ 85% (' + Math.round(def3rate * 100) + '%)');
 
-  // 13-5. 4스테이지: 어린 병력으로는 어렵고, 궁수를 섞은 8명이면 이긴다
-  var noUp4 = runStage(4, [['infantry', 'infantry', 'infantry']], [plan('attack', false, [[9.2, 3.5]])], 7, 30);
+  // 14-5. 4스테이지: 자연 편성(8명 랜덤)이면 이기고, 적은 병력(3·6명)은 어렵다
+  var noUp4 = runStage(4, [makeArmy(3, 0)], [tactics[4]], 7, 30);
   ok(noUp4 <= 0.2, '4스테이지는 시작 병력(3명)으로 어렵다 ≤ 20% (' + Math.round(noUp4 * 100) + '%)');
-  var s4few = runStage(4, [['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'archer']], [plan('attack', false, [[9.2, 3.5]])], 7, 60);
-  ok(s4few <= 0.2, '4스테이지 5보1궁은 어렵다 ≤ 20% (' + Math.round(s4few * 100) + '%)');
-  var s4mix = runStage(4, [['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'archer', 'archer']], [plan('attack', false, [[9.2, 3.5]])], 7, 60);
-  ok(s4mix >= 0.85, '4스테이지 6보2궁 공격 ≥ 85% (' + Math.round(s4mix * 100) + '%)');
+  var s4few = runStage(4, [makeArmy(4, 2)], [tactics[4]], 7, 60);
+  ok(s4few <= 0.2, '4스테이지 6명은 어렵다 ≤ 20% (' + Math.round(s4few * 100) + '%)');
+  var s4a = runStage(4, [makeArmy(4, 4)], [tactics[4]], 7, 60);
+  ok(s4a >= 0.85, '4스테이지 4보4궁 ≥ 85% (' + Math.round(s4a * 100) + '%)');
+  var s4b = runStage(4, [makeArmy(5, 3)], [tactics[4]], 7, 60);
+  ok(s4b >= 0.85, '4스테이지 5보3궁 ≥ 85% (' + Math.round(s4b * 100) + '%)');
+  var s4c = runStage(4, [makeArmy(3, 5)], [tactics[4]], 7, 60);
+  ok(s4c >= 0.85, '4스테이지 3보5궁 ≥ 85% (' + Math.round(s4c * 100) + '%)');
+  var s4def = runStage(4, [makeArmy(4, 4)], [Z.plansForStage(save2, 4)[0]], 7, 60);
+  ok(s4def >= 0.85, '4스테이지 기본 경로 ≥ 85% (' + Math.round(s4def * 100) + '%)');
 
-  // 13-6. 5스테이지(강+언덕): 궁수+언덕 홀드로 이기고, 정면/보병만은 어렵다
-  var s5mix = runStage(5, [['infantry', 'infantry', 'infantry', 'infantry', 'archer', 'archer']], [plan('move', true, [[6.0, 4.5]])], 7, 60);
-  ok(s5mix >= 0.85, '5스테이지 4보2궁 언덕 홀드(강 위 적 궁수) ≥ 85% (' + Math.round(s5mix * 100) + '%)');
-  var s5front = runStage(5, [['infantry', 'infantry', 'infantry', 'infantry', 'archer', 'archer']], [plan('attack', false, [[13.5, 5.4]])], 7, 60);
-  ok(s5front <= 0.3, '5스테이지 정면 돌파는 어렵다 ≤ 30% (' + Math.round(s5front * 100) + '%)');
-  var s5inf = runStage(5, [['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry']], [plan('move', true, [[6.0, 4.5]])], 7, 60);
+  // 14-6. 5스테이지(강+언덕): 궁수 포함 9명이면 이기고, 보병만은 어렵다
+  var s5a = runStage(5, [makeArmy(5, 4)], [tactics[5]], 7, 60);
+  ok(s5a >= 0.8, '5스테이지 5보4궁 강둑 언덕 어택땅 ≥ 80% (' + Math.round(s5a * 100) + '%)');
+  var s5c = runStage(5, [makeArmy(4, 5)], [tactics[5]], 7, 60);
+  ok(s5c >= 0.85, '5스테이지 4보5궁 강둑 언덕 어택땅 ≥ 85% (' + Math.round(s5c * 100) + '%)');
+  var s5d = runStage(5, [makeArmy(3, 6)], [tactics[5]], 7, 60);
+  ok(s5d >= 0.85, '5스테이지 3보6궁 강둑 언덕 어택땅 ≥ 85% (' + Math.round(s5d * 100) + '%)');
+  var s5inf = runStage(5, [makeArmy(8, 0)], [tactics[5]], 7, 60);
   ok(s5inf <= 0.2, '5스테이지는 보병만으로는 어렵다(궁수 필요) ≤ 20% (' + Math.round(s5inf * 100) + '%)');
+  var s5def = runStage(5, [makeArmy(5, 4)], [Z.plansForStage(save2, 5)[0]], 7, 60);
+  ok(s5def >= 0.85, '5스테이지 기본 경로 ≥ 85% (' + Math.round(s5def * 100) + '%)');
 
-  // 13-7. 모든 시뮬레이션이 시간 제한 안에 끝난다(무한 루프 없음)
+  // 14-7. 모든 시뮬레이션이 시간 제한 안에 끝난다(무한 루프 없음)
   var worst = 0;
   for (var t = 0; t < 40; t++) {
-    var b = Z.createBattle({ stageId: 5, counts: [['infantry', 'infantry', 'infantry', 'infantry', 'archer', 'archer']], plans: [plan('move', true, [[6.0, 4.5]])], seed: 900 + t });
-    Z.runBattle(b);
-    ok(b.over, '시드 ' + (900 + t) + ' 전투 종료');
-    if (b.time > worst) worst = b.time;
+    var bb = Z.createBattle({ stageId: 5, counts: [makeArmy(5, 4)], plans: [tactics[5]], seed: 900 + t });
+    Z.runBattle(bb);
+    ok(bb.over, '시드 ' + (900 + t) + ' 전투 종료');
+    if (bb.time > worst) worst = bb.time;
   }
   ok(worst < Z.MAX_BATTLE_SECONDS, '모든 전투가 최대 시간(240초) 안에 종료 (최장 ' + worst.toFixed(1) + '초)');
 })();
 
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v2 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v3 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
-  failures.slice(0, 40).forEach(function (f) { console.log('  ✗ ' + f); });
+  failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);
 }
