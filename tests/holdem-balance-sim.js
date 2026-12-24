@@ -1,7 +1,7 @@
-/* 1인용 홀덤 — 밸런스 시뮬레이터 (v27: 전체 배율 ×0.95 · 5세트 · 총 빚 v25 고정 = 600×N² · v22 옵션 A/B 유지)
+/* 1인용 홀덤 — 밸런스 시뮬레이터 (v28: 세트당 빚 +30% · 전체 배율 ×0.95 · 5세트 · 총 빚 v25 고정 = 600×N² · v22 옵션 A/B 유지)
  * 실행: node tests/holdem-balance-sim.js [easy|normal4|normal|hell|all] [실행수]
  *
- * v27/v22 규칙
+ * v28/v27/v22 규칙
  *  - 배율: stageOdds(stage, K) = floor(K × STAGE_FACTOR_BP[stage] / 100) / 100
  *    K = 그 단계에서 살아 있는(승률 > 0) 핸드 수(1차 미진입 핸드도 K에 포함),
  *    STAGE_FACTOR = [0, 0.95, 0.779, 0.646] (= 기본 [1.00, 0.82, 0.68] × 0.95), BP = [0, 9500, 7790, 6460].
@@ -15,7 +15,7 @@
  *  - K = 1(승리 확정)이면 배율 없음(null) + 자동 리버 정산 — 엔진 그대로.
  *  - 빚(v25 공식, v27 유지): 총 빚 = round(빚 기준액 × max(0.60 × N, 1.2)) = 600 × N² — 빚 기준액(maxOneWin)은
  *    ×0.95 조정 전 1차 배율 N 기준(시작 칩 1,000 × N: 쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩)
- *    = 2,400 / 9,600 / 21,600 / 48,600칩. 1~5세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
+ *    = 2,400 / 9,600 / 21,600 / 48,600칩. 1~5세트를 세트마다 +30%(REPAY_GROWTH = 1.30, v28)씩 등비 배분하고
  *    5세트에 잔차를 더해 합계 = 총 빚. (엔진 repaymentSchedule·targetTotalDebt 그대로 사용)
  *
  * 검증 전략
@@ -390,7 +390,7 @@ if (require.main === module) {
   var modes = arg === 'all' ? ['easy', 'normal4', 'normal', 'hell'] : [arg];
   var runs = process.argv[3] ? Number(process.argv[3]) : 200;
 
-  console.log('1인용 홀덤 v27 — 밸런스 시뮬레이션 (5세트, 전체 배율 ×0.95)');
+  console.log('1인용 홀덤 v28 — 밸런스 시뮬레이션 (5세트, 전체 배율 ×0.95, 세트당 빚 +30%)');
   console.log('시작 칩 ' + START + ' · 5게임 = 1세트 · ' + E.SETS + '세트 상환 · 한 판 베팅 핸드 상한 floor(N/2)');
   console.log('옵션 A: 2·3차 추가 베팅은 1차(프리플랍)에 베팅해 진입한 핸드에만 허용 — 1차 미진입 핸드는 살아 있어도 엔진이 거절');
   console.log('옵션 B: 단계 계수(1차/2차/3차): ' + E.STAGE_FACTOR.slice(1).join('/') +
