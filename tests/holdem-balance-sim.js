@@ -1,4 +1,4 @@
-/* 1인용 홀덤 — 밸런스 시뮬레이터 (v24: 5세트 · 총 빚 = 1승 최대금액 × max(0.4×N, 1.2) · v22 옵션 A/B 유지)
+/* 1인용 홀덤 — 밸런스 시뮬레이터 (v25: 5세트 · 총 빚 = 1승 최대금액 × max(0.6×N, 1.2) = 600×N² · v22 옵션 A/B 유지)
  * 실행: node tests/holdem-balance-sim.js [easy|normal4|normal|hell|all] [실행수]
  *
  * v22 규칙
@@ -13,9 +13,9 @@
  *  - 한 판 베팅 핸드 상한 maxBetHands(n) = floor(n/2) (쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4) 유지 —
  *    1차 계수가 1.00이어도 50% 한도 때문에 전 핸드 분산(무위험 양방) 불가.
  *  - K = 1(승리 확정)이면 배율 없음(null) + 자동 리버 정산 — 엔진 그대로.
- *  - 빚(v24 공식): 총 빚 = round(1승 최대금액 × max(0.40 × N, 1.2)) — 1승 최대금액 = 시작 칩 1,000 × 1차 배율
+ *  - 빚(v25 공식): 총 빚 = round(1승 최대금액 × max(0.60 × N, 1.2)) = 600 × N² — 1승 최대금액 = 시작 칩 1,000 × 1차 배율
  *    (쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩)
- *    = 2,400 / 6,400 / 14,400 / 32,400칩. 1~5세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
+ *    = 2,400 / 9,600 / 21,600 / 48,600칩. 1~5세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
  *    5세트에 잔차를 더해 합계 = 총 빚. (엔진 repaymentSchedule·targetTotalDebt 그대로 사용)
  *
  * 검증 전략
@@ -390,7 +390,7 @@ if (require.main === module) {
   var modes = arg === 'all' ? ['easy', 'normal4', 'normal', 'hell'] : [arg];
   var runs = process.argv[3] ? Number(process.argv[3]) : 200;
 
-  console.log('1인용 홀덤 v24 — 밸런스 시뮬레이션 (5세트)');
+  console.log('1인용 홀덤 v25 — 밸런스 시뮬레이션 (5세트)');
   console.log('시작 칩 ' + START + ' · 5게임 = 1세트 · ' + E.SETS + '세트 상환 · 한 판 베팅 핸드 상한 floor(N/2)');
   console.log('옵션 A: 2·3차 추가 베팅은 1차(프리플랍)에 베팅해 진입한 핸드에만 허용 — 1차 미진입 핸드는 살아 있어도 엔진이 거절');
   console.log('옵션 B: 단계 계수(1차/2차/3차): ' + E.STAGE_FACTOR.slice(1).map(function (f) { return f.toFixed(2); }).join('/') +

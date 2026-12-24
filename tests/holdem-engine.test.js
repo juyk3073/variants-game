@@ -1603,8 +1603,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
   /* 17-6. 캐시 쿼리 v=19 (v19에서 올림) */
-  ok(/style\.css\?v=24/.test(htmlFile), 'index.html style.css?v=24');
-  ok(/script\.js\?v=24/.test(htmlFile), 'index.html script.js?v=24');
+  ok(/style\.css\?v=25/.test(htmlFile), 'index.html style.css?v=25');
+  ok(/script\.js\?v=25/.test(htmlFile), 'index.html script.js?v=25');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1617,8 +1617,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
   /* 18-1. 캐시 쿼리 v=19 + BGM 파일 */
-  ok(/style\.css\?v=24/.test(htmlFile), 'index.html style.css?v=24');
-  ok(/script\.js\?v=24/.test(htmlFile), 'index.html script.js?v=24');
+  ok(/style\.css\?v=25/.test(htmlFile), 'index.html style.css?v=25');
+  ok(/script\.js\?v=25/.test(htmlFile), 'index.html script.js?v=25');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1752,7 +1752,7 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=24/.test(htmlFile) && /script\.js\?v=24/.test(htmlFile), 'index.html 캐시 쿼리 v=24');
+  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'index.html 캐시 쿼리 v=25');
   eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
@@ -2065,7 +2065,7 @@ group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매�
   ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
     'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
   ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
-  ok(/style\.css\?v=24/.test(htmlFile) && /script\.js\?v=24/.test(htmlFile), 'v18: 캐시 쿼리 v=24');
+  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'v18: 캐시 쿼리 v=25');
 })();
 
 /* ------------------------------------ 21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21) */
@@ -2215,22 +2215,22 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     eq(E.placeBet(g3, other3, 10), 0, 'v22: 남은 슬롯이 있어도 1차 미진입 핸드는 차단');
   }
 
-  /* 21-7. v24 빚 공식 — 총 빚 = 1승 최대금액 × max(0.4 × N, 1.2), 세트마다 +20% 등비 배분 (5세트 합계 = 총 빚) */
+  /* 21-7. v25 빚 공식 — 총 빚 = 1승 최대금액 × max(0.6 × N, 1.2) = 600 × N², 세트마다 +20% 등비 배분 (5세트 합계 = 총 빚) */
   eq(E.REPAY_BASE, undefined, 'v21: REPAY_BASE 하드코딩 제거 — 공식으로 계산');
   ok(Math.abs(E.geomSum(10, 1.2) - 25.958682112) < 1e-6, 'v21: Σ 1.2^i (i=0..9) = 25.958682112');
   ok(Math.abs(E.geomSum(5, 1.2) - 7.4416) < 1e-6, 'v24: Σ 1.2^i (i=0..4) = 7.4416');
   eq(E.DIFFICULTY_KEYS.map(function (k) { return E.maxOneWin(k); }), [2000, 4000, 6000, 9000],
     'v22: 1승 최대금액 = 시작 칩 × 1차 배율 = 2,000 / 4,000 / 6,000 / 9,000');
-  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.targetTotalDebt(k); }), [2400, 6400, 14400, 32400],
-    'v24: 총 빚 = 1승 최대금액 × max(0.4 × N, 1.2) = 2,400 / 6,400 / 14,400 / 32,400');
-  eq(E.repaymentSchedule('easy'), [325, 385, 465, 555, 670], 'v24 쉬움 상환표 (총 2,400, 1승 최대 2,000 ×1.2)');
-  eq(E.repaymentSchedule('normal4'), [860, 1030, 1240, 1485, 1785], 'v24 보통 상환표 (총 6,400, 1승 최대 4,000 ×1.6)');
-  eq(E.repaymentSchedule('normal'), [1935, 2320, 2785, 3345, 4015], 'v24 어려움 상환표 (총 14,400, 1승 최대 6,000 ×2.4)');
-  eq(E.repaymentSchedule('hell'), [4355, 5225, 6270, 7525, 9025], 'v24 매우 어려움 상환표 (총 32,400, 1승 최대 9,000 ×3.6)');
-  eq(E.totalDebt('easy'), 2400, 'v24: 쉬움 총 빚 2,400칩');
-  eq(E.totalDebt('normal4'), 6400, 'v24: 보통 총 빚 6,400칩');
-  eq(E.totalDebt('normal'), 14400, 'v24: 어려움 총 빚 14,400칩');
-  eq(E.totalDebt('hell'), 32400, 'v24: 매우 어려움 총 빚 32,400칩');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.targetTotalDebt(k); }), [2400, 9600, 21600, 48600],
+    'v25: 총 빚 = 1승 최대금액 × max(0.6 × N, 1.2) = 2,400 / 9,600 / 21,600 / 48,600');
+  eq(E.repaymentSchedule('easy'), [325, 385, 465, 555, 670], 'v25 쉬움 상환표 (총 2,400, 1승 최대 2,000 ×1.2)');
+  eq(E.repaymentSchedule('normal4'), [1290, 1550, 1860, 2230, 2670], 'v25 보통 상환표 (총 9,600, 1승 최대 4,000 ×2.4)');
+  eq(E.repaymentSchedule('normal'), [2905, 3485, 4180, 5015, 6015], 'v25 어려움 상환표 (총 21,600, 1승 최대 6,000 ×3.6)');
+  eq(E.repaymentSchedule('hell'), [6530, 7835, 9405, 11285, 13545], 'v25 매우 어려움 상환표 (총 48,600, 1승 최대 9,000 ×5.4)');
+  eq(E.totalDebt('easy'), 2400, 'v25: 쉬움 총 빚 2,400칩');
+  eq(E.totalDebt('normal4'), 9600, 'v25: 보통 총 빚 9,600칩');
+  eq(E.totalDebt('normal'), 21600, 'v25: 어려움 총 빚 21,600칩');
+  eq(E.totalDebt('hell'), 48600, 'v25: 매우 어려움 총 빚 48,600칩');
   ok(E.totalDebt('easy') < E.totalDebt('normal4') && E.totalDebt('normal4') < E.totalDebt('normal') &&
      E.totalDebt('normal') < E.totalDebt('hell'), 'v21: 난이도 순(쉬움 < 보통 < 어려움 < 매우 어려움) 빚 총액 상승');
   ok(E.REPAY_GROWTH === 1.20, 'v21: 세트마다 상환액 증가율 1.20 (+20%)');
@@ -2239,9 +2239,10 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     var oneWin = E.maxOneWin(k);
     var sched = E.repaymentSchedule(k);
     var total = E.totalDebt(k);
-    eq(total, Math.round(oneWin * Math.max(E.TOTAL_DEBT_RATIO * N, E.TOTAL_DEBT_MIN_MULT)), 'v24 ' + k + ': 총 빚 = round(1승 최대금액 × max(0.4 × ' + N + ', 1.2)) = ' + total);
-    eq(sched.length, 5, 'v24 ' + k + ': 상환표는 5세트');
-    eq(sched.reduce(function (a, b) { return a + b; }, 0), total, 'v24 ' + k + ': 5세트 상환표 합계 = 총 빚 (정확히 일치)');
+    eq(total, Math.round(oneWin * Math.max(E.TOTAL_DEBT_RATIO * N, E.TOTAL_DEBT_MIN_MULT)), 'v25 ' + k + ': 총 빚 = round(1승 최대금액 × max(0.6 × ' + N + ', 1.2)) = ' + total);
+    eq(total, 600 * N * N, 'v25 ' + k + ': 총 빚 = 600 × N² = ' + (600 * N * N));
+    eq(sched.length, 5, 'v25 ' + k + ': 상환표는 5세트');
+    eq(sched.reduce(function (a, b) { return a + b; }, 0), total, 'v25 ' + k + ': 5세트 상환표 합계 = 총 빚 (정확히 일치)');
     var inc = true, near = true;
     for (var i = 1; i < sched.length; i++) if (sched[i] <= sched[i - 1]) inc = false;
     for (var j = 1; j < sched.length - 1; j++) {
@@ -2276,13 +2277,13 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v22: 도움말·함수에 1·2·3차 계수 값 안내');
   ok(scriptSrc.indexOf('예) 어려움 6쌍 1차 ×6.00 → 플랍 4핸드 생존 2차 ×3.28 → 턴 3핸드 생존 3차 ×2.04') >= 0,
     'v22: 시작 화면에 6쌍 예시 배율 (×6.00 → ×3.28 → ×2.04)');
-  ok(scriptSrc.indexOf('총 빚 = 1승 최대금액 × max(0.4 × N, 1.2)') >= 0 && scriptSrc.indexOf('1승 최대금액 = 시작 칩 1,000 × 1차 배율') >= 0,
-    'v24: 시작 화면·도움말에 총 빚 = 1승 최대금액 × max(0.4 × N, 1.2) 공식 기준');
+  ok(scriptSrc.indexOf('총 빚 = 1승 최대금액 × max(0.6 × N, 1.2)') >= 0 && scriptSrc.indexOf('1승 최대금액 = 시작 칩 1,000 × 1차 배율') >= 0,
+    'v25: 시작 화면·도움말에 총 빚 = 1승 최대금액 × max(0.6 × N, 1.2) 공식 기준');
   ok(scriptSrc.indexOf('난이도별 5세트 빚 상환액') >= 0 && scriptSrc.indexOf('fmtDebtTable') >= 0 &&
      scriptSrc.indexOf('fmtDebtScheduleTable') >= 0, 'v24: 시작 화면·도움말에 난이도별 5세트 상환액 표기');
   ok(E.fmtDebtScheduleTable().indexOf('쉬움(2쌍) 325 → 385 → 465 → 555 → 670 (총 2,400칩)') >= 0 &&
-     E.fmtDebtScheduleTable().indexOf('매우 어려움(9쌍) 4,355 → 5,225 → 6,270 → 7,525 → 9,025 (총 32,400칩)') >= 0,
-    'v24: 상환액 표시 함수가 1~5세트와 총액을 표시');
+     E.fmtDebtScheduleTable().indexOf('매우 어려움(9쌍) 6,530 → 7,835 → 9,405 → 11,285 → 13,545 (총 48,600칩)') >= 0,
+    'v25: 상환액 표시 함수가 1~5세트와 총액을 표시');
   ok(scriptSrc.indexOf('20%씩') >= 0, 'v21: 세트마다 20% 상환액 상승 안내');
   ok(scriptSrc.indexOf('이번 판 최대 ') >= 0 && scriptSrc.indexOf('핸드까지 베팅 가능') >= 0,
     'v21: 한도 안내 문구');
@@ -2294,7 +2295,7 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v21: 옛 고정 배율표·배지·규칙 문구 제거');
   ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0 && htmlFile.indexOf('핸드 수 K × 단계 계수') >= 0 &&
      htmlFile.indexOf('탈락 핸드는 K에서 빠져') >= 0, 'v21: index.html 메타 설명에 50% 한도·생존 K 유동 배율');
-  ok(/style\.css\?v=24/.test(htmlFile) && /script\.js\?v=24/.test(htmlFile), 'v24: 캐시 쿼리 v=24');
+  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'v24: 캐시 쿼리 v=25');
   ok(/\.bet-count\s*\{/.test(css) && /\.bet-count\.full\s*\{/.test(css),
     'v21 CSS: .bet-count · .bet-count.full');
   ok(/\.bet-cap-note\s*\{/.test(css) && /\.bet-row\.capped\s+\.bet-btn\s*\{/.test(css),
@@ -2631,13 +2632,13 @@ group('23. v22 옵션 A — 2·3차 추가 베팅은 1차 진입 핸드만 · 1�
   ok(scriptSrc.indexOf('×1.00 × K') >= 0 && scriptSrc.indexOf('×0.82 × K') >= 0 && scriptSrc.indexOf('×0.68 × K') >= 0,
     'v22: 시작 화면에 ×1.00 × K · ×0.82 × K · ×0.68 × K');
   ok(scriptSrc.indexOf('쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩') >= 0 &&
-     scriptSrc.indexOf('총 빚 = 쉬움 2,400 · 보통 6,400 · 어려움 14,400 · 매우 어려움 32,400칩') >= 0,
-    'v24: 시작 화면·도움말에 1승 최대금액·총 빚 숫자 (5세트 기준)');
+     scriptSrc.indexOf('총 빚 = 쉬움 2,400 · 보통 9,600 · 어려움 21,600 · 매우 어려움 48,600칩') >= 0,
+    'v25: 시작 화면·도움말에 1승 최대금액·총 빚 숫자 (5세트 기준)');
   ok(htmlFile.indexOf('1차(프리플랍)에 베팅해 진입한 핸드에만') >= 0 &&
      htmlFile.indexOf('1차 1.00 · 2차 0.82 · 3차 0.68') >= 0 &&
-     htmlFile.indexOf('총 빚 2,400~32,400칩') >= 0,
-    'v22: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
-  ok(/style\.css\?v=24/.test(htmlFile) && /script\.js\?v=24/.test(htmlFile), 'v24: index.html 캐시 ?v=24');
+     htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0,
+    'v25: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
+  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'v24: index.html 캐시 ?v=25');
 })();
 
 /* --------------------------------- 24. v23 이름·스토리·엔딩 컷신 */
@@ -2659,7 +2660,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(hud.indexOf('HOLDEM') < 0, 'HUD에 옛 HOLDEM 브랜드 없음');
   ok(scriptSrc.indexOf('홀덤 다중 핸드') < 0, 'script.js에 옛 이름 없음');
   ok(scriptSrc.indexOf('1인용 홀덤<em>') >= 0 && scriptSrc.indexOf('“사기라며? 그럼 혼자 해 봐”') >= 0, '시작 화면 제목 + 태그라인');
-  ok(/style\.css\?v=24/.test(htmlFile) && /script\.js\?v=24/.test(htmlFile), 'index.html 캐시 v=24');
+  ok(/style\.css\?v=25/.test(htmlFile) && /script\.js\?v=25/.test(htmlFile), 'index.html 캐시 v=25');
   ok(/class="story-root" id="story"/.test(htmlFile), 'index.html에 #story 스토리 오버레이');
 
   /* 24-2. 오프닝 4컷 — 확정 대사 */
@@ -2674,7 +2675,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(op[3].sub.indexOf('+20%') >= 0, '오프닝 4컷: 세트마다 +20%');
   ok(op[3].debt === true, '오프닝 4컷: 빚 금액 상세');
   var opHtml = E.storySceneHtml('opening', 3);
-  ok(opHtml.indexOf('2,400칩') >= 0 && opHtml.indexOf('6,400칩') >= 0 && opHtml.indexOf('14,400칩') >= 0 && opHtml.indexOf('32,400칩') >= 0, '오프닝 4컷 빚 금액 2,400/6,400/14,400/32,400칩 (v24 5세트)');
+  ok(opHtml.indexOf('2,400칩') >= 0 && opHtml.indexOf('9,600칩') >= 0 && opHtml.indexOf('21,600칩') >= 0 && opHtml.indexOf('48,600칩') >= 0, '오프닝 4컷 빚 금액 2,400/9,600/21,600/48,600칩 (v25 60% 통일)');
   ok(opHtml.indexOf('건너뛰기') >= 0 && /data-story="skip"/.test(opHtml), '컷신 우측 상단 건너뛰기 버튼');
   ok(opHtml.indexOf('<svg class="story-svg"') >= 0, '컷마다 SVG 일러스트');
   ok(opHtml.indexOf('4 / 4') >= 0, '컷 번호 4 / 4');
@@ -2747,7 +2748,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   /* 24-7. v22 규칙·수치 보존 */
   eq(E.STAGE_FACTOR.slice(1), [1.00, 0.82, 0.68], 'v22 보존: STAGE_FACTOR');
   eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].hands; }), [2, 4, 6, 9], 'v22 보존: 2·4·6·9쌍');
-  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }), [2400, 6400, 14400, 32400], 'v24: 총 빚 2,400/6,400/14,400/32,400칩 (5세트)');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }), [2400, 9600, 21600, 48600], 'v25: 총 빚 2,400/9,600/21,600/48,600칩 (5세트)');
   eq(E.maxBetHands(2), 1, 'v22 보존: maxBetHands(2)=1');
   eq(E.maxBetHands(4), 2, 'v22 보존: maxBetHands(4)=2');
   eq(E.maxBetHands(6), 3, 'v22 보존: maxBetHands(6)=3');
@@ -2779,14 +2780,14 @@ group('25. v24 — 5세트 전환 · 스토리 이전/다음 내비게이션 · 
   /* 25-1. 총 세트 5 · 게임당 5게임 */
   eq(E.SETS, 5, 'v24: 총 세트 수 = 5');
   eq(E.GAMES_PER_SET, 5, 'v24: 한 세트 = 5게임');
-  eq(E.TOTAL_DEBT_RATIO, 0.40, 'v24: 총 빚 비율 상수 0.40');
+  eq(E.TOTAL_DEBT_RATIO, 0.60, 'v25: 총 빚 비율 상수 0.60 (모든 난이도 통일)');
   eq(E.TOTAL_DEBT_MIN_MULT, 1.2, 'v24: 총 빚 하한 배수 1.2 (쉬움 보정)');
   ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
     var N = E.DIFFICULTIES[k].hands;
     var total = E.totalDebt(k);
     var sched = E.repaymentSchedule(k);
     eq(sched.length, 5, 'v24 ' + k + ': 상환표 5줄');
-    eq(total, Math.round(E.maxOneWin(k) * Math.max(0.4 * N, 1.2)), 'v24 ' + k + ': 총 빚 공식');
+    eq(total, Math.round(E.maxOneWin(k) * Math.max(0.6 * N, 1.2)), 'v25 ' + k + ': 총 빚 공식 (0.6 × N)');
     ok(total > E.maxOneWin(k), 'v24 ' + k + ': 총 빚 > 1승 최대금액 (첫 판 올인 1승 존버 불가)');
     var g = E.createGame({ difficulty: k, seed: 'v24-sets-' + k, samples: 200 });
     var snap = E.snapshot(g);
@@ -2904,6 +2905,54 @@ group('25. v24 — 5세트 전환 · 스토리 이전/다음 내비게이션 · 
   ok(/@keyframes story-cut-back-in/.test(css) && /@keyframes story-cut-back-out/.test(css) && /\.story-scene\.dir-back\s*\{/.test(css), 'v24 CSS: 이전 컷 역방향 전환');
   ok(/\.story-actions\.single\s*\{/.test(css) && /\.story-open\s+\.so-count\s*\{/.test(css), 'v24 CSS: 단일 버튼 행 · 도감 카운트 pill');
   ok(/\.ending-list\s*\{/.test(css) && /\.ending-card\s*\{/.test(css) && /\.ending-card\.on\s*\{/.test(css) && /\.ending-card\.locked\s*\{/.test(css) && /\.ending-go\s*\{/.test(css) && /\.ending-count\s*\{/.test(css), 'v24 CSS: 엔딩 도감 카드(해금/잠금/다시 보기/카운트)');
+})();
+
+/* ------------------------------------------- 26. v25 총 빚 60% 통일 · 캐시 v=25 */
+group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · 캐시 v=25');
+(function () {
+  var fs = require('fs');
+  var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
+  var scriptSrc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'script.js'), 'utf8');
+
+  eq(E.TOTAL_DEBT_RATIO, 0.60, 'v25: 모든 난이도 총 빚 비율 0.60 통일');
+  eq(E.TOTAL_DEBT_MIN_MULT, 1.2, 'v25: 총 빚 하한 1.2 유지 (쉬움 0.6×2=1.2 와 동일)');
+  eq(E.SETS, 5, 'v25: 총 세트 5 유지');
+  eq(E.GAMES_PER_SET, 5, 'v25: 한 세트 5게임 유지');
+  eq(E.REPAY_GROWTH, 1.20, 'v25: 세트마다 +20% 유지');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].hands; }), [2, 4, 6, 9], 'v25: 쌍 수 2·4·6·9 유지');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }), [2400, 9600, 21600, 48600],
+    'v25: 총 빚 쉬움 2,400 · 보통 9,600 · 어려움 21,600 · 매우 어려움 48,600칩');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }),
+    E.DIFFICULTY_KEYS.map(function (k) { var N = E.DIFFICULTIES[k].hands; return 600 * N * N; }),
+    'v25: 총 빚 = 600 × N² (v22 10세트 총 빚의 60%)');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k) / E.maxOneWin(k); }), [1.2, 2.4, 3.6, 5.4],
+    'v25: 총 빚 / 1승 최대금액 = 0.6 × N = 1.2 / 2.4 / 3.6 / 5.4');
+  eq(E.repaymentSchedule('easy'), [325, 385, 465, 555, 670], 'v25 쉬움 상환표');
+  eq(E.repaymentSchedule('normal4'), [1290, 1550, 1860, 2230, 2670], 'v25 보통 상환표');
+  eq(E.repaymentSchedule('normal'), [2905, 3485, 4180, 5015, 6015], 'v25 어려움 상환표');
+  eq(E.repaymentSchedule('hell'), [6530, 7835, 9405, 11285, 13545], 'v25 매우 어려움 상환표');
+  E.DIFFICULTY_KEYS.forEach(function (k) {
+    var sched = E.repaymentSchedule(k);
+    var total = E.totalDebt(k);
+    eq(sched.length, 5, 'v25 ' + k + ': 상환표 5세트');
+    eq(sched.reduce(function (a, b) { return a + b; }, 0), total, 'v25 ' + k + ': 상환표 합계 = 총 빚');
+    ok(total > E.maxOneWin(k), 'v25 ' + k + ': 총 빚 > 1승 최대금액 (D 전략 0% 조건)');
+    ok(sched[4] >= sched[0] * 2, 'v25 ' + k + ': 마지막 세트 ≥ 첫 세트 ×2');
+    eq(E.repaymentForSet(1, k), sched[0], 'v25 ' + k + ': 1세트 상환액 = 상환표 첫 값');
+    eq(E.repaymentForSet(5, k), sched[4], 'v25 ' + k + ': 5세트 상환액 = 상환표 마지막 값');
+  });
+
+  /* v24 기능은 그대로 */
+  eq([1, 2, 3, 4, 5].map(E.endingChapterForBankrupt), ['bankrupt', 'bankrupt', 'bankrupt', 'late', 'late'], 'v25 보존: 4~5세트 막판 파산');
+  eq(E.ENDINGS_KEY, 'holdemBettor.endingsUnlocked.v1', 'v25 보존: 엔딩 도감 키');
+  eq(E.STAGE_FACTOR.slice(1), [1.00, 0.82, 0.68], 'v25 보존: 단계 계수');
+
+  /* 문구·캐시 v=25 */
+  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v25') >= 0, 'v25: script.js 헤더 버전 v25');
+  ok(scriptSrc.indexOf('v25: 총 빚 비율을 모든 난이도 60%로 통일') >= 0, 'v25: script.js 변경 주석');
+  ok(scriptSrc.indexOf('max(0.6 × N, 1.2)') >= 0, 'v25: 도움말 공식 max(0.6 × N, 1.2)');
+  ok(htmlFile.indexOf('style.css?v=25') >= 0 && htmlFile.indexOf('script.js?v=25') >= 0, 'v25: index.html 캐시 ?v=25');
+  ok(htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0, 'v25: index.html 메타 설명 총 빚 범위 2,400~48,600칩');
 })();
 
 /* ------------------------------------------------------------ 요약 */
