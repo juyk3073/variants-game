@@ -185,8 +185,8 @@ group('3. 승률 계산');
   eq(dead[0], 0, '상대가 로열 플러시를 완성하면 3-4 핸드는 승률 0');
 })();
 
-/* ------------------------------------------- 4. 유동 공통 배율 (v22, K × 단계 계수 1.00/0.82/0.68) */
-group('4. 유동 공통 배율 — 생존 핸드 수 K × 단계 계수 1.00/0.82/0.68(내림) · 양방 불가능');
+/* ------------------------------------------- 4. 유동 공통 배율 (v27, K × 단계 계수 0.95/0.779/0.646) */
+group('4. 유동 공통 배율 — 생존 핸드 수 K × 단계 계수 0.95/0.779/0.646(내림, 전체 ×0.95) · 양방 불가능');
 (function () {
   var KEYS = ['easy', 'normal4', 'normal', 'hell'];
   eq(E.DIFFICULTY_KEYS, KEYS, '난이도 키 순서 (easy·normal4·normal·hell)');
@@ -194,56 +194,62 @@ group('4. 유동 공통 배율 — 생존 핸드 수 K × 단계 계수 1.00/0.8
   eq(typeof E.FIXED_ODDS, 'undefined', 'v21: v20 난이도×단계 고정 배율표 FIXED_ODDS 제거');
   eq(typeof E.ODDS_FLOOR, 'undefined', 'v21: 배율 하한(ODDS_FLOOR) 없음');
 
-  /* v22 옵션 B: 단계 계수 1.00 / 0.82 / 0.68 */
+  /* v27: 기본 단계 계수 [1.00, 0.82, 0.68] × 0.95 = [0.95, 0.779, 0.646] */
   var F = E.STAGE_FACTOR;
-  ok(Array.isArray(F) && F.length === 4 && F[0] === 0, 'v22: STAGE_FACTOR[0]=0 과 1~3차 계수');
-  eq(F.slice(1), [1.00, 0.82, 0.68], 'v22: STAGE_FACTOR = [0, 1.00, 0.82, 0.68]');
-  eq(E.STAGE_FACTOR_PCT, [0, 100, 82, 68], 'v22: 정수 백분율 [0, 100, 82, 68]');
-  ok(F[1] > F[2] && F[2] > F[3], 'v22: 1차 > 2차 > 3차 계수 (' + F.slice(1).join(' > ') + ')');
-  ok(Math.round((F[1] - F[2]) * 100) >= 18 && Math.round((F[2] - F[3]) * 100) >= 14, 'v22: 계수 격차 확대 (1차−2차 0.18 · 2차−3차 0.14)');
+  var BF = E.BASE_STAGE_FACTOR;
+  ok(Array.isArray(F) && F.length === 4 && F[0] === 0, 'v27: STAGE_FACTOR[0]=0 과 1~3차 계수');
+  eq(F.slice(1), [0.95, 0.779, 0.646], 'v27: STAGE_FACTOR = [0, 0.95, 0.779, 0.646]');
+  eq(E.STAGE_FACTOR_BP, [0, 9500, 7790, 6460], 'v27: 1/10000 정수 계수 [0, 9500, 7790, 6460]');
+  eq(E.PAYOUT_SCALE, 0.95, 'v27: 전체 배율 ×0.95 (PAYOUT_SCALE = 0.95)');
+  eq(BF.slice(1), [1.00, 0.82, 0.68], 'v27: 기본 단계 계수 [1.00, 0.82, 0.68]');
+  ok([1, 2, 3].every(function (s) { return Math.abs(F[s] - BF[s] * E.PAYOUT_SCALE) < 1e-12; }), 'v27: STAGE_FACTOR = 기본 계수 × 0.95');
+  ok(F[1] > F[2] && F[2] > F[3], 'v27: 1차 > 2차 > 3차 계수 (' + F.slice(1).join(' > ') + ')');
+  ok(Math.round((F[1] - F[2]) * 100) >= 17 && Math.round((F[2] - F[3]) * 100) >= 13, 'v27: 계수 격차 (1차−2차 0.171 · 2차−3차 0.133)');
 
   /* K × 계수 내림 공식 — 부동소수 오차 없이 정확한 소수 둘째 자리 */
-  eq(E.stageOdds(1, 2), 2, 'v22: stageOdds(1차, K=2) = 2.00');
-  eq(E.stageOdds(1, 4), 4, 'v22: stageOdds(1차, K=4) = 4.00');
-  eq(E.stageOdds(1, 6), 6, 'v22: stageOdds(1차, K=6) = 6.00');
-  eq(E.stageOdds(1, 9), 9, 'v22: stageOdds(1차, K=9) = 9.00');
-  eq(E.stageOdds(2, 3), 2.46, 'v22: stageOdds(2차, K=3) = 2.46 (3×0.82)');
-  eq(E.stageOdds(2, 4), 3.28, 'v22: stageOdds(2차, K=4) = 3.28');
-  eq(E.stageOdds(2, 6), 4.92, 'v22: stageOdds(2차, K=6) = 4.92');
-  eq(E.stageOdds(2, 9), 7.38, 'v22: stageOdds(2차, K=9) = 7.38');
-  eq(E.stageOdds(3, 2), 1.36, 'v22: stageOdds(3차, K=2) = 1.36 (하한 없음)');
-  eq(E.stageOdds(3, 3), 2.04, 'v22: stageOdds(3차, K=3) = 2.04');
-  eq(E.stageOdds(3, 4), 2.72, 'v22: stageOdds(3차, K=4) = 2.72');
-  eq(E.stageOdds(3, 5), 3.40, 'v22: stageOdds(3차, K=5) = 3.40');
-  eq(E.stageOdds(3, 6), 4.08, 'v22: stageOdds(3차, K=6) = 4.08');
-  eq(E.stageOdds(3, 9), 6.12, 'v22: stageOdds(3차, K=9) = 6.12');
+  eq(E.stageOdds(1, 2), 1.9, 'v27: stageOdds(1차, K=2) = 1.90 (2×0.95)');
+  eq(E.stageOdds(1, 4), 3.8, 'v27: stageOdds(1차, K=4) = 3.80 (4×0.95)');
+  eq(E.stageOdds(1, 6), 5.7, 'v27: stageOdds(1차, K=6) = 5.70 (6×0.95)');
+  eq(E.stageOdds(1, 9), 8.55, 'v27: stageOdds(1차, K=9) = 8.55 (9×0.95)');
+  eq(E.stageOdds(2, 3), 2.33, 'v27: stageOdds(2차, K=3) = 2.33 (3×0.779 내림)');
+  eq(E.stageOdds(2, 4), 3.11, 'v27: stageOdds(2차, K=4) = 3.11 (4×0.779 내림)');
+  eq(E.stageOdds(2, 6), 4.67, 'v27: stageOdds(2차, K=6) = 4.67 (6×0.779 내림)');
+  eq(E.stageOdds(2, 9), 7.01, 'v27: stageOdds(2차, K=9) = 7.01 (9×0.779 내림)');
+  eq(E.stageOdds(3, 2), 1.29, 'v27: stageOdds(3차, K=2) = 1.29 (하한 없음)');
+  eq(E.stageOdds(3, 3), 1.93, 'v27: stageOdds(3차, K=3) = 1.93 (3×0.646 내림)');
+  eq(E.stageOdds(3, 4), 2.58, 'v27: stageOdds(3차, K=4) = 2.58 (4×0.646 내림)');
+  eq(E.stageOdds(3, 5), 3.23, 'v27: stageOdds(3차, K=5) = 3.23 (5×0.646 내림)');
+  eq(E.stageOdds(3, 6), 3.87, 'v27: stageOdds(3차, K=6) = 3.87 (6×0.646 내림)');
+  eq(E.stageOdds(3, 9), 5.81, 'v27: stageOdds(3차, K=9) = 5.81 (9×0.646 내림)');
   eq(E.stageOdds(0, 5), 0, 'v22: stageOdds(0, K) = 0');
   eq(E.stageOdds(4, 5), 0, 'v22: stageOdds(4, K) = 0');
   eq(E.stageOdds(2, 0), 0, 'v22: stageOdds(K=0) = 0');
   eq(E.stageOdds(2, 1), 0, 'v22: stageOdds(K=1, 승리 확정) = 0');
 
   /* 전 K(2~9) × 전 단계: 내림(K×계수) 공식 그대로.
-   * 1차는 배율 = K (계수 1.00, 평균 EV 1.00) — 회수율 1.00이지만 maxBetHands ≤ N/2 한도로
-   * 전 핸드 분산(무위험 양방)은 불가. 2·3차는 배율 < K (1/K 균등 회수율 ≤ 계수 < 1). */
-  var floorOk = true, stage23Loss = true, stage1Even = true;
+   * 1차는 배율 = 내림(K × 0.95) < K (평균 EV 0.95 < 1) — 좋은 패만 +EV.
+   * 2·3차는 배율 < K (1/K 균등 회수율 ≤ 계수 < 1). */
+  var floorOk = true, stage23Loss = true, stage1Below = true, stage1Formula = true;
   for (var kk = 2; kk <= 9; kk++) {
     for (var st = 1; st <= 3; st++) {
       var oo = E.stageOdds(st, kk);
-      if (oo !== Math.floor(kk * Math.round(F[st] * 100)) / 100) floorOk = false;
+      if (oo !== Math.floor(kk * E.STAGE_FACTOR_BP[st] / 100) / 100) floorOk = false;
       if (st >= 2) {
         if (!(oo < kk)) stage23Loss = false;
         if (!(oo / kk <= F[st] + 1e-9)) stage23Loss = false;
       } else {
-        if (oo !== kk) stage1Even = false;
+        if (!(oo < kk)) stage1Below = false;
+        if (oo !== Math.floor(kk * 95) / 100) stage1Formula = false;
       }
     }
   }
-  ok(floorOk, 'v22: 모든 K·단계에서 stageOdds = floor(K × 정수계수) / 100');
-  ok(stage1Even, 'v22: 1차 배율 = K × 1.00 = K (모든 K에서 회수율 정확히 1.00)');
-  ok(stage23Loss, 'v22: 2·3차는 모든 K에서 배율 < K → 생존 K개에 1/K씩 균등 분산해도 회수율 < 1 (양방 불가)');
+  ok(floorOk, 'v27: 모든 K·단계에서 stageOdds = floor(K × BP / 100) / 100 (정수 연산)');
+  ok(stage1Formula, 'v27: 1차 배율 = floor(K × 0.95 × 100) / 100');
+  ok(stage1Below, 'v27: 1차 배율도 모든 K에서 < K (평균 핸드 EV 0.95 < 1)');
+  ok(stage23Loss, 'v27: 2·3차는 모든 K에서 배율 < K → 생존 K개에 1/K씩 균등 분산해도 회수율 < 1 (양방 불가)');
   KEYS.forEach(function (k) {
     var N2 = E.DIFFICULTIES[k].hands;
-    ok(E.maxBetHands(N2) < N2, k + ': 1차 계수 1.00이어도 maxBetHands(' + E.maxBetHands(N2) + ') < ' + N2 + ' → 전 핸드 분산(무위험 양방) 불가');
+    ok(E.maxBetHands(N2) < N2, k + ': 1차 계수 0.95여도 maxBetHands(' + E.maxBetHands(N2) + ') < ' + N2 + ' → 전 핸드 분산(무위험 양방) 불가');
   });
 
   /* 2·3차: 남은 K개에 1/K씩 걸면 회수율이 계수 그대로(0.82·0.68) < 1 */
@@ -254,14 +260,14 @@ group('4. 유동 공통 배율 — 생존 핸드 수 K × 단계 계수 1.00/0.8
     });
   });
 
-  /* 1차 vs 2차 차이 — K=N에서 1차 N − 2차 = 0.18 × N 내외 (v21 0.10 × N보다 뚜렷) */
+  /* 1차 vs 2차 차이 — K=N에서 1차 − 2차 = 0.171 × N 내외 */
   KEYS.forEach(function (k) {
     var N = E.DIFFICULTIES[k].hands;
     var d12 = Math.round((E.stageOdds(1, N) - E.stageOdds(2, N)) * 100);
-    ok(d12 >= 36, k + ': 1차(' + E.stageOdds(1, N) + ') − 2차(' + E.stageOdds(2, N) + ') = ' + (d12 / 100).toFixed(2) + ' ≥ 0.36');
-    ok(E.stageOdds(1, N) === N, k + ': 1차 배율 ' + E.stageOdds(1, N) + ' = N × 1.00 (평균 핸들 EV 1.00, 좋은 패만 +EV)');
+    ok(d12 >= 34, k + ': 1차(' + E.stageOdds(1, N) + ') − 2차(' + E.stageOdds(2, N) + ') = ' + (d12 / 100).toFixed(2) + ' ≥ 0.34');
+    ok(E.stageOdds(1, N) === Math.floor(N * 95) / 100, k + ': 1차 배율 ' + E.stageOdds(1, N) + ' = floor(N × 0.95) (평균 핸드 EV 0.95 < 1, 좋은 패만 +EV)');
   });
-  ok(E.stageOdds(1, 6) === 6 && E.stageOdds(2, 4) === 3.28 && E.stageOdds(3, 3) === 2.04, 'v22 어려움(6쌍): 1차 ×6.00 → 2차(4핸드) ×3.28 → 3차(3핸드) ×2.04');
+  ok(E.stageOdds(1, 6) === 5.7 && E.stageOdds(2, 4) === 3.11 && E.stageOdds(3, 3) === 1.93, 'v27 어려움(6쌍): 1차 ×5.70 → 2차(4핸드) ×3.11 → 3차(3핸드) ×1.93');
 
   /* 실제 딜: 1차 = K=N × 0.96 / 2·3차 = 생존 모든 핸드에 K × 계수(내림) / 탈락 0 / 확정 null */
   KEYS.forEach(function (k) {
@@ -308,15 +314,15 @@ group('4. 유동 공통 배율 — 생존 핸드 수 K × 단계 계수 1.00/0.8
     ok(deadZero, k + ': 승률 0(탈락) 핸드는 배율 0');
     ok(decidedNull, k + ': 승리 확정 핸드는 배율 null');
     var ev2 = ev2Sum / ev2N, ev3 = ev3Sum / ev3N;
-    ok(ev2 <= 0.83 && ev2 >= 0.80, k + ': 2차 생존 핸드 평균 EV ' + ev2.toFixed(4) + ' ≈ 0.82 < 1');
-    ok(ev3 <= 0.69 && ev3 >= 0.66, k + ': 3차 생존 핸드 평균 EV ' + ev3.toFixed(4) + ' ≈ 0.68 < 1');
+    ok(ev2 <= 0.79 && ev2 >= 0.76, k + ': 2차 생존 핸드 평균 EV ' + ev2.toFixed(4) + ' ≈ 0.779 < 1');
+    ok(ev3 <= 0.66 && ev3 >= 0.63, k + ': 3차 생존 핸드 평균 EV ' + ev3.toFixed(4) + ' ≈ 0.646 < 1');
     if (N >= 4) {
       ok(Object.keys(odds2Seen).length >= 2, k + ': 2차 배율은 생존 K에 따라 유동 (관측값 ' + Object.keys(odds2Seen).sort().join('·') + ')');
       ok(Object.keys(odds3Seen).length >= 2, k + ': 3차 배율은 생존 K에 따라 유동 (관측값 ' + Object.keys(odds3Seen).sort().join('·') + ')');
     }
   });
 
-  /* 스크린샷 재현: 어려움 6쌍 · 3차 · 3핸드 생존이면 공통 배율 ×2.04, 1/3씩 걸면 0.68배 → 양방 필승법 차단 */
+  /* 스크린샷 재현: 어려움 6쌍 · 3차 · 3핸드 생존이면 공통 배율 ×1.93, 1/3씩 걸면 0.646배 → 양방 필승법 차단 */
   var shot = null;
   for (var sd = 0; sd < 2000 && !shot; sd++) {
     var gs = E.createGame({ difficulty: 'normal', seed: 'v22-shot-' + sd });
@@ -332,8 +338,8 @@ group('4. 유동 공통 배율 — 생존 핸드 수 K × 단계 계수 1.00/0.8
   if (shot) {
     var aliveOdds = [];
     for (var sj = 0; sj < shot.hands.length; sj++) if (shot.hands[sj].odds[2] > 0) aliveOdds.push(shot.hands[sj].odds[2]);
-    ok(aliveOdds.length === 3 && aliveOdds.every(function (v) { return v === 2.04; }), 'v22: 3핸드 생존 3차 공통 배율 = ×2.04');
-    ok(Math.round(aliveOdds[0] / 3 * 100) === 68 && aliveOdds[0] / 3 < 1, 'v22: 3핸드에 1/3씩 걸면 회수율 0.68 (양방 필승법 차단)');
+    ok(aliveOdds.length === 3 && aliveOdds.every(function (v) { return v === 1.93; }), 'v27: 3핸드 생존 3차 공통 배율 = ×1.93');
+    ok(Math.round(aliveOdds[0] / 3 * 100) === 64 && aliveOdds[0] / 3 < 1, 'v27: 3핸드에 1/3씩 걸면 회수율 0.646 (양방 필승법 차단)');
   }
 })();
 
@@ -604,7 +610,7 @@ group('9. 단계별 유동 배율 — K가 줄면 배율도 내려감 · 1차 �
       if (E.stageOdds(3, K) >= E.stageOdds(3, K + 1) && K + 1 <= N) okVals = false;
     }
     ok(okVals, k + ': K가 클수록 같은 단계 배율이 단조 증가');
-    ok(Math.round((o1 - E.stageOdds(2, N)) * 100) >= 36, k + ': 1차 ' + o1 + ' − 2차(K=N) ' + E.stageOdds(2, N) + ' ≥ 0.36 (1·2차 차이 뚜렷)');
+    ok(Math.round((o1 - E.stageOdds(2, N)) * 100) >= 34, k + ': 1차 ' + o1 + ' − 2차(K=N) ' + E.stageOdds(2, N) + ' ≥ 0.34 (1·2차 차이 뚜렷)');
     ok(E.stageOdds(2, N) > E.stageOdds(3, 2), k + ': 2차 최고 배율 > 3차 최저 배율');
   });
 
@@ -1603,8 +1609,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
   /* 17-6. 캐시 쿼리 v=19 (v19에서 올림) */
-  ok(/style\.css\?v=26/.test(htmlFile), 'index.html style.css?v=26');
-  ok(/script\.js\?v=26/.test(htmlFile), 'index.html script.js?v=26');
+  ok(/style\.css\?v=27/.test(htmlFile), 'index.html style.css?v=27');
+  ok(/script\.js\?v=27/.test(htmlFile), 'index.html script.js?v=27');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1617,8 +1623,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
   /* 18-1. 캐시 쿼리 v=19 + BGM 파일 */
-  ok(/style\.css\?v=26/.test(htmlFile), 'index.html style.css?v=26');
-  ok(/script\.js\?v=26/.test(htmlFile), 'index.html script.js?v=26');
+  ok(/style\.css\?v=27/.test(htmlFile), 'index.html style.css?v=27');
+  ok(/script\.js\?v=27/.test(htmlFile), 'index.html script.js?v=27');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1752,7 +1758,7 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'index.html 캐시 쿼리 v=26');
+  ok(/style\.css\?v=27/.test(htmlFile) && /script\.js\?v=27/.test(htmlFile), 'index.html 캐시 쿼리 v=27');
   eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
@@ -2065,7 +2071,7 @@ group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매�
   ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
     'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
   ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
-  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'v18: 캐시 쿼리 v=26');
+  ok(/style\.css\?v=27/.test(htmlFile) && /script\.js\?v=27/.test(htmlFile), 'v18: 캐시 쿼리 v=27');
 })();
 
 /* ------------------------------------ 21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21) */
@@ -2083,8 +2089,8 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
   ok(E.STAGE_FACTOR && E.STAGE_FACTOR.length === 4 && E.STAGE_FACTOR[0] === 0, 'v21: STAGE_FACTOR 제공');
   ok(E.ODDS_RETURN === undefined && E.ODDS_FLOOR === undefined && E.ODDS_CAP === undefined && E.ODDS_GAP === undefined,
     'v21: v19 반환계수·하한·상한·간격 상수 제거');
-  ok(E.stageOdds(1, 6) === 6 && E.stageOdds(2, 6) === 4.92 && E.stageOdds(3, 3) === 2.04 && E.stageOdds(3, 2) === 1.36,
-    'v22: K×factor 동적 배율 — 어려움 1차 ×6.00 · 2차(6핸드) ×4.92 · 3차(3핸드) ×2.04 · 3차(2핸드) ×1.36');
+  ok(E.stageOdds(1, 6) === 5.7 && E.stageOdds(2, 6) === 4.67 && E.stageOdds(3, 3) === 1.93 && E.stageOdds(3, 2) === 1.29,
+    'v27: K×factor 동적 배율 — 어려움 1차 ×5.70 · 2차(6핸드) ×4.67 · 3차(3핸드) ×1.93 · 3차(2핸드) ×1.29');
 
   /* 21-2. 방법 B — maxBetHands(n) = floor(n/2) */
   eq(E.maxBetHands(2), 1, 'v19: maxBetHands(2) = 1 (쉬움)');
@@ -2273,12 +2279,13 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v21: 시작 화면에 단계 계수 안내');
   ok(scriptSrc.indexOf('K별 예시 배율 (1차 · 2차 · 3차)') >= 0 && scriptSrc.indexOf('fmtOddsExampleTable') >= 0,
     'v21: 시작 화면에 K별 예시 배율표');
-  ok(scriptSrc.indexOf("단계 계수는 ' + fmtFactorTable() + '입니다") >= 0 && E.fmtFactorTable() === '1차(프리플랍) ×1.00 · 2차(플랍) ×0.82 · 3차(턴) ×0.68',
-    'v22: 도움말·함수에 1·2·3차 계수 값 안내');
-  ok(scriptSrc.indexOf('예) 어려움 6쌍 1차 ×6.00 → 플랍 4핸드 생존 2차 ×3.28 → 턴 3핸드 생존 3차 ×2.04') >= 0,
-    'v22: 시작 화면에 6쌍 예시 배율 (×6.00 → ×3.28 → ×2.04)');
-  ok(scriptSrc.indexOf('총 빚 = 1승 최대금액 × max(0.6 × N, 1.2)') >= 0 && scriptSrc.indexOf('1승 최대금액 = 시작 칩 1,000 × 1차 배율') >= 0,
-    'v25: 시작 화면·도움말에 총 빚 = 1승 최대금액 × max(0.6 × N, 1.2) 공식 기준');
+  ok(scriptSrc.indexOf("단계 계수는 ' + fmtFactorTable() + '입니다") >= 0 && E.fmtFactorTable() === '1차(프리플랍) ×0.95 · 2차(플랍) ×0.779 · 3차(턴) ×0.646',
+    'v27: 도움말·함수에 1·2·3차 계수 값 안내 (×0.95 · ×0.779 · ×0.646)');
+  ok(scriptSrc.indexOf('예) 어려움 6쌍 1차 ×5.70 → 플랍 4핸드 생존 2차 ×3.11 → 턴 3핸드 생존 3차 ×1.93') >= 0,
+    'v27: 시작 화면에 6쌍 예시 배율 (×5.70 → ×3.11 → ×1.93)');
+  ok(scriptSrc.indexOf('총 빚 = 1승 최대금액 × max(0.6 × N, 1.2)') >= 0 &&
+     scriptSrc.indexOf('빚 기준액(1승 최대금액, ×0.95 조정 전 기준 1차 배율 N × 시작 칩 1,000)') >= 0,
+    'v25/v27: 시작 화면·도움말에 총 빚 = 1승 최대금액 × max(0.6 × N, 1.2) 공식·빚 기준액 안내');
   ok(scriptSrc.indexOf('난이도별 5세트 빚 상환액') >= 0 && scriptSrc.indexOf('fmtDebtTable') >= 0 &&
      scriptSrc.indexOf('fmtDebtScheduleTable') >= 0, 'v24: 시작 화면·도움말에 난이도별 5세트 상환액 표기');
   ok(E.fmtDebtScheduleTable().indexOf('쉬움(2쌍) 325 → 385 → 465 → 555 → 670 (총 2,400칩)') >= 0 &&
@@ -2295,7 +2302,7 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v21: 옛 고정 배율표·배지·규칙 문구 제거');
   ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0 && htmlFile.indexOf('핸드 수 K × 단계 계수') >= 0 &&
      htmlFile.indexOf('탈락 핸드는 K에서 빠져') >= 0, 'v21: index.html 메타 설명에 50% 한도·생존 K 유동 배율');
-  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'v24: 캐시 쿼리 v=26');
+  ok(/style\.css\?v=27/.test(htmlFile) && /script\.js\?v=27/.test(htmlFile), 'v24: 캐시 쿼리 v=27');
   ok(/\.bet-count\s*\{/.test(css) && /\.bet-count\.full\s*\{/.test(css),
     'v21 CSS: .bet-count · .bet-count.full');
   ok(/\.bet-cap-note\s*\{/.test(css) && /\.bet-row\.capped\s+\.bet-btn\s*\{/.test(css),
@@ -2311,9 +2318,9 @@ group('22. v22 유동 공통 배율 — HUD 공통 배율 ×N.NN (K핸드)·스�
     var N = E.DIFFICULTIES[k].hands;
     var o1 = E.stageOdds(1, N);
     var g = E.createGame({ difficulty: k, seed: 'v22-ui-' + k });
-    /* 1차: 프리플랍 승률(몬테카를로) 계산 없음 — prob 0, 배율은 K=N × 1.00 */
+    /* 1차: 프리플랍 승률(몬테카를로) 계산 없음 — prob 0, 배율은 K=N × 0.95 */
     ok(g.hands.every(function (h) { return h.prob === 0; }), k + ': 1차 프리플랍은 승률 계산을 하지 않는다(prob=0)');
-    ok(g.hands.every(function (h) { return h.odds[0] === o1; }), k + ': 1차 모든 핸드 배율 = K=' + N + ' × 1.00 → ' + o1);
+    ok(g.hands.every(function (h) { return h.odds[0] === o1; }), k + ': 1차 모든 핸드 배율 = K=' + N + ' × 0.95 → ' + o1);
     var s1 = E.snapshot(g);
     eq(s1.stageOdds, o1, k + ': 스냅샷 stageOdds(1차) = ' + o1);
     eq(s1.stageAlive, N, k + ': 스냅샷 stageAlive(1차) = ' + N);
@@ -2400,12 +2407,12 @@ group('22. v22 유동 공통 배율 — HUD 공통 배율 ×N.NN (K핸드)·스�
     eq(E.placeBet(gdec, gdec.decidedWinner, 10), 0, 'v21: 승부 확정 상태 추가 베팅 차단');
   }
 
-  /* 평균 EV 실측 — 1차 1.00, 2차 0.82, 3차 0.68 (2·3차 모두 1 미만, 표본 200판) */
+  /* 평균 EV 실측 — v27: 1차 0.95, 2차 0.779, 3차 0.646 (모두 1 미만, 표본 200판) */
   ['easy', 'normal4', 'normal', 'hell'].forEach(function (k) {
     var N = E.DIFFICULTIES[k].hands;
     var o1 = E.stageOdds(1, N);
     var ev1 = o1 / N;
-    ok(ev1 === 1, k + ': 1차 평균 EV ' + ev1.toFixed(4) + ' = 1.00 (계수 1.00)');
+    ok(Math.round(ev1 * 100) === 95, k + ': 1차 평균 EV ' + ev1.toFixed(4) + ' = 0.95 (계수 0.95)');
     var s2 = 0, n2 = 0, s3 = 0, n3 = 0;
     for (var d = 0; d < 200; d++) {
       var gv = E.createGame({ difficulty: k, seed: 'v21-ev-' + k + '-' + d });
@@ -2420,8 +2427,8 @@ group('22. v22 유동 공통 배율 — HUD 공통 배율 ×N.NN (K핸드)·스�
       if (o3 > 0) for (i = 0; i < N; i++) if (gv.hands[i].prob > 0) { s3 += gv.hands[i].prob * o3; n3++; }
     }
     var ev2 = s2 / n2, ev3 = s3 / n3;
-    ok(ev2 >= 0.80 && ev2 <= 0.83, k + ': 2차 평균 EV ' + ev2.toFixed(4) + ' ≈ 0.82 (< 1)');
-    ok(ev3 >= 0.66 && ev3 <= 0.69, k + ': 3차 평균 EV ' + ev3.toFixed(4) + ' ≈ 0.68 (< 1)');
+    ok(ev2 >= 0.76 && ev2 <= 0.79, k + ': 2차 평균 EV ' + ev2.toFixed(4) + ' ≈ 0.779 (< 1)');
+    ok(ev3 >= 0.63 && ev3 <= 0.66, k + ': 3차 평균 EV ' + ev3.toFixed(4) + ' ≈ 0.646 (< 1)');
   });
 })();
 
@@ -2629,16 +2636,16 @@ group('23. v22 옵션 A — 2·3차 추가 베팅은 1차 진입 핸드만 · 1�
   ok(scriptSrc.indexOf('2·3차 추가 베팅 (1차 진입 핸드만)') >= 0, 'v22: 시작 화면 규칙에 2·3차 1차 진입 핸드만 추가 베팅');
   ok(scriptSrc.indexOf('<b>1차 미진입</b>') >= 0 && scriptSrc.indexOf("'1차 미진입'") >= 0, 'v22: 1차 미진입 뱃지 문구');
   ok(scriptSrc.indexOf('1차에 베팅한 핸드만 2·3차 추가 베팅 가능') >= 0, 'v22: 하단 안내 문구');
-  ok(scriptSrc.indexOf('×1.00 × K') >= 0 && scriptSrc.indexOf('×0.82 × K') >= 0 && scriptSrc.indexOf('×0.68 × K') >= 0,
-    'v22: 시작 화면에 ×1.00 × K · ×0.82 × K · ×0.68 × K');
+  ok(scriptSrc.indexOf('×0.95 × K') >= 0 && scriptSrc.indexOf('×0.779 × K') >= 0 && scriptSrc.indexOf('×0.646 × K') >= 0,
+    'v27: 시작 화면에 ×0.95 × K · ×0.779 × K · ×0.646 × K');
   ok(scriptSrc.indexOf('쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩') >= 0 &&
      scriptSrc.indexOf('총 빚 = 쉬움 2,400 · 보통 9,600 · 어려움 21,600 · 매우 어려움 48,600칩') >= 0,
     'v25: 시작 화면·도움말에 1승 최대금액·총 빚 숫자 (5세트 기준)');
   ok(htmlFile.indexOf('1차(프리플랍)에 베팅해 진입한 핸드에만') >= 0 &&
-     htmlFile.indexOf('1차 1.00 · 2차 0.82 · 3차 0.68') >= 0 &&
+     htmlFile.indexOf('1차 0.95 · 2차 0.779 · 3차 0.646') >= 0 &&
      htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0,
-    'v25: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
-  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'v24: index.html 캐시 ?v=26');
+    'v27: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
+  ok(/style\.css\?v=27/.test(htmlFile) && /script\.js\?v=27/.test(htmlFile), 'v24: index.html 캐시 ?v=27');
 })();
 
 /* --------------------------------- 24. v23 이름·스토리·엔딩 컷신 */
@@ -2660,7 +2667,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(hud.indexOf('HOLDEM') < 0, 'HUD에 옛 HOLDEM 브랜드 없음');
   ok(scriptSrc.indexOf('홀덤 다중 핸드') < 0, 'script.js에 옛 이름 없음');
   ok(scriptSrc.indexOf('1인용 홀덤<em>') >= 0 && scriptSrc.indexOf('“사기라며? 그럼 혼자 해 봐”') >= 0, '시작 화면 제목 + 태그라인');
-  ok(/style\.css\?v=26/.test(htmlFile) && /script\.js\?v=26/.test(htmlFile), 'index.html 캐시 v=26');
+  ok(/style\.css\?v=27/.test(htmlFile) && /script\.js\?v=27/.test(htmlFile), 'index.html 캐시 v=27');
   ok(/class="story-root" id="story"/.test(htmlFile), 'index.html에 #story 스토리 오버레이');
 
   /* 24-2. 오프닝 4컷 — 확정 대사 (v26 개편) */
@@ -2759,7 +2766,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(scriptSrc.indexOf("e.key === 'Enter'") >= 0 && scriptSrc.indexOf("e.key === ' '") >= 0, 'Enter·Space 키로 다음 컷');
 
   /* 24-7. v22 규칙·수치 보존 */
-  eq(E.STAGE_FACTOR.slice(1), [1.00, 0.82, 0.68], 'v22 보존: STAGE_FACTOR');
+  eq(E.STAGE_FACTOR.slice(1), [0.95, 0.779, 0.646], 'v27: STAGE_FACTOR = [0.95, 0.779, 0.646]');
   eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].hands; }), [2, 4, 6, 9], 'v22 보존: 2·4·6·9쌍');
   eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }), [2400, 9600, 21600, 48600], 'v25: 총 빚 2,400/9,600/21,600/48,600칩 (5세트)');
   eq(E.maxBetHands(2), 1, 'v22 보존: maxBetHands(2)=1');
@@ -2767,9 +2774,9 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   eq(E.maxBetHands(6), 3, 'v22 보존: maxBetHands(6)=3');
   eq(E.maxBetHands(9), 4, 'v22 보존: maxBetHands(9)=4');
   eq(E.REPAY_GROWTH, 1.20, 'v22 보존: 세트마다 +20% 성장률');
-  eq(E.stageOdds(1, 6), 6, 'v22 보존: stageOdds(1차, K=6)=6.00');
-  eq(E.stageOdds(2, 4), 3.28, 'v22 보존: stageOdds(2차, K=4)=3.28');
-  eq(E.stageOdds(3, 3), 2.04, 'v22 보존: stageOdds(3차, K=3)=2.04');
+  eq(E.stageOdds(1, 6), 5.7, 'v27: stageOdds(1차, K=6)=5.70');
+  eq(E.stageOdds(2, 4), 3.11, 'v27: stageOdds(2차, K=4)=3.11');
+  eq(E.stageOdds(3, 3), 1.93, 'v27: stageOdds(3차, K=3)=1.93');
 
   /* 24-8. 테스트용 치트/URL 파라미터 없음 */
   ok(!/[?&](test|dev|cheat|debug|ending|story)=/.test(scriptSrc) && !/[?&](test|dev|cheat|debug|ending|story)=/.test(htmlFile), '배포 코드에 테스트용 URL 파라미터 없음');
@@ -2920,8 +2927,8 @@ group('25. v24 — 5세트 전환 · 스토리 이전/다음 내비게이션 · 
   ok(/\.ending-list\s*\{/.test(css) && /\.ending-card\s*\{/.test(css) && /\.ending-card\.on\s*\{/.test(css) && /\.ending-card\.locked\s*\{/.test(css) && /\.ending-go\s*\{/.test(css) && /\.ending-count\s*\{/.test(css), 'v24 CSS: 엔딩 도감 카드(해금/잠금/다시 보기/카운트)');
 })();
 
-/* ------------------------------------------- 26. v25 총 빚 60% 통일 · 캐시 v=26 */
-group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · 캐시 v=26');
+/* ------------------------------------------- 26. v25 총 빚 60% 통일 · 캐시 v=27 */
+group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · 캐시 v=27');
 (function () {
   var fs = require('fs');
   var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
@@ -2958,18 +2965,18 @@ group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · �
   /* v24 기능은 그대로 */
   eq([1, 2, 3, 4, 5].map(E.endingChapterForBankrupt), ['bankrupt', 'bankrupt', 'bankrupt', 'late', 'late'], 'v25 보존: 4~5세트 막판 파산');
   eq(E.ENDINGS_KEY, 'holdemBettor.endingsUnlocked.v1', 'v25 보존: 엔딩 도감 키');
-  eq(E.STAGE_FACTOR.slice(1), [1.00, 0.82, 0.68], 'v25 보존: 단계 계수');
+  eq(E.STAGE_FACTOR.slice(1), [0.95, 0.779, 0.646], 'v27: 단계 계수');
 
-  /* 문구·캐시 v=26 */
-  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v26') >= 0, 'v25: script.js 헤더 버전 v26');
+  /* 문구·캐시 v=27 */
+  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v27') >= 0, 'v27: script.js 헤더 버전 v27');
   ok(scriptSrc.indexOf('v25: 총 빚 비율을 모든 난이도 60%로 통일') >= 0, 'v25: script.js 변경 주석');
   ok(scriptSrc.indexOf('max(0.6 × N, 1.2)') >= 0, 'v25: 도움말 공식 max(0.6 × N, 1.2)');
-  ok(htmlFile.indexOf('style.css?v=26') >= 0 && htmlFile.indexOf('script.js?v=26') >= 0, 'v25: index.html 캐시 ?v=26');
+  ok(htmlFile.indexOf('style.css?v=27') >= 0 && htmlFile.indexOf('script.js?v=27') >= 0, 'v25: index.html 캐시 ?v=27');
   ok(htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0, 'v25: index.html 메타 설명 총 빚 범위 2,400~48,600칩');
 })();
 
-/* ------------------------------------------- 27. v26 스토리 대사 전면 개편 · 캐시 v=26 */
-group('27. v26 — 스토리 대사 전면 개편(오프닝 4 · 완주 5 · 일반 파산 3 · 막판 파산 4) · 캐시 v=26');
+/* ------------------------------------------- 27. v26 스토리 대사 전면 개편 · 캐시 v=27 */
+group('27. v26 — 스토리 대사 전면 개편(오프닝 4 · 완주 5 · 일반 파산 3 · 막판 파산 4) · 캐시 v=27');
 (function () {
   var fs = require('fs');
   var htmlFile = fs.readFileSync(path.join(__dirname, '..', 'docs', 'holdem-bettor', 'index.html'), 'utf8');
@@ -3058,10 +3065,81 @@ group('27. v26 — 스토리 대사 전면 개편(오프닝 4 · 완주 5 · 일
   ok(op3.indexOf('2,400칩') >= 0 && op3.indexOf('48,600칩') >= 0, 'v26: 오프닝 빚 금액 표 유지');
 
   /* 27-5. 캐시·헤더 v26 */
-  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v26') >= 0, 'v26: script.js 헤더 버전 v26');
+  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v27') >= 0, 'v27: script.js 헤더 버전 v27');
   ok(scriptSrc.indexOf('v26: 스토리 대사 전면 개편') >= 0, 'v26: script.js 변경 주석');
-  ok(htmlFile.indexOf('style.css?v=26') >= 0 && htmlFile.indexOf('script.js?v=26') >= 0, 'v26: index.html 캐시 ?v=26');
+  ok(htmlFile.indexOf('style.css?v=27') >= 0 && htmlFile.indexOf('script.js?v=27') >= 0, 'v27: index.html 캐시 ?v=27');
   ok(!/\?v=25/.test(htmlFile), 'v26: index.html에 ?v=25 잔재 없음');
+})();
+
+/* ------------------------------------------- 28. v27 전체 배율 ×0.95 · 빚은 v25 고정 · 캐시 v=27 */
+group('28. v27 — 전체 배율 ×0.95 (단계 계수 0.95/0.779/0.646) · 빚 v25 고정 (2,400/9,600/21,600/48,600) · 캐시 v=27');
+(function () {
+  var fs = require('fs');
+  var dir = path.join(__dirname, '..', 'docs', 'holdem-bettor');
+  var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  var scriptSrc = fs.readFileSync(path.join(dir, 'script.js'), 'utf8');
+
+  /* 28-1. 기본 계수 × 0.95 = v27 계수, 정수 1/10000 표 */
+  eq(E.PAYOUT_SCALE, 0.95, 'v27: PAYOUT_SCALE = 0.95');
+  eq(E.BASE_STAGE_FACTOR, [0, 1.00, 0.82, 0.68], 'v27: 기본 계수 [0, 1.00, 0.82, 0.68]');
+  eq(E.STAGE_FACTOR, [0, 0.95, 0.779, 0.646], 'v27: STAGE_FACTOR = [0, 0.95, 0.779, 0.646]');
+  eq(E.STAGE_FACTOR_BP, [0, 9500, 7790, 6460], 'v27: STAGE_FACTOR_BP = [0, 9500, 7790, 6460]');
+  ok(typeof E.STAGE_FACTOR_PCT === 'undefined', 'v27: 옛 백분율 표(STAGE_FACTOR_PCT) 제거');
+
+  /* 28-2. 핵심 예시 배율 (before → after) */
+  eq(E.oddsTableForK(2), [1.9, 1.55, 1.29], 'v27: K=2 → 1차 ×1.90 · 2차 ×1.55 · 3차 ×1.29');
+  eq(E.oddsTableForK(3), [2.85, 2.33, 1.93], 'v27: K=3 → ×2.85 · ×2.33 · ×1.93');
+  eq(E.oddsTableForK(4), [3.8, 3.11, 2.58], 'v27: K=4 → ×3.80 · ×3.11 · ×2.58');
+  eq(E.oddsTableForK(6), [5.7, 4.67, 3.87], 'v27: K=6 → ×5.70 · ×4.67 · ×3.87');
+  eq(E.oddsTableForK(9), [8.55, 7.01, 5.81], 'v27: K=9 → ×8.55 · ×7.01 · ×5.81');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.stageOdds(1, E.DIFFICULTIES[k].hands); }), [1.9, 3.8, 5.7, 8.55],
+    'v27: 1차 배율 쉬움 ×1.90 · 보통 ×3.80 · 어려움 ×5.70 · 매우 어려움 ×8.55');
+  /* 내림 확인 — 반올림이면 4×0.779=3.116→3.12가 되지만 3.11이어야 한다 */
+  eq(E.stageOdds(2, 4), 3.11, 'v27: 내림 확인 — 2차 K=4 = 3.11 (3.116 반올림 금지)');
+  eq(E.stageOdds(3, 4), 2.58, 'v27: 내림 확인 — 3차 K=4 = 2.58 (2.584)');
+  eq(E.stageOdds(2, 9), 7.01, 'v27: 내림 확인 — 2차 K=9 = 7.01 (7.011)');
+  /* 모든 K·단계: 정확히 floor(K × BP / 100) / 100 · 배율 < K */
+  var exactAll = true;
+  for (var k = 2; k <= 9; k++) for (var s = 1; s <= 3; s++) {
+    var expect = Math.floor(k * E.STAGE_FACTOR_BP[s] / 100) / 100;
+    if (E.stageOdds(s, k) !== expect) exactAll = false;
+    if (!(E.stageOdds(s, k) < k)) exactAll = false;
+  }
+  ok(exactAll, 'v27: 모든 K·단계에서 정수 연산 내림값과 일치 · 배율 < K');
+
+  /* 28-3. 빚은 v25 확정값 그대로 — ×0.95 조정 전 1차 배율 N에 고정 */
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.DIFFICULTIES[k].hands; }), [2, 4, 6, 9], 'v27: 쌍 수 2·4·6·9');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.maxOneWin(k); }), [2000, 4000, 6000, 9000],
+    'v27: maxOneWin은 조정 전 1차 배율 N 기준 (1,000 × N = 2,000/4,000/6,000/9,000)');
+  eq(E.DIFFICULTY_KEYS.map(function (k) { return E.totalDebt(k); }), [2400, 9600, 21600, 48600],
+    'v27: 총 빚 v25 값 유지 — 2,400 / 9,600 / 21,600 / 48,600칩');
+  E.DIFFICULTY_KEYS.forEach(function (k) {
+    var N = E.DIFFICULTIES[k].hands;
+    eq(E.totalDebt(k), 600 * N * N, 'v27 ' + k + ': 총 빚 = 600 × N² = ' + (600 * N * N) + ' (×0.95로 줄지 않음)');
+    ok(E.totalDebt(k) > E.maxOneWin(k), 'v27 ' + k + ': 총 빚 > 1승 최대금액 (존버 0% 조건 유지)');
+  });
+  eq(E.repaymentSchedule('easy'), [325, 385, 465, 555, 670], 'v27: 쉬움 상환표 v25 유지');
+  eq(E.repaymentSchedule('normal4'), [1290, 1550, 1860, 2230, 2670], 'v27: 보통 상환표 v25 유지');
+  eq(E.repaymentSchedule('normal'), [2905, 3485, 4180, 5015, 6015], 'v27: 어려움 상환표 v25 유지');
+  eq(E.repaymentSchedule('hell'), [6530, 7835, 9405, 11285, 13545], 'v27: 매우 어려움 상환표 v25 유지');
+
+  /* 28-4. UI·도움말 문구 · 캐시 v=27 */
+  eq(E.fmtFactorTable(), '1차(프리플랍) ×0.95 · 2차(플랍) ×0.779 · 3차(턴) ×0.646', 'v27: 단계 계수 표기 (×0.95 / ×0.779 / ×0.646)');
+  eq(E.fmtOddsExampleTable(),
+    'K=2 ×1.90 · ×1.55 · ×1.29 / K=3 ×2.85 · ×2.33 · ×1.93 / K=4 ×3.80 · ×3.11 · ×2.58 / K=6 ×5.70 · ×4.67 · ×3.87 / K=9 ×8.55 · ×7.01 · ×5.81',
+    'v27: K별 예시 배율표');
+  ok(scriptSrc.indexOf('기본 ×1.00/×0.82/×0.68에 전체 ×0.95 적용') >= 0, 'v27: 시작 화면에 기본 계수 × 0.95 안내');
+  ok(htmlFile.indexOf('1차 0.95 · 2차 0.779 · 3차 0.646') >= 0, 'v27: index.html 메타 설명 계수 갱신');
+  ok(scriptSrc.indexOf('v27: 전체 배율 ×0.95') >= 0, 'v27: script.js 변경 주석');
+  ok(/style\.css\?v=27/.test(htmlFile) && /script\.js\?v=27/.test(htmlFile), 'v27: index.html 캐시 ?v=27');
+  ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v27') >= 0, 'v27: script.js 헤더 v27');
+
+  /* 28-5. v26 스토리·컷 수·엔딩 도감·5세트 규칙 불변 */
+  eq(E.SETS, 5, 'v27: 5세트 유지');
+  eq(E.STORY.opening.cuts.length, 4, 'v27: 오프닝 4컷 유지 (v26)');
+  eq(E.STORY.cleared.cuts.length, 5, 'v27: 완주 5컷 유지 (v26)');
+  eq(E.STORY.bankrupt.cuts.length, 3, 'v27: 일반 파산 3컷 유지 (v26)');
+  eq(E.STORY.late.cuts.length, 4, 'v27: 막판 파산 4컷 유지 (v26)');
 })();
 
 /* ------------------------------------------------------------ 요약 */

@@ -1,20 +1,20 @@
-/* 1인용 홀덤 — 밸런스 시뮬레이터 (v25: 5세트 · 총 빚 = 1승 최대금액 × max(0.6×N, 1.2) = 600×N² · v22 옵션 A/B 유지)
+/* 1인용 홀덤 — 밸런스 시뮬레이터 (v27: 전체 배율 ×0.95 · 5세트 · 총 빚 v25 고정 = 600×N² · v22 옵션 A/B 유지)
  * 실행: node tests/holdem-balance-sim.js [easy|normal4|normal|hell|all] [실행수]
  *
- * v22 규칙
- *  - 배율: stageOdds(stage, K) = floor(K × STAGE_FACTOR[stage] × 100) / 100
+ * v27/v22 규칙
+ *  - 배율: stageOdds(stage, K) = floor(K × STAGE_FACTOR_BP[stage] / 100) / 100
  *    K = 그 단계에서 살아 있는(승률 > 0) 핸드 수(1차 미진입 핸드도 K에 포함),
- *    STAGE_FACTOR = [0, 1.00, 0.82, 0.68].
- *    1차는 K = N(전 핸드 생존) × 1.00 → 배율 = N (쉬움 ×2.00 · 보통 ×4.00 · 어려움 ×6.00 · 매우 어려움 ×9.00).
- *    2·3차는 탈락 핸드를 뺀 K개 기준 (예: K=4 → ×3.28 / ×2.72, K=3 → ×2.46 / ×2.04, K=6 → ×4.92 / ×4.08).
+ *    STAGE_FACTOR = [0, 0.95, 0.779, 0.646] (= 기본 [1.00, 0.82, 0.68] × 0.95), BP = [0, 9500, 7790, 6460].
+ *    1차는 K = N(전 핸드 생존) × 0.95 → 쉬움 ×1.90 · 보통 ×3.80 · 어려움 ×5.70 · 매우 어려움 ×8.55 (평균 EV 0.95).
+ *    2·3차는 탈락 핸드를 뺀 K개 기준 (예: K=4 → ×3.11 / ×2.58, K=3 → ×2.33 / ×1.93, K=6 → ×4.67 / ×3.87).
  *  - 옵션 A: 2·3차(플랍·턴) 추가 베팅은 1차(프리플랍)에 베팅해 진입한 핸드(bets[0] > 0)에만 허용.
  *    1차에 베팅하지 않은 핸드는 살아 있어도 엔진이 베팅을 0으로 거절한다(구조적 차단).
  *    1차에 베팅한 핸드가 없거나 모두 탈락하면 2·3차에는 베팅 자체가 불가능하다.
  *  - 한 판 베팅 핸드 상한 maxBetHands(n) = floor(n/2) (쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4) 유지 —
  *    1차 계수가 1.00이어도 50% 한도 때문에 전 핸드 분산(무위험 양방) 불가.
  *  - K = 1(승리 확정)이면 배율 없음(null) + 자동 리버 정산 — 엔진 그대로.
- *  - 빚(v25 공식): 총 빚 = round(1승 최대금액 × max(0.60 × N, 1.2)) = 600 × N² — 1승 최대금액 = 시작 칩 1,000 × 1차 배율
- *    (쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩)
+ *  - 빚(v25 공식, v27 유지): 총 빚 = round(빚 기준액 × max(0.60 × N, 1.2)) = 600 × N² — 빚 기준액(maxOneWin)은
+ *    ×0.95 조정 전 1차 배율 N 기준(시작 칩 1,000 × N: 쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩)
  *    = 2,400 / 9,600 / 21,600 / 48,600칩. 1~5세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
  *    5세트에 잔차를 더해 합계 = 총 빚. (엔진 repaymentSchedule·targetTotalDebt 그대로 사용)
  *
@@ -315,7 +315,7 @@ function run(strat, opts) {
  *  - 단계마다 실제 딜의 K(생존 핸드 수, 1차 미진입 핸드 포함)로 stageOdds(stage, K)를 구해,
  *    생존 핸드의 EV = 승률 × 그 단계 공통 배율 을 핸드별로 평균한다. K=1(승리 확정) 딜은 따로 센다.
  *  - uniformReturn = K개 생존 핸드에 똑같이 1/K씩 나눠 걸었을 때의 회수율 = 단계 계수
- *    (1차 1.00 · 2차 0.82 · 3차 0.68). 2·3차 계수 < 1 → 양방 불가능. */
+ *    (1차 0.95 · 2차 0.779 · 3차 0.646). 모든 단계 계수 < 1 → 양방 불가능. */
 function measureAverageEv(difficulty, deals) {
   deals = deals || 6000;
   var N = E.DIFFICULTIES[difficulty].hands;
@@ -390,11 +390,11 @@ if (require.main === module) {
   var modes = arg === 'all' ? ['easy', 'normal4', 'normal', 'hell'] : [arg];
   var runs = process.argv[3] ? Number(process.argv[3]) : 200;
 
-  console.log('1인용 홀덤 v25 — 밸런스 시뮬레이션 (5세트)');
+  console.log('1인용 홀덤 v27 — 밸런스 시뮬레이션 (5세트, 전체 배율 ×0.95)');
   console.log('시작 칩 ' + START + ' · 5게임 = 1세트 · ' + E.SETS + '세트 상환 · 한 판 베팅 핸드 상한 floor(N/2)');
   console.log('옵션 A: 2·3차 추가 베팅은 1차(프리플랍)에 베팅해 진입한 핸드에만 허용 — 1차 미진입 핸드는 살아 있어도 엔진이 거절');
-  console.log('옵션 B: 단계 계수(1차/2차/3차): ' + E.STAGE_FACTOR.slice(1).map(function (f) { return f.toFixed(2); }).join('/') +
-    ' → 배율 = 내림(K × 계수) · K = 그 단계 생존 핸드 수(1차 미진입 포함)');
+  console.log('옵션 B: 단계 계수(1차/2차/3차): ' + E.STAGE_FACTOR.slice(1).join('/') +
+    ' (기본 1/0.82/0.68 × 0.95) → 배율 = 내림(K × 계수) · K = 그 단계 생존 핸드 수(1차 미진입 포함)');
   console.log('K별 1차/2차/3차 배율: ' + [2, 3, 4, 6, 9].map(function (k) {
     var o = E.oddsTableForK(k);
     return 'K=' + k + ' ' + o[0].toFixed(2) + '/' + o[1].toFixed(2) + '/' + o[2].toFixed(2);
@@ -405,9 +405,11 @@ if (require.main === module) {
     var sched = E.repaymentSchedule(mode);
     var total = E.totalDebt(mode);
     var oneWin = START * E.stageOdds(1, d.hands);
+    var baseOneWin = E.maxOneWin(mode);
     console.log('\n=== ' + mode + ' ' + d.label + '(' + d.hands + '쌍) ===');
     console.log('빚 상환표: ' + sched.join(' → ') + '  (총 ' + total + '칩)');
-    console.log('1승 최대금액 = 시작 칩 × 1차 배율 = ' + oneWin + '칩 → 총 빚(' + total + ')의 ' + (total / oneWin).toFixed(2) + '배 (D 0% 조건: 총 빚 > 1승 최대금액 → ' + (total > oneWin) + ')');
+    console.log('실제 1승 최대금액(×0.95 적용) = 시작 칩 × 1차 배율 = ' + oneWin + '칩 · 빚 기준액(조정 전 1차 배율 N) = ' + baseOneWin + '칩');
+    console.log('총 빚(' + total + ') / 빚 기준액 = ' + (total / baseOneWin).toFixed(2) + '배 (D 0% 조건: 총 빚 > 1승 최대금액 → ' + (total > oneWin) + ')');
 
     var evs = measureAverageEv(mode, 6000);
     console.log('평균 EV 실측(생존 핸드 승률 × 그 단계 공통 배율, 6,000판 전수조사):');
