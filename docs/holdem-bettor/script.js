@@ -1,14 +1,27 @@
-/* 1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (10세트 빚 상환) v23
+/* 1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v24
+ * v24: ① 스토리 컷신 양방향 넘기기 — '이전' 버튼 · ←(ArrowLeft) · 좌측 30% 탭/클릭 · 오른쪽 스와이프 = 이전 컷,
+ *        '다음' 버튼 · →/Enter/Space · 우측 탭/클릭 · 왼쪽 스와이프 = 다음 컷, 첫 컷에서는 '이전' 비활성(숨김).
+ *        빠르게 넘겨도 되돌아갈 수 있고, 엔딩 마지막 컷은 씬 클릭으로 닫히지 않는다(다시 도전 / 첫 화면으로만).
+ *     ② 총 세트 수 10 → 5 (모든 난이도). 5게임 = 1세트, 세트마다 +20%.
+ *        세트 수가 절반이 되어 v22의 총 빚을 그대로 두면 완주율이 붕괴(C+ 17/13/7/3%)하므로,
+ *        총 빚 = round(1승 최대금액 × max(0.4×N, 1.2)) — 2,400 / 6,400 / 14,400 / 32,400칩으로 조정.
+ *        0.4×N: 10세트의 40% 수준(시뮬레이션에서 v22 10세트 C/C+ 완주율과 거의 같게 나옴),
+ *        1.2 하한: 총 빚 > 1승 최대금액(첫 판 1차 올인 1승 후 무베팅 존버 0% 조건)을 지키기 위한 쉬움 보정.
+ *        막판 파산 엔딩 기준 = 4~5세트(1~3세트는 일반 파산).
+ *     ③ 엔딩 도감(localStorage holdemBettor.endingsUnlocked.v1) — 시작 화면 '엔딩 도감 0/3' 버튼.
+ *        해금한 엔딩은 다시 보기(이전/다음 내비게이션 그대로), 미해금은 잠김 + 해금 조건만 표시.
+ *        엔딩 재시청은 게임 상태를 건드리지 않고 도감으로 돌아온다. 프롤로그는 항상 열림.
+ *     ④ 캐시 ?v=24.
  * v23: 이름 개명(→ 1인용 홀덤) + 오프닝 스토리 4컷 + 엔딩 3종 컷신.
  *     ① 제목 '1인용 홀덤', 태그라인 '사기라며? 그럼 혼자 해 봐' — 시작 화면·HUD 브랜드·도움말·index.html.
  *     ② 오프닝 4컷(빈털터리 → 적반하장 → 채권자의 제안 → 마감 조건): 첫 방문 시 자동 재생
  *        (localStorage holdemBettor.storySeen.v1), 시작 화면의 '프롤로그 스토리 보기' 버튼으로 언제든 재시청.
- *     ③ 엔딩 3종 — 완주(10세트 청산 후, MIT 블랙잭 연결 후일담 6컷) · 일반 파산(1~8세트, 3컷) ·
- *        막판 파산(9~10세트, 4컷). 파산은 마지막 판 리버 결과를 먼저 확인한 뒤 '결과 확인' 버튼을
+ *     ③ 엔딩 3종 — 완주(청산 후, MIT 블랙잭 연결 후일담 6컷) · 일반 파산(1~3세트, 3컷) ·
+ *        막판 파산(4~5세트, 4컷). 파산은 마지막 판 리버 결과를 먼저 확인한 뒤 '결과 확인' 버튼을
  *        눌렀을 때 엔딩으로 전환된다. 모든 엔딩 마지막 컷에 '다시 도전' / '첫 화면으로' 버튼.
  *     ④ 컷신 오버레이(#story): 클릭·탭·Enter·Space 로 다음 컷, 우측 상단 '건너뛰기'(엔딩은 마지막 컷으로),
  *        부드러운 페이드 전환, 컷마다 미니멀 SVG 일러스트(빚 장부·카드 덱·꺼지는 조명·철문·새벽 등).
- *     ⑤ v22 규칙·수학은 그대로 보존한다(아래 v22 이하 기록 참고). 캐시 ?v=23.
+ *     ⑤ v22 규칙·수학은 그대로 보존한다(아래 v22 이하 기록 참고).
  * v22: 옵션 C (옵션 A + 옵션 B 동시 적용) — 진짜 홀덤식 '1차 진입 → 2·3차 레이즈' + 단계 계수 격차 확대.
  *     A. 2·3차(플랍·턴) 추가 베팅은 **1차(프리플랍)에 베팅해 진입한 핸드에만** 허용한다.
  *        · 2·3차에서 어떤 핸드 i에 베팅하려면 g.hands[i].bets[0] > 0 (1차 베팅) 이어야 한다.
@@ -148,7 +161,7 @@
  *     마지막 판 요약(승자 족보·총 배팅/회수·부족 금액)을 표시한다.
  * v2: 승률(%) 화면에서 완전 삭제(배당률만 노출), 리버 결과를 모달 대신 테이블
  *     패널로 바꿔 커뮤니티·핸드·최종 족보·단계별 정산을 천천히 보게 함.
- * 5게임 = 1세트, 10세트 상환.
+ * 5게임 = 1세트, 5세트 상환.
  * 엔진(순수 로직) + UI. Node에서 require할 수 있도록 DOM 코드는 boot() 안에 둔다.
  */
 (function (root, factory) {
@@ -166,25 +179,29 @@
   'use strict';
 
   /* ------------------------------------------------------------------ 상수 */
-  var SETS = 10;              // 총 세트 수
+  var SETS = 5;               // 총 세트 수 (v24: 10 → 5)
   var GAMES_PER_SET = 5;      // 한 세트 = 5게임
 
   var START_CHIPS = 1000;     // 시작 칩
-  /* v22 확정 빚 공식 (사용자 확정 · v21 공식 그대로) — 하드코딩 없이 공식으로 계산한다.
+  /* v24 빚 공식 — 세트 수가 5로 줄어 v22 총 빚을 그대로 두면 완주율이 붕괴하므로 총 빚을 조정했다.
    *   1승 최대금액(maxOneWin) = 시작 칩 1,000 × 1차 배율 = 1,000 × (N × 1.00)
    *     쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩
-   *   총 빚 = 1승 최대금액 × N  (쉬움 ×2 · 보통 ×4 · 어려움 ×6 · 매우 어려움 ×9)
-   *     쉬움 4,000 · 보통 16,000 · 어려움 36,000 · 매우 어려움 81,000칩
-   *   이 총 빚을 10세트에 세트마다 +20%(REPAY_GROWTH = 1.20)씩 커지게 등비 배분:
-   *     base = 총 빚 / Σ_{i=0}^{9} 1.2^i (≈ 25.958682112)
-   *     세트별 = round(base × 1.2^(세트-1) / 5) × 5, 10세트에 잔차를 더해 합계 = 총 빚.
-   *   결과 상환표:
-   *     쉬움(2쌍)      155 → 185 → 220 → 265 → 320 → 385 → 460 → 550 → 665 → 795   (총 4,000)
-   *     보통(4쌍)      615 → 740 → 890 → 1,065 → 1,280 → 1,535 → 1,840 → 2,210 → 2,650 → 3,175 (총 16,000)
-   *     어려움(6쌍)    1,385 → 1,665 → 1,995 → 2,395 → 2,875 → 3,450 → 4,140 → 4,970 → 5,965 → 7,160 (총 36,000)
-   *     매우 어려움(9쌍) 3,120 → 3,745 → 4,495 → 5,390 → 6,470 → 7,765 → 9,315 → 11,180 → 13,415 → 16,105 (총 81,000)
-   *   총 빚 = 1승 최대금액 × N > 1승 최대금액이므로 '첫 판 1차 올인 1승 후 무베팅 존버'는 0%.
-   *   tests/holdem-balance-sim.js·documents/holdem-bettor/balance-sim-v22.txt 참고. */
+   *   총 빚 = round(1승 최대금액 × max(TOTAL_DEBT_RATIO × N, TOTAL_DEBT_MIN_MULT))
+   *     TOTAL_DEBT_RATIO = 0.40 (v22 10세트 총 빚 = 1승 최대금액 × N 의 40% 수준)
+   *     TOTAL_DEBT_MIN_MULT = 1.2 (총 빚 > 1승 최대금액 — 쉬움 보정)
+   *     쉬움 2,400 · 보통 6,400 · 어려움 14,400 · 매우 어려움 32,400칩
+   *   이 총 빚을 5세트에 세트마다 +20%(REPAY_GROWTH = 1.20)씩 커지게 등비 배분:
+   *     base = 총 빚 / Σ_{i=0}^{4} 1.2^i (≈ 7.4416)
+   *     세트별 = round(base × 1.2^(세트-1) / 5) × 5, 5세트에 잔차를 더해 합계 = 총 빚.
+   *   결과 상환표(v24):
+   *     쉬움(2쌍)        325 → 385 → 465 → 555 → 670   (총 2,400)
+   *     보통(4쌍)        860 → 1,030 → 1,240 → 1,485 → 1,785 (총 6,400)
+   *     어려움(6쌍)      1,935 → 2,320 → 2,785 → 3,345 → 4,015 (총 14,400)
+   *     매우 어려움(9쌍) 4,355 → 5,225 → 6,270 → 7,525 → 9,025 (총 32,400)
+   *   총 빚 > 1승 최대금액이므로 '첫 판 1차 올인 1승 후 무베팅 존버'는 0%.
+   *   clear rate: documents/holdem-bettor/balance-sim-v24.txt 참고. */
+  var TOTAL_DEBT_RATIO = 0.40;      // v24: 총 빚 = 1승 최대금액 × N × 0.40 (세트 수 절반 반영)
+  var TOTAL_DEBT_MIN_MULT = 1.2;    // v24: 총 빚 > 1승 최대금액 하한 (원-샷 올인 승리로 전액 상환 불가)
   var REPAY_GROWTH = 1.20;    // 세트마다 상환액 증가율 (난이도 공통)
 
   /* v17: 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍 (normal 키는 기존 6쌍 호환 유지) */
@@ -970,10 +987,11 @@
     return START_CHIPS * stageOdds(1, DIFFICULTIES[d].hands);
   }
 
-  /* 총 빚 = round(1승 최대금액 × N) — 쉬움 ×2 · 보통 ×4 · 어려움 ×6 · 매우 어려움 ×9 */
+  /* v24: 총 빚 = round(1승 최대금액 × max(0.40 × N, 1.2)) — 2,400 / 6,400 / 14,400 / 32,400칩 */
   function targetTotalDebt(difficulty) {
     var d = DIFFICULTIES[difficulty] ? difficulty : 'normal';
-    return Math.round(maxOneWin(d) * DIFFICULTIES[d].hands);
+    var mult = Math.max(TOTAL_DEBT_RATIO * DIFFICULTIES[d].hands, TOTAL_DEBT_MIN_MULT);
+    return Math.round(maxOneWin(d) * mult);
   }
 
   /* 등비 배분의 첫 세트 기준액 = 총 빚 / Σ 1.2^i */
@@ -990,7 +1008,7 @@
       out.push(v);
       sum += v;
     }
-    /* 마지막 세트에 잔차를 더해 10세트 합계 = targetTotalDebt (정확히 일치) */
+    /* 마지막 세트에 잔차를 더해 5세트 합계 = targetTotalDebt (정확히 일치) */
     out[SETS - 1] += targetTotalDebt(d) - sum;
     return out;
   }
@@ -2048,9 +2066,9 @@
     return true;
   }
 
-  /* 파산 엔딩 분기 — 1~8세트는 일반 파산, 9~10세트는 막판 파산 */
+  /* v24: 파산 엔딩 분기 — 1~3세트는 일반 파산, 4~5세트는 막판 파산(마지막 고비) */
   function endingChapterForBankrupt(setIndex) {
-    return (Number(setIndex) || 1) >= 9 ? 'late' : 'bankrupt';
+    return (Number(setIndex) || 1) >= 4 ? 'late' : 'bankrupt';
   }
 
   /* ---------------------------------------------------------- v23 컷 데이터 */
@@ -2082,7 +2100,7 @@
       ]
     },
     cleared: {
-      id: 'cleared', kicker: '10세트 완주 · 엔딩',
+      id: 'cleared', kicker: '5세트 완주 · 엔딩',
       cuts: [
         {
           art: 'creditor-ack', title: '인정', speaker: '채권자',
@@ -2139,7 +2157,7 @@
         {
           art: 'lights-out', title: '소등',
           line: '테이블 조명이 하나씩 꺼진다.',
-          sub: '9~10세트 — 눈앞에서 놓친 마지막 한 세트.'
+          sub: '4~5세트 — 눈앞에서 놓친 마지막 고비.'
         },
         {
           art: 'creditor-cold', title: '한마디', speaker: '채권자',
@@ -2159,6 +2177,109 @@
   };
 
   function storyChapter(id) { return STORY[id] || null; }
+
+  /* ======================================================================
+   * v24 엔딩 도감 — 해금한 엔딩을 localStorage 에 저장하고 다시 본다.
+   *   저장 값: JSON 배열. ID는 'cleared' · 'bankrupt_normal' · 'bankrupt_late'.
+   *   프롤로그('opening')는 저장 대상이 아니고 항상 열려 있다.
+   * ==================================================================== */
+  var ENDINGS_KEY = 'holdemBettor.endingsUnlocked.v1';
+  var ENDING_IDS = ['cleared', 'bankrupt_normal', 'bankrupt_late'];
+  var ENDING_DEFS = [
+    {
+      id: 'cleared', chapter: 'cleared', label: '완주 엔딩', tag: '5세트 완주',
+      sub: '“오늘부터 시작이야. 신입 키워서 빚 갚아라.”', hint: '5세트 완주 시 해금'
+    },
+    {
+      id: 'bankrupt_normal', chapter: 'bankrupt', label: '일반 파산 엔딩', tag: '파산 · 1~3세트',
+      sub: '“결국 너의 실력이네.”', hint: '1~3세트 파산 시 해금'
+    },
+    {
+      id: 'bankrupt_late', chapter: 'late', label: '막판 파산 엔딩', tag: '막판 파산 · 4~5세트',
+      sub: '“거의 다 왔었는데…”', hint: '4~5세트 파산 시 해금'
+    }
+  ];
+  var PROLOGUE_DEF = {
+    id: 'opening', chapter: 'opening', label: '프롤로그', tag: '항상 열림',
+    sub: '“그럼 어디 해 봐. 너 혼자서 홀덤을 해서 돈을 벌어 봐라.”'
+  };
+
+  /* 챕터 → 저장 ID */
+  function endingIdForChapter(chapter) {
+    if (chapter === 'cleared') return 'cleared';
+    if (chapter === 'bankrupt') return 'bankrupt_normal';
+    if (chapter === 'late') return 'bankrupt_late';
+    return null;
+  }
+  function endingDef(id) {
+    for (var i = 0; i < ENDING_DEFS.length; i++) if (ENDING_DEFS[i].id === id) return ENDING_DEFS[i];
+    return null;
+  }
+  /* 저장소에서 해금 목록을 읽는다 — 알려진 ID만, 정의된 순서대로, 중복 없이. */
+  function normalizeUnlocked(list) {
+    if (!Array.isArray(list)) return [];
+    return ENDING_IDS.filter(function (id) { return list.indexOf(id) >= 0; });
+  }
+  function loadUnlockedEndings() {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return [];
+      var raw = window.localStorage.getItem(ENDINGS_KEY);
+      return raw ? normalizeUnlocked(JSON.parse(raw)) : [];
+    } catch (e) { return []; }
+  }
+  function saveUnlockedEndings(list) {
+    var clean = normalizeUnlocked(list);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(ENDINGS_KEY, JSON.stringify(clean));
+      }
+    } catch (e) {}
+    return clean;
+  }
+  /* 엔딩이 실제로 화면에 뜰 때 호출한다. 이미 해금된 엔딩이면 저장을 되풀지 않는다. */
+  function unlockEnding(id) {
+    var list = loadUnlockedEndings();
+    if (ENDING_IDS.indexOf(id) < 0) return list;
+    if (list.indexOf(id) >= 0) return list;
+    list.push(id);
+    return saveUnlockedEndings(list);
+  }
+  function endingCountText(unlocked) {
+    var list = normalizeUnlocked(unlocked);
+    return list.length + '/' + ENDING_IDS.length;
+  }
+
+  /* 엔딩 도감 모달 내용(순수 HTML). unlocked = 해금된 ID 배열. */
+  function endingsModalHtml(unlocked) {
+    var list = normalizeUnlocked(unlocked);
+    function row(def, open) {
+      if (open) {
+        return '<button type="button" class="ending-card on" data-ending="' + def.id + '">' +
+          '<span class="ending-info">' +
+            '<span class="ending-head"><b>' + esc(def.label) + '</b><i>' + esc(def.tag) + '</i></span>' +
+            '<small>' + esc(def.sub) + '</small>' +
+          '</span>' +
+          '<span class="ending-go">다시 보기</span>' +
+        '</button>';
+      }
+      return '<div class="ending-card locked" aria-disabled="true" data-locked="' + def.id + '">' +
+        '<span class="ending-info">' +
+          '<span class="ending-head"><b>???</b><i>잠김</i></span>' +
+          '<small>' + esc(def.hint) + '</small>' +
+        '</span>' +
+        '<span class="ending-lock">미해금</span>' +
+      '</div>';
+    }
+    var rows = row(PROLOGUE_DEF, true);
+    for (var i = 0; i < ENDING_DEFS.length; i++) {
+      rows += row(ENDING_DEFS[i], list.indexOf(ENDING_DEFS[i].id) >= 0);
+    }
+    return '<p class="m-kicker">ENDING COLLECTION</p>' +
+      '<h2 class="m-title">엔딩 도감 <span class="ending-count" data-ending-count>' + endingCountText(list) + '</span></h2>' +
+      '<p class="m-note">한 번 본 엔딩은 여기에서 다시 볼 수 있습니다. 잠긴 엔딩은 조건을 채우면 열립니다.</p>' +
+      '<div class="ending-list">' + rows + '</div>' +
+      '<button type="button" class="btn ghost big" data-act="close">닫기</button>';
+  }
 
   /* ------------------------------------------------- v23 컷 일러스트 (SVG) */
   var STORY_ART_DEFS = '<defs>' +
@@ -2494,8 +2615,12 @@
   }
 
   /* 컷 하나의 순수 HTML — storyRoot(#story)에 그대로 들어간다.
-   * info(선택): { difficulty, chips, paidTotal } — 완주 엔딩 마지막 컷 요약에 쓴다. */
-  function storySceneHtml(chapterId, index, info) {
+   * info(선택): { difficulty, chips, paidTotal } — 완주 엔딩 마지막 컷 요약에 쓴다.
+   * opts(선택): { replay: true } — 엔딩 도감에서 다시 볼 때(마지막 컷에 '엔딩 도감으로' 버튼).
+   * v24: 하단에 '← 이전' + '다음 →' 두 버튼. 첫 컷에서는 '이전' 버튼을 비활성(복사 숨김)해 둔다. */
+  function storySceneHtml(chapterId, index, info, opts) {
+    opts = opts || {};
+    var replay = !!opts.replay;
     var ch = STORY[chapterId];
     if (!ch) return '';
     var total = ch.cuts.length;
@@ -2523,18 +2648,32 @@
     var mit = cut.mit ? '<a class="story-mit" href="' + STORY_MIT_URL + '">MIT 블랙잭 →</a>' : '';
     var actions = '';
     if (cut.final) {
-      actions = '<div class="story-actions">' +
-        '<button type="button" class="btn primary" data-story="retry">다시 도전</button>' +
-        '<button type="button" class="btn ghost" data-story="home">첫 화면으로</button>' +
-        '</div>';
+      if (replay) {
+        actions = '<div class="story-actions single">' +
+          '<button type="button" class="btn primary" data-story="back">엔딩 도감으로</button>' +
+          '</div>';
+      } else {
+        actions = '<div class="story-actions">' +
+          '<button type="button" class="btn primary" data-story="retry">다시 도전</button>' +
+          '<button type="button" class="btn ghost" data-story="home">첫 화면으로</button>' +
+          '</div>';
+      }
     }
+    var prevBtn = '<button type="button" class="story-prev" data-story="prev"' +
+      (i === 0 ? ' disabled aria-disabled="true"' : '') + '>← 이전</button>';
     var foot;
     if (cut.final) {
-      foot = '<div class="story-foot"><div class="story-dots" aria-hidden="true">' + dots + '</div></div>';
-    } else {
       foot = '<div class="story-foot">' +
-        '<span class="story-hint">탭 · Enter · Space 로 계속</span>' +
-        '<button type="button" class="story-next" data-story="next">' + esc(cut.cta || '다음 →') + '</button>' +
+        '<div class="story-nav">' + prevBtn + '</div>' +
+        '<div class="story-dots" aria-hidden="true">' + dots + '</div>' +
+        '</div>';
+    } else {
+      var nextLabel = (replay && cut.cta) ? '도감으로 →' : (cut.cta || '다음 →');
+      foot = '<div class="story-foot">' +
+        '<div class="story-nav">' + prevBtn +
+          '<button type="button" class="story-next" data-story="next">' + esc(nextLabel) + '</button>' +
+        '</div>' +
+        '<span class="story-hint">탭 · Enter · → 다음 · ← 이전</span>' +
         '<div class="story-dots" aria-hidden="true">' + dots + '</div>' +
         '</div>';
     }
@@ -2572,7 +2711,7 @@
     });
   }
 
-  /* v21: 시작 화면·도움말에 들어가는 단계 계수 / K별 예시 배율 / 10세트 빚 요약 */
+  /* v21: 시작 화면·도움말에 들어가는 단계 계수 / K별 예시 배율 / 5세트 빚 요약 */
   function fmtFactorTable() {
     return '1차(프리플랍) ×' + STAGE_FACTOR[1].toFixed(2) + ' · 2차(플랍) ×' + STAGE_FACTOR[2].toFixed(2) +
       ' · 3차(턴) ×' + STAGE_FACTOR[3].toFixed(2);
@@ -2589,7 +2728,7 @@
       return d.label + '(' + d.hands + '쌍) 총 ' + fmt(totalDebt(k)) + '칩 (' + fmt(repaymentForSet(1, k)) + '→' + fmt(repaymentForSet(SETS, k)) + ')';
     }).join(' / ');
   }
-  /* v21: 난이도별 1~10세트 상환액 전체 */
+  /* v24: 난이도별 1~5세트 상환액 전체 */
   function fmtDebtScheduleTable() {
     return DIFFICULTY_KEYS.map(function (k) {
       var d = DIFFICULTIES[k];
@@ -2633,7 +2772,7 @@
 
     var S = { game: null, difficulty: 'normal', betting: 10, showdown: null, showdownTimer: null, endingInfo: null };
     /* v23: 스토리 컷신 오버레이 상태 */
-    var Story = { open: false, chapter: null, index: 0, busy: false, onDone: null, timer: null };
+    var Story = { open: false, chapter: null, index: 0, busy: false, onDone: null, timer: null, replay: false, dir: 'fwd', swipeAt: 0 };
     /* v14: 저장된 무늬 색 모드(2색/4색)를 불러와 #holdem-app의 data-suit-colors로 알린다. */
     setColorMode(loadColorMode());
     /* v16: 저장된 소리 설정(on/off)을 불러온다. BGM은 첫 사용자 조작 때 unlock()으로 시작. */
@@ -2731,7 +2870,7 @@
         '<h1 class="title">1인용 홀덤<em>“사기라며? 그럼 혼자 해 봐”</em></h1>',
         '<p class="lead">채권자의 제안으로 시작된 혼자만의 홀덤 — 한 덱에서 고른 난이도의 핸드를 나눠 받습니다 — <b>쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</b>. ' +
         '이길 것 같은 쌍에 배팅하고(한 판에 <b>전체 핸드의 50% 이하</b>), 2·3차에는 <b>1차에 베팅한 핸드에만</b> 추가 베팅합니다. 같은 단계의 <b>살아 있는 모든 핸드에 생존 핸드 수(K) × 단계 계수</b> 공통 배율이 붙으며, 리버에서 정산. ' +
-        '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>10세트</b>를 버티면 청산입니다.</p>',
+        '<b>5게임이 1세트</b>, 세트마다 빚을 갚아 <b>5세트</b>를 버티면 청산입니다.</p>',
         '<div class="diffs">' + diffCards(S.difficulty) + '</div>',
         '<div class="color-setting">',
         '<div class="color-info">',
@@ -2751,6 +2890,7 @@
         '</div>',
         '<button type="button" class="btn primary big" data-act="start">테이블에 앉기</button>',
         '<button type="button" class="story-open" data-act="story"><span class="so-play" aria-hidden="true">▶</span> 프롤로그 스토리 보기</button>',
+        '<button type="button" class="story-open endings-open" data-act="endings">엔딩 도감 <span class="so-count" data-endings-count>' + endingCountText(loadUnlockedEndings()) + '</span></button>',
         '<ul class="rules">',
         '<li><b>난이도</b> 쉬움 2쌍 · 보통 4쌍 · 어려움 6쌍 · 매우 어려움 9쌍</li>',
         '<li><b>공통 배율</b> 그 단계에서 <b>살아 있는 핸드 수(K) × 단계 계수</b>를 소수 둘째 자리까지 <b>내림</b>한 배율이 살아 있는 모든 핸드에 똑같이 붙습니다(1차 미진입 핸드도 K에 포함). <b>탈락한 핸드는 K에서 빠지므로</b> 핸드가 죽을수록 배율도 바로 내려갑니다. 2·3차는 남은 핸드에 똑같이 1/K씩 나눠 걸어도 원금에 못 미치게(<1) 설계되어 양방(전 핸드 분산)으로 확정 이익을 낼 수 없습니다. 상단 HUD에 <b>공통 배율 ×N.NN (K핸드)</b>가 표시됩니다</li>',
@@ -2766,15 +2906,15 @@
         '<li><b>올인 쇼다운</b> 베팅으로 보유 칩이 0이 되면 진행 버튼 한 번으로 플랍·턴·리버가 자동 공개됩니다</li>',
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 배율 없이 <b>승리 확정</b>으로 표시하고 추가 베팅 없이 남은 카드를 자동 공개해 리버 정산으로 넘어갑니다</li>',
         '<li><b>동률</b> 은 이긴 핸드끼리 똑같이 나눕니다(스플릿)</li>',
-        '<li><b>빚 계산</b> <b>총 빚 = 1승 최대금액 × N</b> (N = 쌍 수: 쉬움 2 · 보통 4 · 어려움 6 · 매우 어려움 9). 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩) → 총 빚 = 쉬움 4,000 · 보통 16,000 · 어려움 36,000 · 매우 어려움 81,000칩. 이 총 빚을 10세트에 세트마다 <b>20%씩</b> 커지게 나눕니다(등비 1.2배, 5칩 단위 반올림·10세트 잔차 보정)</li>',
-        '<li><b>난이도별 10세트 빚 상환액</b> ' + fmtDebtTable() + ' — 1~10세트: ' + fmtDebtScheduleTable() + '. 10세트를 모두 갚으면 청산입니다</li>',
-        '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되거나 세트 상환액을 못 채우면 <b>리버 결과를 확인한 뒤</b> 파산으로 끝납니다 — 1~8세트는 일반 파산 엔딩, 9~10세트는 막판 파산 엔딩</li>',
-        '<li><b>엔딩</b> 10세트를 모두 갚으면 완주 엔딩(후일담은 MIT 블랙잭으로 이어집니다), 파산하면 파산 엔딩이 이어집니다. 스토리는 첫 방문 시 자동 재생되고, <b>프롤로그 스토리 보기</b> 버튼으로 언제든 다시 볼 수 있습니다</li>',
+        '<li><b>빚 계산</b> <b>총 빚 = 1승 최대금액 × max(0.4 × N, 1.2)</b> (N = 쌍 수: 쉬움 2 · 보통 4 · 어려움 6 · 매우 어려움 9). 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩) → 총 빚 = 쉬움 2,400 · 보통 6,400 · 어려움 14,400 · 매우 어려움 32,400칩. 이 총 빚을 5세트에 세트마다 <b>20%씩</b> 커지게 나눕니다(등비 1.2배, 5칩 단위 반올림·5세트 잔차 보정)</li>',
+        '<li><b>난이도별 5세트 빚 상환액</b> ' + fmtDebtTable() + ' — 1~5세트: ' + fmtDebtScheduleTable() + '. 5세트를 모두 갚으면 청산입니다</li>',
+        '<li><b>파산</b> 세트 중간에 보유 칩이 0이 되거나 세트 상환액을 못 채우면 <b>리버 결과를 확인한 뒤</b> 파산으로 끝납니다 — 1~3세트는 일반 파산 엔딩, 4~5세트는 막판 파산 엔딩</li>',
+        '<li><b>엔딩</b> 5세트를 모두 갚으면 완주 엔딩(후일담은 MIT 블랙잭으로 이어집니다), 파산하면 파산 엔딩이 이어집니다. 스토리는 첫 방문 시 자동 재생되고, <b>프롤로그 스토리 보기</b> 버튼으로 언제든 다시 볼 수 있습니다. 한 번 본 엔딩은 시작 화면의 <b>엔딩 도감</b>에서 다시 볼 수 있습니다</li>',
         '</ul>',
         '<p class="tip"><b>확률은 안 보여줍니다</b> — 내 핸드 2장·커뮤니티·공통 배율만 보고 직접 판단하세요. ' +
         '같은 단계의 살아 있는 핸드는 모두 같은 배율이니, <b>평균보다 강한 패</b>(페어·높은 수티드·높은 카드, 플랍·턴의 메이드·강한 드로우)를 골라 기대값 1을 넘는 빈틈에 들어가세요. ' +
         '1차(프리플랍)에 좋은 패로 진입한 핸드에만 2·3차 추가 베팅이 열리고, 배율은 생존 핸드 수(K)가 줄면 함께 내려가며, 2·3차는 1/K씩 나눠 걸어도 손실이라 양방이 통하지 않습니다. ' +
-        '한 판에 전체 핸드의 50%까지만 걸 수 있고, 첫 판 올인 1승만으로는 10세트 빚을 다 갚을 수 없습니다.</p>',
+        '한 판에 전체 핸드의 50%까지만 걸 수 있고, 첫 판 올인 1승만으로는 5세트 빚을 다 갚을 수 없습니다.</p>',
         '<div class="lb-wrap"><h2>이 기기 최고 기록</h2>' + boardRowsHtml() + '</div>',
         '<p class="foot">오프라인 솔로 · 기록은 이 브라우저에만 저장됩니다</p>',
         '</section>'
@@ -2862,18 +3002,26 @@
       openModal(settleHtml(snapshot(g)));
     }
 
-    /* ------------------------------------------------- v23 스토리 컷신 오버레이 */
+    /* ------------------------------------------------- v23/v24 스토리 컷신 오버레이 */
     function renderStoryCut() {
       if (!Story.open || !storyRoot) return;
-      storyRoot.innerHTML = storySceneHtml(Story.chapter, Story.index, S.endingInfo);
+      storyRoot.innerHTML = storySceneHtml(Story.chapter, Story.index, S.endingInfo, { replay: Story.replay });
+      if (Story.dir === 'back') {
+        var sc = storyRoot.querySelector('.story-scene');
+        if (sc) sc.classList.add('dir-back');
+      }
     }
 
-    /* 페이드 아웃 → 컷 교체 → 페이드 인 */
-    function storySwapTo(index) {
+    /* 페이드 아웃 → 컷 교체 → 페이드 인 (dir: 'fwd' 다음 · 'back' 이전) */
+    function storySwapTo(index, dir) {
       if (!Story.open) return;
       Story.busy = true;
+      Story.dir = dir === 'back' ? 'back' : 'fwd';
       var scene = storyRoot.querySelector('.story-scene');
-      if (scene) scene.classList.add('leaving');
+      if (scene) {
+        scene.classList.add('leaving');
+        if (Story.dir === 'back') scene.classList.add('dir-back');
+      }
       window.setTimeout(function () {
         if (!Story.open) { Story.busy = false; return; }
         Story.index = index;
@@ -2882,14 +3030,17 @@
       }, 150);
     }
 
-    function openStory(chapter, onDone, info) {
+    function openStory(chapter, onDone, info, opts) {
       if (!storyRoot || !storyChapter(chapter)) return;
+      opts = opts || {};
       if (Story.timer) { clearTimeout(Story.timer); Story.timer = null; }
       Story.open = true;
       Story.chapter = chapter;
       Story.index = 0;
       Story.busy = false;
       Story.onDone = onDone || null;
+      Story.replay = !!opts.replay;
+      Story.dir = 'fwd';
       if (info !== undefined) S.endingInfo = info || null;
       storyRoot.hidden = false;
       storyRoot.className = 'story-root';
@@ -2904,6 +3055,7 @@
       var chapter = Story.chapter;
       Story.open = false;
       Story.onDone = null;
+      Story.replay = false;
       if (chapter === 'opening') saveStorySeen();
       function finish() {
         storyRoot.hidden = true;
@@ -2919,17 +3071,33 @@
       Story.timer = window.setTimeout(function () { Story.timer = null; finish(); }, 260);
     }
 
-    /* 다음 컷 — 마지막 컷이면(오프닝) 닫고 시작 화면으로. */
+    /* 다음 컷.
+     *  - 오프닝 마지막 컷: 닫는다(도감에서 재시청 중이면 onDone 이 도감을 다시 연다).
+     *  - 엔딩 마지막 컷: 도감 재시청이면 닫아서 도감으로, 게임 중 엔딩이면 아무것도 하지 않는다
+     *    (빠르게 클릭해도 엔딩이 닫히지 않게 — 다시 도전 / 첫 화면으로 버튼만). */
     function storyNext() {
       if (!Story.open || Story.busy) return;
       var ch = storyChapter(Story.chapter);
       if (!ch) return;
-      if (Story.index >= ch.cuts.length - 1) { closeStory(false); return; }
+      if (Story.index >= ch.cuts.length - 1) {
+        if (Story.chapter === 'opening' || Story.replay) { closeStory(false); return; }
+        return;
+      }
       AudioFx.click();
-      storySwapTo(Story.index + 1);
+      storySwapTo(Story.index + 1, 'fwd');
     }
 
-    /* 건너뛰기 — 오프닝은 바로 닫고, 엔딩은 마지막 컷(다시 도전 / 첫 화면으로)으로 점프 */
+    /* v24: 이전 컷 — 첫 컷에서는 아무 일도 하지 않는다. */
+    function storyPrev() {
+      if (!Story.open || Story.busy) return;
+      var ch = storyChapter(Story.chapter);
+      if (!ch) return;
+      if (Story.index <= 0) return;
+      AudioFx.click();
+      storySwapTo(Story.index - 1, 'back');
+    }
+
+    /* 건너뛰기 — 오프닝은 바로 닫고, 엔딩은 마지막 컷으로 점프 */
     function storySkip() {
       if (!Story.open || Story.busy) return;
       var ch = storyChapter(Story.chapter);
@@ -2937,7 +3105,7 @@
       if (Story.chapter === 'opening') { closeStory(false); return; }
       if (Story.index >= ch.cuts.length - 1) return;
       AudioFx.click();
-      storySwapTo(ch.cuts.length - 1);
+      storySwapTo(ch.cuts.length - 1, 'fwd');
     }
 
     function storyRetry() {
@@ -2956,8 +3124,30 @@
       try { window.scrollTo(0, 0); } catch (e) {}
     }
 
-    /* 엔딩 시작 — 파산은 마지막 판 리버 결과(결과 확인 버튼)를 본 뒤에만 부른다. */
+    /* v24: 엔딩 도감 재시청 — 엔딩 도감 모달을 그대로 둔 아래(뒤) 층으로 오버레이만 연다 */
+    function storyBackToList() {
+      if (Story.replay) { closeStory(false); return; }
+      storySkip();
+    }
+
+    function renderEndingsModal() {
+      openModal(endingsModalHtml(loadUnlockedEndings()));
+    }
+    function openEndingsModal() {
+      renderEndingsModal();
+    }
+    /* 도감에서 다시 보기 — 게임 상태(S.game·칩)를 건드리지 않는다. 끝나면 도감으로 돌아온다.
+     * 이전 판 요약(S.endingInfo)은 비워서 지난 기록이 재시청 컷에 묻어 나오지 않게 한다. */
+    function openStoryReplay(chapter) {
+      if (!storyChapter(chapter)) return;
+      openStory(chapter, function () { renderEndingsModal(); }, null, { replay: true });
+    }
+
+    /* 엔딩 시작 — 파산은 마지막 판 리버 결과(결과 확인 버튼)를 본 뒤에만 부른다.
+     * v24: 엔딩이 실제로 화면에 뜰 때 도감 해금을 저장한다. */
     function playEnding(chapter, g) {
+      var id = endingIdForChapter(chapter);
+      if (id) unlockEnding(id);
       var info = {
         difficulty: DIFFICULTIES[g.difficulty].label,
         chips: g.chips,
@@ -2981,8 +3171,8 @@
         '<li><b>승부 확정</b> 플랍·턴에서 살아 있는 핸드가 1개뿐이면 이미 승부가 끝난 상태입니다. 그 핸드는 배율 없이 <b>승리 확정</b>으로 표시되고 추가 베팅이 막히며, 남은 커뮤니티 카드를 자동으로 공개한 뒤 리버 정산으로 넘어갑니다.</li>' +
         '<li><b>리버</b> 정산 — 테이블에 커뮤니티 5장·모든 핸드의 최종 족보·단계별 베팅/배당/회수가 남습니다. 아래 <b>결과 확인</b> 버튼을 눌러야 다음 게임으로, 5번째 게임이면 <b>세트 정산 확인</b> 버튼으로 상환·파산 모달이 뜹니다.</li>' +
         '<li>회수 = Σ(단계별 베팅 × 그 단계의 공통 배율). 이긴 핸드가 여럿이면 똑같이 나눠 갖습니다(스플릿).</li>' +
-        '<li><b>5게임 = 1세트</b>. 세트마다 빚을 갚습니다. <b>총 빚 = 1승 최대금액 × N</b> — 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩), N = 쌍 수(2·4·6·9) → 총 빚 쉬움 4,000 · 보통 16,000 · 어려움 36,000 · 매우 어려움 81,000칩. 세트마다 <b>20%씩</b> 커지게 10세트에 나눕니다 — ' + fmtDebtScheduleTable() + '. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산은 마지막 판 결과를 먼저 보고 <b>결과 확인</b>을 누를 때 엔딩으로 전환됩니다(1~8세트 일반 파산 · 9~10세트 막판 파산). 10세트를 넘기면 완주 엔딩. 모든 엔딩 마지막 컷에 <b>다시 도전</b> / <b>첫 화면으로</b> 버튼이 있습니다.</li>' +
-        '<li><b>스토리</b> 첫 방문에는 오프닝(4컷)이 자동으로 재생됩니다. 컷은 클릭·탭·Enter·Space 로 넘기고 우측 상단 <b>건너뛰기</b>로 바로 지나갈 수 있습니다. 다시 보려면 시작 화면의 <b>프롤로그 스토리 보기</b> 버튼을 누르세요.</li>' +
+        '<li><b>5게임 = 1세트</b>. 세트마다 빚을 갚습니다. <b>총 빚 = 1승 최대금액 × max(0.4 × N, 1.2)</b> — 1승 최대금액 = 시작 칩 1,000 × 1차 배율(쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩), N = 쌍 수(2·4·6·9) → 총 빚 쉬움 2,400 · 보통 6,400 · 어려움 14,400 · 매우 어려움 32,400칩. 세트마다 <b>20%씩</b> 커지게 5세트에 나눕니다 — ' + fmtDebtScheduleTable() + '. 세트가 끝날 때 상환액을 내고, 모자라면 파산. 세트 중간이라도 보유 칩이 0이 되어 다음 게임에 베팅할 수 없으면 리버 결과 확인 후 파산으로 끝납니다. 파산은 마지막 판 결과를 먼저 보고 <b>결과 확인</b>을 누를 때 엔딩으로 전환됩니다(1~3세트 일반 파산 · 4~5세트 막판 파산). 5세트를 넘기면 완주 엔딩. 모든 엔딩 마지막 컷에 <b>다시 도전</b> / <b>첫 화면으로</b> 버튼이 있습니다.</li>' +
+        '<li><b>스토리</b> 첫 방문에는 오프닝(4컷)이 자동으로 재생됩니다. 컷은 클릭·탭·Enter·Space·→ 로 다음, <b>← 이전</b> 버튼·← 키·화면 왼쪽 탭·오른쪽으로 스와이프로 이전 컷을 볼 수 있고, 우측 상단 <b>건너뛰기</b>로 바로 지나갈 수 있습니다. 다시 보려면 시작 화면의 <b>프롤로그 스토리 보기</b> 버튼을, 한 번 본 엔딩은 <b>엔딩 도감</b>에서 다시 보세요.</li>' +
         '</ol>' +
         '<button type="button" class="btn ghost big" data-act="close">닫기</button>');
     }
@@ -3161,7 +3351,7 @@
         playEnding(endingChapterForBankrupt(g.setIndex), g);
         return;
       }
-      /* v23: 10세트 상환 완료 → 기록 저장 후 완주 엔딩(6컷, MIT 블랙잭 연결 후일담) */
+      /* v24: 5세트 상환 완료 → 기록 저장 후 완주 엔딩(6컷, MIT 블랙잭 연결 후일담) */
       if (res.status === 'cleared') {
         AudioFx.cleared(); closeModal(true); renderPlay();
         addRecord(g.chips, g.difficulty);
@@ -3206,6 +3396,7 @@
         }
         if (a === 'diff') S.difficulty = act.getAttribute('data-diff');
         if (a === 'story') { AudioFx.click(); openStory('opening', null); return; }
+        if (a === 'endings') { AudioFx.click(); openEndingsModal(); return; }
         if (a === 'restart') { AudioFx.click(); closeModal(); renderStart(); }      }
       var diff = e.target.closest('[data-diff]');
       if (diff) { AudioFx.click(); S.difficulty = diff.getAttribute('data-diff'); renderStart(); }
@@ -3251,6 +3442,19 @@
 
     modal.addEventListener('click', function (e) {
       AudioFx.unlock();
+      /* v24: 엔딩 도감 — 해금된 엔딩만 다시 보기, 잠긴 엔딩은 무시한다. */
+      var ec = e.target.closest('[data-ending]');
+      if (ec) {
+        var eid = ec.getAttribute('data-ending');
+        if (eid === 'opening') { AudioFx.click(); openStoryReplay('opening'); return; }
+        var unlocked = loadUnlockedEndings();
+        if (unlocked.indexOf(eid) < 0) return;
+        var def = endingDef(eid);
+        if (!def) return;
+        AudioFx.click();
+        openStoryReplay(def.chapter);
+        return;
+      }
       var act = e.target.closest('[data-act]');
       if (!act) return;
       var a = act.getAttribute('data-act');
@@ -3261,26 +3465,58 @@
       else if (a === 'quit-yes') { AudioFx.click(); closeModal(); renderStart(); }
     });
 
-    /* v23: 스토리 컷신 — 오버레이 어디를 눌러도 다음 컷, 버튼은 각자 동작한다. */
+    /* v23/v24: 스토리 컷신 — 버튼은 각자 동작하고, 씬 왼쪽 30%는 이전 컷 · 나머지는 다음 컷.
+     * (좌표 없는 합성 클릭(element.click())은 다음 컷으로 본다.) */
+    var STORY_PREV_ZONE = 0.30;
     storyRoot.addEventListener('click', function (e) {
       AudioFx.unlock();
+      if (Story.swipeAt && Date.now() - Story.swipeAt < 450) { Story.swipeAt = 0; return; }
       var el = e.target.closest('[data-story]');
       if (el) {
+        if (el.disabled) return;
         var a = el.getAttribute('data-story');
         if (a === 'skip') { storySkip(); return; }
         if (a === 'next') { storyNext(); return; }
+        if (a === 'prev') { storyPrev(); return; }
         if (a === 'retry') { AudioFx.click(); storyRetry(); return; }
         if (a === 'home') { AudioFx.click(); storyHome(); return; }
+        if (a === 'back') { AudioFx.click(); storyBackToList(); return; }
         return;
       }
       if (e.target.closest('a')) return;   /* MIT 블랙잭 링크 */
+      var hasPoint = typeof e.clientX === 'number' && (e.clientX !== 0 || e.clientY !== 0);
+      if (hasPoint) {
+        var w = storyRoot.clientWidth || window.innerWidth || 0;
+        if (w > 0 && e.clientX < w * STORY_PREV_ZONE) {
+          if (Story.index > 0) storyPrev();   /* 첫 컷 왼쪽 탭은 무시 */
+          return;
+        }
+      }
       storyNext();
     });
 
-    /* v23: Enter · Space · → 로 다음 컷, Esc 로 건너뛰기 */
+    /* v24: 모바일 스와이프 — 오른쪽으로 밀면 이전 컷, 왼쪽으로 밀면 다음 컷. */
+    var storyTouch = null;
+    storyRoot.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) { storyTouch = null; return; }
+      storyTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    storyRoot.addEventListener('touchend', function (e) {
+      if (!storyTouch || !e.changedTouches || !e.changedTouches.length) { storyTouch = null; return; }
+      var t = e.changedTouches[0];
+      var dx = t.clientX - storyTouch.x, dy = t.clientY - storyTouch.y;
+      storyTouch = null;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        Story.swipeAt = Date.now();
+        if (dx > 0) storyPrev(); else storyNext();
+      }
+    }, { passive: true });
+
+    /* v24: ← 이전 컷 · →/Enter/Space 다음 컷 · Esc 건너뛰기 */
     document.addEventListener('keydown', function (e) {
       if (!Story.open) return;
       if (e.key === 'Escape') { e.preventDefault(); storySkip(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); storyPrev(); return; }
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar' || e.key === 'ArrowRight') {
         if (e.key !== 'ArrowRight') {
           var tag = e.target && e.target.tagName ? String(e.target.tagName).toUpperCase() : '';
@@ -3306,6 +3542,8 @@
     STAGE_FACTOR: STAGE_FACTOR,
     STAGE_FACTOR_PCT: STAGE_FACTOR_PCT,
     REPAY_GROWTH: REPAY_GROWTH,
+    TOTAL_DEBT_RATIO: TOTAL_DEBT_RATIO,
+    TOTAL_DEBT_MIN_MULT: TOTAL_DEBT_MIN_MULT,
     PREFLOP_SAMPLES: PREFLOP_SAMPLES,
     MAX_EXACT: MAX_EXACT,
     SHOWDOWN_STEP_MS: SHOWDOWN_STEP_MS,
@@ -3382,6 +3620,20 @@
     saveStorySeen: saveStorySeen,
     storyArtHtml: storyArtHtml,
     storySceneHtml: storySceneHtml,
+
+    /* v24: 엔딩 도감 */
+    ENDINGS_KEY: ENDINGS_KEY,
+    ENDING_IDS: ENDING_IDS,
+    ENDING_DEFS: ENDING_DEFS,
+    PROLOGUE_DEF: PROLOGUE_DEF,
+    endingIdForChapter: endingIdForChapter,
+    endingDef: endingDef,
+    normalizeUnlocked: normalizeUnlocked,
+    loadUnlockedEndings: loadUnlockedEndings,
+    saveUnlockedEndings: saveUnlockedEndings,
+    unlockEnding: unlockEnding,
+    endingCountText: endingCountText,
+    endingsModalHtml: endingsModalHtml,
 
     maxBetHands: maxBetHands,
     betHandCount: betHandCount,

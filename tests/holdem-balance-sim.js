@@ -1,4 +1,4 @@
-/* 홀덤 다중 핸드 베팅 — 밸런스 시뮬레이터 (v22: 옵션 A 1차 진입 핸드만 2·3차 추가 베팅 + 옵션 B 계수 1.00/0.82/0.68)
+/* 1인용 홀덤 — 밸런스 시뮬레이터 (v24: 5세트 · 총 빚 = 1승 최대금액 × max(0.4×N, 1.2) · v22 옵션 A/B 유지)
  * 실행: node tests/holdem-balance-sim.js [easy|normal4|normal|hell|all] [실행수]
  *
  * v22 규칙
@@ -13,10 +13,10 @@
  *  - 한 판 베팅 핸드 상한 maxBetHands(n) = floor(n/2) (쉬움 1 · 보통 2 · 어려움 3 · 매우 어려움 4) 유지 —
  *    1차 계수가 1.00이어도 50% 한도 때문에 전 핸드 분산(무위험 양방) 불가.
  *  - K = 1(승리 확정)이면 배율 없음(null) + 자동 리버 정산 — 엔진 그대로.
- *  - 빚(사용자 확정 공식): 총 빚 = round(1승 최대금액 × N) — 1승 최대금액 = 시작 칩 1,000 × 1차 배율
- *    (쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩) × N(2·4·6·9)
- *    = 4,000 / 16,000 / 36,000 / 81,000칩. 1~10세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
- *    10세트에 잔차를 더해 합계 = 총 빚. (엔진 repaymentSchedule·targetTotalDebt 그대로 사용)
+ *  - 빚(v24 공식): 총 빚 = round(1승 최대금액 × max(0.40 × N, 1.2)) — 1승 최대금액 = 시작 칩 1,000 × 1차 배율
+ *    (쉬움 2,000 · 보통 4,000 · 어려움 6,000 · 매우 어려움 9,000칩)
+ *    = 2,400 / 6,400 / 14,400 / 32,400칩. 1~5세트를 세트마다 +20%(REPAY_GROWTH)씩 등비 배분하고
+ *    5세트에 잔차를 더해 합계 = 총 빚. (엔진 repaymentSchedule·targetTotalDebt 그대로 사용)
  *
  * 검증 전략
  *  A. 무작위 / 약한 패 베팅 — 완주율이 아주 낮아야 한다.
@@ -24,7 +24,7 @@
  *  C. 실력/빈틈 — 1차는 Chen 상위 강한 출발 핸드(≥4.5)를 최대 베팅 핸드 상한까지 +10%로 진입,
  *     2·3차는 1차에 진입한 생존 핸드 중 실제 승률 × 공통 배율 ≥ 1.0인 최고 EV 핸드에 +10% 추가 베팅.
  *  C+. 1차 Chen 상위 패 진입 + 2·3차 진입 핸드 켈리 비율(0.6×, 최대 50%) — 이론 상한.
- *  D. 첫 판 1차 올인 → 이기면 10세트 끝까지 무베팅 존버 — 수학적으로 10세트 클리어 불가(0%).
+ *  D. 첫 판 1차 올인 → 이기면 5세트 끝까지 무베팅 존버 — 총 빚 > 1승 최대금액이라 수학적으로 불가(0%).
  */
 'use strict';
 
@@ -247,7 +247,7 @@ function makeStrategy(name) {
     } };
   }
   if (name === 'D_first_allin_oracle') {
-    /* 첫 판 1차 올인(프리플랍 승률 최고 핸드) → 이기면 10세트 끝까지 무베팅 존버 */
+    /* 첫 판 1차 올인(프리플랍 승률 최고 핸드) → 이기면 5세트 끝까지 무베팅 존버 */
     return { label: 'D 첫판 올인 1승 존버(오라클 픽)', play: function (g, rng, ctx) {
       if (ctx.gameIdx !== 0 || g.stage !== 1) return;
       var p = preflopProbs(g);
@@ -273,7 +273,7 @@ function runOne(strat, seed, difficulty) {
   var ctx = { gameIdx: 0, stats: { attempts: 0, blocked: 0, blocked23: 0 } };
   while (guard++ < 900) {
     if (g.status === 'bankrupt') return { status: 'bankrupt', reason: g.bankruptReason, chips: g.chips, set: g.setIndex, games: games, stats: ctx.stats };
-    if (g.status === 'cleared') return { status: 'cleared', chips: g.chips, set: 10, games: games, stats: ctx.stats };
+    if (g.status === 'cleared') return { status: 'cleared', chips: g.chips, set: E.SETS, games: games, stats: ctx.stats };
     if (g.status === 'setcleared') {
       E.repaySet(g);
       continue;
@@ -390,8 +390,8 @@ if (require.main === module) {
   var modes = arg === 'all' ? ['easy', 'normal4', 'normal', 'hell'] : [arg];
   var runs = process.argv[3] ? Number(process.argv[3]) : 200;
 
-  console.log('홀덤 다중 핸드 베팅 v22 — 밸런스 시뮬레이션');
-  console.log('시작 칩 ' + START + ' · 5게임 = 1세트 · 10세트 상환 · 한 판 베팅 핸드 상한 floor(N/2)');
+  console.log('1인용 홀덤 v24 — 밸런스 시뮬레이션 (5세트)');
+  console.log('시작 칩 ' + START + ' · 5게임 = 1세트 · ' + E.SETS + '세트 상환 · 한 판 베팅 핸드 상한 floor(N/2)');
   console.log('옵션 A: 2·3차 추가 베팅은 1차(프리플랍)에 베팅해 진입한 핸드에만 허용 — 1차 미진입 핸드는 살아 있어도 엔진이 거절');
   console.log('옵션 B: 단계 계수(1차/2차/3차): ' + E.STAGE_FACTOR.slice(1).map(function (f) { return f.toFixed(2); }).join('/') +
     ' → 배율 = 내림(K × 계수) · K = 그 단계 생존 핸드 수(1차 미진입 포함)');
@@ -407,7 +407,7 @@ if (require.main === module) {
     var oneWin = START * E.stageOdds(1, d.hands);
     console.log('\n=== ' + mode + ' ' + d.label + '(' + d.hands + '쌍) ===');
     console.log('빚 상환표: ' + sched.join(' → ') + '  (총 ' + total + '칩)');
-    console.log('시작 칩 × 1차 배율 = 1회 올인 승리 최대 칩 ' + oneWin + '칩 → 총 빚의 ' + (total / oneWin).toFixed(2) + '배 (D 0% 조건: 총 빚 > 1회 올인 승리 → ' + (total > oneWin) + ')');
+    console.log('1승 최대금액 = 시작 칩 × 1차 배율 = ' + oneWin + '칩 → 총 빚(' + total + ')의 ' + (total / oneWin).toFixed(2) + '배 (D 0% 조건: 총 빚 > 1승 최대금액 → ' + (total > oneWin) + ')');
 
     var evs = measureAverageEv(mode, 6000);
     console.log('평균 EV 실측(생존 핸드 승률 × 그 단계 공통 배율, 6,000판 전수조사):');
