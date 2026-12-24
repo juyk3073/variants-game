@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ece4d2">
+<title>제갈량 — 전략 자동 전투</title>
+<meta name="description" content="제갈량이 되어 병사를 그룹으로 묶고, 이동 경로와 교전 방침(어택땅·무브·홀드)을 짜 두면 전투는 자동으로 진행된다. 능선(언덕) 위 유닛은 피해·회피·사거리 +10%. 스테이지 5개.">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="hud">
+    <div class="hud-main">
+      <div class="brand">
+        <span class="fan" aria-hidden="true">🪭</span>
+        <b>제갈량</b>
+        <small>전략 자동 전투</small>
+      </div>
+      <div class="hud-tools">
+        <span class="gold" title="보유 자금"><i aria-hidden="true">◆</i><b id="goldVal">20</b>원</span>
+        <button class="icon-btn" id="btnHelp" type="button" aria-label="도움말">?</button>
+        <button class="icon-btn" id="btnReset" type="button" aria-label="처음부터">↺</button>
+      </div>
+    </div>
+    <nav class="stages" id="stageTabs" aria-label="스테이지 선택"></nav>
+  </header>
+
+  <main class="main">
+    <section class="field" id="fieldWrap">
+      <canvas id="field" aria-label="전장"></canvas>
+
+      <div class="field-hud">
+        <div class="forces">
+          <span class="chip p">아군 <b id="cntP">3</b></span>
+          <span class="chip e">적 <b id="cntE">3</b></span>
+        </div>
+        <div class="speed" id="speedBox">
+          <button type="button" data-speed="1" class="on">1×</button>
+          <button type="button" data-speed="2">2×</button>
+          <button type="button" data-speed="4">4×</button>
+          <button type="button" id="btnPause" class="pause" aria-label="일시정지">⏸</button>
+        </div>
+      </div>
+
+      <div class="paused-tag" id="pausedTag" hidden>일시정지</div>
+
+      <div class="result-card" id="resultCard" hidden>
+        <div class="rc-flag" id="rcFlag">승리</div>
+        <div class="rc-stage" id="rcStage"></div>
+        <div class="rc-reward" id="rcReward"></div>
+        <div class="rc-btns">
+          <button type="button" id="rcNext" class="primary">다음 스테이지</button>
+          <button type="button" id="rcRetry">다시 도전</button>
+          <button type="button" id="rcBack">편성으로</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel prep" id="prepPanel">
+      <p class="hint" id="stageHint"></p>
+
+      <div class="row group-tabs" id="groupTabs"></div>
+
+      <div class="row orders">
+        <div class="seg" id="orderSeg">
+          <button type="button" data-order="attack">어택땅</button>
+          <button type="button" data-order="move">무브</button>
+        </div>
+        <label class="hold" id="holdLabel">
+          <input type="checkbox" id="holdChk">
+          <span>홀드 <em>최대 1분</em></span>
+        </label>
+      </div>
+
+      <div class="row path-row">
+        <span class="row-lbl">경로</span>
+        <button type="button" class="mini" id="btnUndo">되돌리기</button>
+        <button type="button" class="mini" id="btnClear">지우기</button>
+        <span class="tap-hint">지도를 눌러 경로를 찍으세요</span>
+      </div>
+
+      <div class="row army" id="armyRow"></div>
+
+      <div class="row shop" id="shopRow"></div>
+
+      <button type="button" class="start" id="btnStart">전투 시작</button>
+    </section>
+
+    <section class="panel battle" id="battlePanel" hidden>
+      <div class="gstatus" id="groupStatus"></div>
+      <div class="battle-btns">
+        <button type="button" class="mini" id="btnRestart">처음부터 다시</button>
+        <span class="no-intervene">전투 중에는 명령을 바꿀 수 없어요 · 자동 진행</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal" id="helpModal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">제갈량 · 지휘 요령</h2>
+    <ul>
+      <li><b>흐름</b> 병사 고용 → 그룹 선택 → 지도를 눌러 경로 지정 → 방침(어택땅 / 무브) → <b>전투 시작</b> → 끝까지 관전.</li>
+      <li><b>어택땅</b> 경로를 따라가며 적이 가까이 오면 먼저 싸우고, 처치하면 다시 경로로. 마지막 지점에 닿으면 자유 공격.</li>
+      <li><b>무브</b> 적을 무시하고 목표 지점까지 직행. <b>홀드</b>를 켜면 도착 후 60초 동안 제자리에서 사거리 안의 적만 상대하고, 60초가 지나면 자동으로 자유 공격.</li>
+      <li><b>언덕(능선)</b> 위에 선 병사는 피해 <b>+10%</b> · 회피 <b>+10%</b> · 사거리 <b>+10%</b>.</li>
+      <li><b>보병</b> 체력 10 · 공격 1 · 이동 1 · 공속 1 · 사거리 1. 비용은 살수록 오르고, 전투가 끝나면 죽은 병사도 전원 복귀합니다.</li>
+      <li><b>보상</b> 스테이지 첫 클리어는 큰 보상(40~100원), 같은 스테이지를 다시 이기면 10원.</li>
+    </ul>
+    <button type="button" class="primary" id="btnHelpClose">닫기</button>
+  </div>
+</div>
+
+<script src="engine.js?v=1"></script>
+<script src="script.js?v=1"></script>
+</body>
+</html>
