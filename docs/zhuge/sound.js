@@ -1,7 +1,7 @@
 /* 제갈량 v2 — sound.js · Web Audio API 프로시저럴 BGM + 효과음
  * 외부 음원 파일 없이 오실레이터·노이즈로 직접 합성한다(오프라인·CORS 문제 없음).
  *  · BGM 2곡: menu(잔잔한 동양풍 5음계 전략 음악) / battle(템포가 오른 경쾌한 전장 음악)
- *  · SFX: click·back·buy·place·battleStart·swordHit·lanceHit·hoofBeat·bowShoot·arrowHit·evade·splash·death·victory·defeat
+ *  · SFX: click·back·buy·place·battleStart·swordHit·lanceHit·shieldHit·maceHit·spearHit·merge·hoofBeat·bowShoot·arrowHit·evade·splash·death·victory·defeat
  *  · 브라우저 자동재생 정책: 첫 사용자 입력(pointerdown/keydown)에서 AudioContext를 연다.
  *  · 설정(BGM/SFX ON·OFF, 볼륨)은 localStorage 'zhuge.settings.v2'에 저장.
  */
@@ -329,6 +329,32 @@
         noise(b, t, 0.09, 0.36, 'lowpass', 900, 1.0);
         tone(b, 'triangle', 150, 62, t, 0.14, 0.4, { lowpass: 520 });
         noise(b, t + 0.01, 0.04, 0.12, 'bandpass', 2400, 1.6);
+        break;
+      case 'shieldHit':
+        // v11 방패병: 쇠방패에 부딪히는 짧고 밝은 금속 '쨍' 소리
+        tone(b, 'triangle', 920, 700, t, 0.09, 0.22, { lowpass: 3200 });
+        tone(b, 'triangle', 1420, 1080, t + 0.008, 0.08, 0.13, { lowpass: 3800 });
+        noise(b, t, 0.05, 0.22, 'bandpass', 3400, 3.2);
+        break;
+      case 'maceHit':
+        // v11 철퇴병: 묵직하게 내리찍는 둔탁한 충격음
+        tone(b, 'sine', 165, 44, t, 0.17, 0.48, { lowpass: 340 });
+        noise(b, t, 0.08, 0.30, 'lowpass', 520, 0.8, { freqTo: 240 });
+        tone(b, 'triangle', 260, 110, t + 0.012, 0.1, 0.2, { lowpass: 900 });
+        break;
+      case 'spearHit':
+        // v11 창병: 빠르게 찌르는 짧은 바람 가르기 + 날카로운 찌르기
+        noise(b, t, 0.06, 0.24, 'bandpass', 3000, 2.2, { freqTo: 1300 });
+        tone(b, 'sawtooth', 780, 240, t, 0.085, 0.18, { lowpass: 1900 });
+        break;
+      case 'merge':
+        // v11 합성: 반짝 올라가는 4음 아르페지오(★★/★★★ 강화)
+        (function () {
+          var notes = [659.25, 880.00, 987.77, 1318.51];
+          for (var mi = 0; mi < notes.length; mi++) pluck(notes[mi], t + mi * 0.07, 0.42, 0.34, b);
+          tone(b, 'sine', 1975.53, 2637.02, t + 0.24, 0.22, 0.1, { attack: 0.01 });
+          noise(b, t + 0.02, 0.2, 0.05, 'highpass', 5200, 0.8);
+        })();
         break;
       case 'hoofBeat':
         // 말발굽 단발/두발 소리(달리는 기병 근처에서 가끔)

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ece4d2">
 <title>제갈량 — 전략 자동 전투</title>
-<meta name="description" content="제갈량 v8 — 세로 전장(아래 아군·위 적)을 1:1 정사각 타일로 그린다. 그룹은 가로 3열(1 2 3 / 4 5 6)로 놓이고 번호 배지는 그룹 윗부분에 있다. 배지를 끌어 곡선 경로를 그리고, 병사 캐릭터를 끌어 다른 그룹으로 옮기고, 보병·궁수·기병을 1:1:1로 뽑아 편성한 뒤 전투는 자동으로 진행된다. 아군은 위를, 적은 아래를 본다. 상성은 보병 ▶ 기병 ▶ 궁수 ▶ 보병. 언덕 +10%, 강 -10%, 스테이지 5개, 직접 합성한 동양풍 BGM과 효과음.">
-<link rel="stylesheet" href="style.css?v=10">
+<meta name="description" content="제갈량 v11 — 세로 전장(아래 아군·위 적)을 1:1 정사각 타일로 그린다. 그룹은 가로 3열(1 2 3 / 4 5 6) 최대 6그룹·그룹당 9명. 오른쪽 아래 보관함으로 병사를 빼 두거나 다시 넣고, 같은 병과 3개를 모으면 2성·3성으로 합성된다(체력·공격 2배씩). 보병·궁수·기병에 방패병·철퇴병·창병이 더해져 두 개의 상성 삼각형(보▶기▶궁▶보 · 철▶방▶창▶철)을 이룬다. 아군은 위를, 적은 아래를 본다. 스테이지 5개, 직접 합성한 동양풍 BGM과 효과음.">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <div class="app" id="app">
@@ -29,7 +29,7 @@
         <button type="button" id="btnMenuHelp" class="big-btn ghost pressable">도움말</button>
       </nav>
       <div class="menu-foot">
-        <span class="ver">v8</span>
+        <span class="ver">v11</span>
         <button type="button" class="sound-chip pressable" id="menuSoundChip" aria-label="소리 켜기/끄기">♪ 소리 켜짐</button>
       </div>
     </div>
@@ -44,7 +44,7 @@
         <span class="gold" title="보유 자금"><i aria-hidden="true">◆</i><b id="stagesGold">9999</b>원</span>
       </div>
     </header>
-    <p class="stages-note">스테이지를 고르면 세로 전장(아래 아군 · 위 적)에서 그룹 윗부분의 번호 배지를 끌어 경로를 그리고, 병사 캐릭터를 끌어 그룹을 옮길 수 있어요. 그룹은 가로 3열(1 2 3 / 4 5 6)로 배치돼요.</p>
+    <p class="stages-note">스테이지를 고르면 세로 전장(아래 아군 · 위 적)에서 그룹 윗부분의 번호 배지를 끌어 경로를 그리고, 병사 캐릭터를 끌어 그룹을 옮기거나 오른쪽 아래 보관함에 넣을 수 있어요. 그룹은 가로 3열(1 2 3 / 4 5 6) 최대 6그룹, 그룹당 최대 9명이에요.</p>
     <div class="stage-list" id="stageList"></div>
     <div class="stages-foot">
       <div class="army-strip" id="stagesArmy"></div>
@@ -54,10 +54,12 @@
   <!-- ══════════ 3. 출격 준비 (세로 전체 화면 · 플로팅 최소 바) ══════════ -->
   <section class="screen prep-screen" id="screen-prep" data-screen="prep" hidden>
     <div class="field-wrap field-full" id="prepFieldSlot">
-      <div class="counter-legend" id="counterLegend" role="note" aria-label="상성: 보병이 기병에게, 기병이 궁수에게, 궁수는 보병에게 강함">
-        <span class="cl-tag">상성</span><span class="cl u-inf">보</span><i>▶</i><span class="cl u-cav">기</span><i>▶</i><span class="cl u-arc">궁</span><i>▶</i><span class="cl u-inf">보</span>
+      <div class="counter-legend" id="counterLegend" role="note" aria-label="상성: 보병은 기병에게, 기병은 궁수에게, 궁수는 보병에게 강함. 철퇴병은 방패병에게, 방패병은 창병에게, 창병은 철퇴병에게 강함">
+        <span class="cl-row"><span class="cl-tag">상성</span><span class="cl u-inf">보</span><i>▶</i><span class="cl u-cav">기</span><i>▶</i><span class="cl u-arc">궁</span><i>▶</i><span class="cl u-inf">보</span></span>
+        <span class="cl-sep">·</span>
+        <span class="cl-row"><span class="cl u-mac">철</span><i>▶</i><span class="cl u-shd">방</span><i>▶</i><span class="cl u-spr">창</span><i>▶</i><span class="cl u-mac">철</span></span>
       </div>
-      <div class="draw-hint" id="drawHint"><span class="dh-finger" aria-hidden="true">✍</span> 번호 배지를 끌면 경로 · 병사를 끌면 그룹 이동</div>
+      <div class="draw-hint" id="drawHint"><span class="dh-finger" aria-hidden="true">✍</span> 배지=경로 · 병사=그룹 이동/보관함</div>
     </div>
     <header class="float-top prep-top" id="prepTop">
       <button type="button" class="pill-btn quiet pressable" id="prepBack" aria-label="스테이지 선택으로 돌아가기">←</button>
@@ -66,6 +68,14 @@
       <span class="gold" title="보유 자금"><i aria-hidden="true">◆</i><b id="prepGold">9999</b>원</span>
     </header>
     <div class="float-bottom prep-dock" id="prepDock">
+      <div class="reserve-dock" id="reserveDock" aria-label="보관함">
+        <button type="button" class="rv-head" id="reserveHead" aria-label="보관함 펼치기/접기" aria-expanded="false">
+          <span class="rv-title">보관함</span>
+          <b class="rv-count" id="reserveCount">0</b>
+          <span class="rv-caret" id="reserveCaret">▴</span>
+        </button>
+        <div class="rv-body" id="reserveBody"><div class="rv-empty">여기로 끌어 놓기</div></div>
+      </div>
       <div class="dock-row">
         <button type="button" id="btnOrder" class="dock-btn order pressable" style="--gc:#3b4f86" aria-label="그룹 방침 바꾸기">
           <span class="do-group" id="orderGroup">그룹 1</span>
@@ -165,10 +175,14 @@
           <li><b>그룹 경로</b> 병사 무리 윗부분에 떠 있는 그룹 번호 배지(번호 원)를 누른 채 끌면 그 그룹의 곡선 경로가 그려져요. 경로는 처음엔 비어 있고, 다시 그리면 덮어써요.</li>
           <li><b>그룹 선택</b> 번호 배지를 톡 누르면 선택 — 아래 방침 버튼이 그 그룹에 적용되어요. 배지를 400ms 안에 두 번 톡 누르면 경로 지우기. 병사 사이 빈 곳을 끌어도 경로는 그려지지 않아요.</li>
           <li><b>병사 옮기기</b> 병사 캐릭터를 끌어 다른 그룹 영역에 놓으면 그 그룹으로 옮겨져요. 모든 그룹의 정원은 같아요.</li>
+      <li><b>보관함</b> 오른쪽 아래 <b>보관함</b>으로 병사를 끌어 놓으면 출전에서 빠져 보관돼요(전투에 나가지 않아요). 보관함 아이콘을 그룹으로 끌어 놓거나, 아이콘을 톡 하고 그룹을 톡 하면 그 그룹에 들어가요(정원이 가득 차면 안내가 나와요). 보관함 머리글을 누르면 많이 모였을 때 서랍처럼 펼쳐져요.</li>
+      <li><b>합성</b> 같은 병과가 출전 그룹 + 보관함을 통틀어 3개 모이면 자동으로 <b>2성</b>(체력·공격 2배)이 되고, 2성 3개면 <b>3성</b>(체력·공격 4배, 최대)이 돼요. 이속·공속·사거리는 그대로예요. 3성 3개는 더 합성되지 않아요.</li>
+          <li><b>보관함·합성</b> 오른쪽 아래 <b>보관함</b>으로 병사를 끌어 놓으면 출전에서 빠져 보관돼요(최대 9명 정원과 별개). 보관함 아이콘을 그룹으로 끌어 놓거나 아이콘을 톡→그룹 톡으로 다시 넣어요. 같은 병과가 출전 그룹과 보관함을 통틀어 3개 모이면 자동으로 <b>2성</b>(체력·공격 2배), 2성 3개면 <b>3성</b>(4배, 최대)으로 합성돼요. 이속·공속·사거리는 그대로예요.</li>
           <li><b>어택땅</b> 경로를 따라가며 가까운 적과 싸우고, 마지막 지점에 닿으면 자유 공격. 경로가 없으면 시작부터 자유 공격.</li>
           <li><b>무브</b> 적을 무시하고 목적지까지 직행 → 도착 즉시 자유 공격. 경로가 없으면 제자리 대기(사거리 안의 적만 응전).</li>
           <li><b>보병</b> 체력 10 · 공격 1 · 이속 1 · 공속 1 · 사거리 1. <b>궁수</b> 체력 6 · 공격 1.4 · 사거리 3.5. <b>기병</b> 체력 9 · 공격 1.15 · 이속 1.7 · 공속 1.05 · 사거리 1.</li>
-          <li><b>상성</b> 같은 수 기준 보병 ▶ 기병 ▶ 궁수 ▶ 보병. 유리한 상대를 칠 때 피해 ×1.3, 불리한 상대를 칠 때 ×0.77.</li>
+          <li><b>방패병</b> 체력 12 · 공격 0.88 · 이속 0.92 · 공속 1 · 사거리 1(큰 방패로 버팀). <b>철퇴병</b> 체력 10 · 공격 1.15 · 공속 0.96 · 사거리 1(묵직한 철퇴). <b>창병</b> 체력 10 · 공격 1 · 공속 0.95 · 사거리 1.65(긴 창으로 먼저 찌름).</li>
+          <li><b>상성</b> 같은 수 기준 두 삼각형 — 보병 ▶ 기병 ▶ 궁수 ▶ 보병, 철퇴병 ▶ 방패병 ▶ 창병 ▶ 철퇴병. 유리한 상대를 칠 때 피해 ×1.3, 불리한 상대를 칠 때 ×0.77. 서로 다른 삼각형 사이는 ×1.0.</li>
           <li><b>언덕</b> 피해·회피·사거리 +10%. <b>강</b> 모든 능력 -10% · 받는 피해 +10%.</li>
           <li><b>전투 속도</b> 1×/2×/4× — 고른 속도는 다시 시작하거나 페이지를 다시 열어도 유지돼요.</li>
         </ul>
@@ -188,15 +202,15 @@
       <li><b>병사 옮기기</b> 병사 캐릭터를 손가락으로 끌어 다른 그룹 상자 안에 놓으면 그 그룹으로 옮겨져요(모든 그룹 공통 정원). 병사 사이 빈 곳을 끄는 것으로는 경로도 병사 이동도 일어나지 않아요.</li>
       <li><b>어택땅</b> 경로를 따라가며 가까이 온 적과 먼저 싸우고, 처치하면 다시 경로로. 마지막 지점에 닿으면 자유 공격. 경로가 없으면 시작부터 자유 공격.</li>
       <li><b>무브</b> 경로 위의 적을 무시하고 목적지까지 직행하고, 도착하는 즉시 자유 공격으로 전환돼요. 경로가 없으면 제자리에서 사거리 안의 적만 응전해요.</li>
-      <li><b>상성 (같은 수·평지 기준)</b> 보병 ▶ 기병 ▶ 궁수 ▶ 보병 — 화살표 방향이 이기는 쪽이에요. 유리한 상대를 칠 때 피해 ×1.3, 불리한 상대를 칠 때 피해 ×0.77이 들어가요.</li>
-      <li><b>병사</b> <b>보병</b> 체력 10 · 공격 1 · 이속 1 · 공속 1 · 사거리 1. <b>궁수</b> 체력 6 · 공격 1.4 · 이속 1 · 공속 1.0 · 사거리 3.5. <b>기병</b> 체력 9 · 공격 1.15 · 이속 1.7 · 공속 1.05 · 사거리 1 — 빠르게 달려 궁수를 끊어요.</li>
-      <li><b>병사 추가</b> 보병·궁수·기병이 1:1:1로 뽑혀요. 첫 비용 12원, 살수록 1.3배.</li>
-      <li><b>정원 추가</b> 모든 그룹의 최대 정원 +1 (20원부터 1.6배). <b>그룹 추가</b> 그룹 +1 (50원부터 1.6배, 최대 4그룹).</li>
-      <li><b>진형</b> 그룹에 병과를 섞으면 앞줄 보병 · 가운데 기병 · 뒷줄 궁수로 자동 대형을 잡아요.</li>
+      <li><b>상성 (같은 수·평지 기준)</b> 두 삼각형 — 보병 ▶ 기병 ▶ 궁수 ▶ 보병 · 철퇴병 ▶ 방패병 ▶ 창병 ▶ 철퇴병. 화살표 방향이 이기는 쪽이고 유리할 때 피해 ×1.3, 불리할 때 ×0.77이에요. 서로 다른 삼각형 사이는 ×1.0.</li>
+      <li><b>병사</b> <b>보병</b> 체력 10 · 공격 1 · 사거리 1. <b>궁수</b> 체력 6 · 공격 1.4 · 사거리 3.5. <b>기병</b> 체력 9 · 공격 1.15 · 이속 1.7 · 공속 1.05 · 사거리 1. <b>방패병</b> 체력 12 · 공격 0.88 · 이속 0.92 · 사거리 1. <b>철퇴병</b> 체력 10 · 공격 1.15 · 공속 0.96 · 사거리 1. <b>창병</b> 체력 10 · 공격 1 · 공속 0.95 · 사거리 1.65.</li>
+      <li><b>병사 추가</b> 6종(보병·궁수·기병·방패병·철퇴병·창병)이 균등하게 뽑혀요. 첫 비용 12원, 살수록 2원씩만 올라요(12 → 22 → 32 → 42…).</li>
+      <li><b>정원 추가</b> 모든 그룹의 최대 정원 +1 (20원부터 1.6배, 최대 9명). <b>그룹 추가</b> 그룹 +1 (50원부터 1.6배, 최대 6그룹).</li>
+      <li><b>진형</b> 그룹에 병과를 섞으면 앞줄(보병·방패병·철퇴병) · 가운데(기병·창병) · 뒷줄 궁수로 자동 대형을 잡아요.</li>
       <li><b>언덕</b> 피해 +10% · 회피 +10% · 사거리 +10%. <b>강</b> 모든 능력 -10% · 받는 피해 +10% — 강을 건너는 적을 언덕에서 궁수로 맞이하세요.</li>
       <li><b>전투 속도</b> 1×/2×/4×. 고른 속도는 다시 시작·재도전·페이지를 다시 열어도 그대로 유지돼요.</li>
       <li><b>시험 빌드</b> 지금은 시험 단계라 자금이 9,999원으로 넉넉해요.</li>
-      <li><b>보상</b> 스테이지 첫 클리어 40~100원, 반복 클리어 10원. 전투가 끝나면 죽은 병사도 전원 복귀합니다.</li>
+      <li><b>보상</b> 스테이지 첫 클리어 40~100원, 반복 클리어 10원. 전투가 끝나면 죽은 병사도 전원 복귀합니다(별·합성 유지).</li>
     </ul>
     <button type="button" class="primary wide pressable" id="btnHelpClose">닫기</button>
   </div>
@@ -205,8 +219,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="drag-layer" id="dragLayer" aria-hidden="true"></div>
 
-<script src="engine.js?v=10"></script>
-<script src="sound.js?v=10"></script>
-<script src="script.js?v=10"></script>
+<script src="engine.js?v=11"></script>
+<script src="sound.js?v=11"></script>
+<script src="script.js?v=11"></script>
 </body>
 </html>

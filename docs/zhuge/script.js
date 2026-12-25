@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v8 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 전장 직접 조작 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v11 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병·방패병·철퇴병·창병) · 전장 직접 조작 · 보관함 · 별 합성 · 소리 UI · 세이브
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
  *  · v8: 그룹을 가로 3열(1 2 3 / 4 5 6)로 배치하고 번호 배지를 그룹 상자 윗부분 가운데에 둔다.
@@ -22,7 +22,10 @@
   var GROUP_SOFT = ['#93a4cf', '#86c0b6', '#b79ac7', '#c7ad7c'];
   var GROUP_TINT = ['#e9edf8', '#dff0ea', '#efe3f4', '#f3e9d2'];
   var SKIN = '#ffe2c2', SKIN_LINE = '#6b4c34';
-  var TYPE_RANK = { infantry: 0, cavalry: 1, archer: 2 };
+  /* engine.groupUnitEntries의 정렬(앞줄 보병·방패병·철퇴병 → 가운데 기병·창병 → 궁수)과 같은 순위 */
+  var TYPE_RANK = { infantry: 0, shield: 0, mace: 0, cavalry: 1, spear: 1, archer: 2 };
+  var RESERVE_BAND = 66;        // v11: 준비 화면에서 보관함이 들어갈 아래쪽 띠(보관함 높이 58 + 틈 8)
+  var RESERVE_ICON = 128;       // 보관함 아이콘 캔버스 해상도(1:1)
 
   /* ───────────────────────── DOM ───────────────────────── */
   var $ = function (id) { return document.getElementById(id); };
@@ -73,6 +76,9 @@
   var prepUid = {};             // 장면 유닛 id → save.assign 인덱스
   var prepSnap = null;          // { group, t } — 병사 옮김 후 도착 그룹 반짝 고리
   var lastBadgeTap = { group: -1, t: 0 };
+  var benchSel = -1;            // v11: 보관함에서 톡 골라 둔 항목 인덱스(그룹을 톡 하면 배치)
+  var benchDrag = null;         // v11: 보관함 아이콘을 끌고 있는 중 { reserveIndex, type, star, pointerId, ... }
+  var reserveExpanded = false;  // v11: 보관함 펼침 상태
   var hintSeen = false;
   var toastTimer = null;
   var pullPopEl = null, pullPopTimer = null, pullPopCleanTimer = null;
@@ -133,7 +139,7 @@
   }
 
   function buildBattle(seed) {
-    var counts = Z.groupUnitTypes(save);
+    var counts = Z.groupUnitEntries(save);   // v11: {type, star} — 별에 따른 체력·공격 배율 반영
     var plans = getPlans();
     var use = [];
     for (var i = 0; i < counts.length; i++) {
@@ -153,7 +159,10 @@
     var b = botEl ? botEl.getBoundingClientRect().height : 0;
     if (!t) t = screenName === 'battle' ? 46 : 50;
     if (!b) b = screenName === 'battle' ? 84 : 86;
-    return { top: Math.round(t) + 10, bottom: Math.round(b) + 12 };
+    /* v11: 준비 화면은 하단 버튼 바 위에 보관함이 들어갈 띠(RESERVE_BAND)를 따로 확보한다 —
+     * 전장 격자·그룹·배지가 보관함과 절대 겹치지 않는다(전투 화면은 그대로). */
+    var extra = screenName === 'prep' ? RESERVE_BAND : 0;
+    return { top: Math.round(t) + 10, bottom: Math.round(b) + 12 + extra };
   }
   function resizeField() {
     var wrap = cv.parentNode;
@@ -605,7 +614,9 @@
   }
   function drawGroupZones() {
     if (!prepLay) return;
-    var dragging = !!(touch && touch.kind === 'unit' && touch.active);
+    var canvasDrag = !!(touch && touch.kind === 'unit' && touch.active);
+    var benchMove = !!(benchDrag && benchDrag.active);
+    var dragging = canvasDrag || benchMove;
     var counts = null;
     if (dragging) { try { counts = Z.groupCounts(save); } catch (e) { counts = null; } }
     for (var gi = 0; gi < prepLay.groups.length; gi++) {
@@ -613,14 +624,14 @@
       var b = L.box;
       var col = GROUP_COLORS[gi % GROUP_COLORS.length];
       var sel = gi === selGroup;
-      var target = dragging && gi !== touch.fromGroup;
+      var target = canvasDrag ? (gi !== touch.fromGroup) : benchMove;
       var w = b.x1 - b.x0, h = b.y1 - b.y0;
       ctx.save();
       roundRect(ctx, b.x0, b.y0, w, h, 14);
       if (dragging) {
         if (target) {
           var full = counts ? counts[gi] >= save.sharedCap : false;
-          var hover = touch.hover === gi;
+          var hover = canvasDrag ? touch.hover === gi : benchDrag.hoverGroup === gi;
           ctx.fillStyle = full ? 'rgba(162,72,58,0.10)' : (hover ? 'rgba(176,131,47,0.24)' : 'rgba(176,131,47,0.10)');
           ctx.fill();
           ctx.setLineDash(hover ? [] : [7, 5]);
@@ -632,6 +643,13 @@
           ctx.globalAlpha = 0.45;
           ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
         }
+      } else if (benchSel >= 0) {
+        // v11: 보관함에서 병사를 톡 골라 둔 상태 — 옮길 수 있는 그룹을 금색 점선으로 보여 준다
+        var fullSel = counts ? counts[gi] >= save.sharedCap : false;
+        ctx.fillStyle = fullSel ? 'rgba(162,72,58,0.07)' : 'rgba(176,131,47,0.12)'; ctx.fill();
+        ctx.setLineDash(fullSel ? [4, 4] : [6, 4]);
+        ctx.strokeStyle = fullSel ? '#a2483a' : '#b0832f'; ctx.lineWidth = 2.4;
+        ctx.stroke();
       } else if (sel) {
         ctx.fillStyle = hexA(col, 0.12); ctx.fill();
         ctx.strokeStyle = col; ctx.lineWidth = 2.4;
@@ -766,11 +784,51 @@
     if (u.team === 'enemy') {
       if (u.type === 'cavalry') return { main: '#a2483a', dark: '#68281f', hi: '#d08a7a', metal: '#8a3a2e', metalHi: '#c47a6a', pants: '#4e211a', trim: '#d9b06a', sash: '#7e3328', horse: '#8f5a44', horseDark: '#5c3527', horseHi: '#c08a6a', mane: '#3a2418' };
       if (u.type === 'archer') return { main: '#9a5a2e', dark: '#5a3116', hi: '#d9a066', metal: '#8a5a36', metalHi: '#c7966a', pants: '#4a2e1c', trim: '#e0b06a', sash: '#7a4420' };
+      /* v11 새 병과 — 적군은 붉은 계열로 통일하되 병과별 명도·금속색을 달리한다 */
+      if (u.type === 'shield') return { main: '#8f4a3f', dark: '#54241d', hi: '#d49182', metal: '#9a5c50', metalHi: '#e0b0a4', pants: '#4a221a', trim: '#d9b06a', sash: '#7e3328' };
+      if (u.type === 'mace') return { main: '#7e4234', dark: '#47201a', hi: '#c98d7a', metal: '#6a564d', metalHi: '#b9a79c', pants: '#3e1c16', trim: '#e0b06a', sash: '#7e3328' };
+      if (u.type === 'spear') return { main: '#82563a', dark: '#492a1a', hi: '#cf9e7c', metal: '#7a5c48', metalHi: '#cfae96', pants: '#3e2314', trim: '#e0b06a', sash: '#7e3328' };
       return { main: '#a2483a', dark: '#68281f', hi: '#d08a7a', metal: '#8a3a2e', metalHi: '#c47a6a', pants: '#4e211a', trim: '#d9b06a', sash: '#7e3328' };
     }
     if (u.type === 'cavalry') return { main: GROUP_COLORS[gi], dark: '#20283f', hi: GROUP_SOFT[gi], metal: GROUP_COLORS[gi], metalHi: GROUP_SOFT[gi], pants: '#2c3350', trim: '#e6c36a', sash: GROUP_COLORS[gi], horse: '#b07a45', horseDark: '#6d4726', horseHi: '#e0b07a', mane: '#4a2f1a' };
     if (u.type === 'archer') return { main: '#3f9a7a', dark: '#1f5a45', hi: '#8fe0c0', metal: '#2f7d63', metalHi: '#7fd0b2', pants: '#25503f', trim: '#e8d59a', sash: GROUP_COLORS[gi] };
+    /* v11: 방패병 = 강철청 · 철퇴병 = 철흑/청동 · 창병 = 청록 — 실루엣과 색이 뚜렷이 다르다 */
+    if (u.type === 'shield') return { main: '#3f6f96', dark: '#1e364a', hi: '#9fc8e6', metal: '#8fa8ba', metalHi: '#d6e6f2', pants: '#23384a', trim: '#e6c36a', sash: GROUP_COLORS[gi] };
+    if (u.type === 'mace') return { main: '#6b5840', dark: '#36291b', hi: '#b79a6e', metal: '#6f6a64', metalHi: '#c8c2b8', pants: '#352b20', trim: '#e6c36a', sash: GROUP_COLORS[gi] };
+    if (u.type === 'spear') return { main: '#3f7f5a', dark: '#1d4430', hi: '#8fd0a8', metal: '#5f7f68', metalHi: '#b2dcc4', pants: '#204232', trim: '#e6c36a', sash: GROUP_COLORS[gi] };
     return { main: GROUP_COLORS[gi], dark: '#20283f', hi: GROUP_SOFT[gi], metal: GROUP_COLORS[gi], metalHi: GROUP_SOFT[gi], pants: '#2c3350', trim: '#e6c36a', sash: GROUP_COLORS[gi] };
+  }
+
+  /* v11: 병과별 위쪽 최대 높이(r 배수) — 준비 화면 배치·별 핍·체력 바 위치에 함께 쓴다 */
+  function unitTopExt(type, sideMode) {
+    if (type === 'cavalry') return sideMode ? 2.95 : 3.22;
+    if (type === 'spear') return 3.24;
+    if (type === 'mace') return 3.08;
+    if (type === 'shield') return 2.52;
+    if (type === 'archer') return sideMode ? 2.55 : 2.42;
+    return sideMode ? 2.55 : 2.56;
+  }
+  function drawStarShape(c, x, y, R, r, fill, stroke) {
+    c.save();
+    c.beginPath();
+    for (var k = 0; k < 10; k++) {
+      var ang = -Math.PI / 2 + k * Math.PI / 5;
+      var rad = (k % 2) ? r : R;
+      var sx = x + Math.cos(ang) * rad, sy = y + Math.sin(ang) * rad;
+      if (k === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy);
+    }
+    c.closePath();
+    c.fillStyle = fill; c.fill();
+    c.lineWidth = Math.max(1, R * 0.22); c.strokeStyle = stroke; c.lineJoin = 'round'; c.stroke();
+    c.restore();
+  }
+  /* v11: 황금 별 핍 — 2★은 ★★, 3★은 ★★★ */
+  function drawStarPips(c, cx, cy, star, size) {
+    if (!star || star < 2) return;
+    var n = star === 3 ? 3 : 2;
+    var gap = size * 1.14;
+    var startX = cx - (n - 1) * gap / 2;
+    for (var i = 0; i < n; i++) drawStarShape(c, startX + i * gap, cy, size * 0.5, size * 0.22, '#f6cf62', '#6b4c14');
   }
 
   /* 치비 사람 모양 캐릭터 1명 그리기 (발끝이 u.x,u.y 아래쪽)
@@ -782,6 +840,10 @@
     var pal = chibiPalette(u);
     var isArch = u.type === 'archer';
     var isCav = u.type === 'cavalry';
+    var isShield = u.type === 'shield', isMace = u.type === 'mace', isSpear = u.type === 'spear';
+    var isNewFoot = isShield || isMace || isSpear;
+    var star = (Z.clampStar ? Z.clampStar(u.star || 1) : (u.star || 1));
+    var starScale = 1 + 0.10 * (star - 1);   // v11: 2★ ×1.10 · 3★ ×1.20 (약간 큰 몸집)
 
     var px = (V.ox || 0) + u.x * (V.sx != null ? V.sx : sc);
     var py = (V.oy != null ? V.oy : (V.padTop || 0)) + u.y * (V.sy != null ? V.sy : sc) + r * 0.42;
@@ -830,7 +892,16 @@
     /* v8: 위·아래를 보는 병사는 좌우 대칭(뒷모습/앞모습)으로 그리고, 대각으로 움직일 때는
      * 진행 방향의 좌우 성분(lean)만큼 살짝 기울인다 — 항상 옆모습으로 굳지 않는다. */
     if (!sideMode) c.rotate(fm.lean * 0.12);
-    c.scale((sideMode ? fm.flip : 1) * scale, scale);
+    c.scale((sideMode ? fm.flip : 1) * scale * starScale, scale * starScale);
+
+    // v11: 2★·3★은 살짝 큰 몸집 + 은은한 황금빛 광채
+    if (!isDead && star >= 2) {
+      c.save();
+      c.globalAlpha = star === 3 ? 0.24 : 0.12;
+      c.fillStyle = '#f6cf62';
+      c.beginPath(); c.ellipse(0, -1.15 * r, r * (isCav ? 1.25 : 0.95), r * 1.5, 0, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
 
     // 발밑 그림자
     c.fillStyle = 'rgba(56,42,22,0.20)';
@@ -843,6 +914,9 @@
       else drawCavalryVertical(c, r, pal, vo, fm.view);
     } else if (!sideMode) {
       drawFootVertical(c, r, pal, vo, fm.view, u.type);
+    } else if (isNewFoot) {
+      // v11 새 병과는 옆으로 움직일 때도 위/아래 시선 그림(아군=뒷모습·적=앞모습)을 유지한다
+      drawFootVertical(c, r, pal, vo, u.team === 'enemy' ? 'down' : 'up', u.type);
     } else {
     // 걷는 다리 (교차)
     var sw = Math.sin(walk) * (moving ? 0.34 : 0.04) * r;
@@ -1032,23 +1106,33 @@
     }
     c.restore();
 
+    var topExtEnd = unitTopExt(u.type, sideMode);
+    var pipSize = Math.max(6, r * 0.72);
     if (isDead || opts.hp === false) {
+      if (!isDead && star >= 2 && !opts.noStars) {
+        drawStarPips(c, px, py - r * topExtEnd * starScale - pipSize * 0.72, star, pipSize);
+      }
       if (!isDead && opts.badges && terr) drawTerrainBadge(c, px, py, r, terr, isCav);
       return;
     }
 
     // 체력 바
     var bw = Math.max(12, sc * 0.56), bh = Math.max(2.4, sc * 0.095);
-    var barTop = isCav ? (sideMode ? 2.95 : 3.22) : (sideMode ? 2.55 : 2.86);
-    var bx2 = px - bw / 2, by2 = py - r * barTop - bh - 3;
+    var barTop = isCav ? (sideMode ? 2.95 : 3.22)
+      : (isShield ? 2.62 : (isMace ? 3.12 : (isSpear ? 3.34 : (sideMode ? 2.55 : 2.86))));
+    var bx2 = px - bw / 2, by2 = py - r * barTop * starScale - bh - 3;
     roundRect(c, bx2 - 0.5, by2 - 0.5, bw + 1, bh + 1, bh / 2 + 0.5);
     c.fillStyle = 'rgba(46,36,22,0.5)'; c.fill();
     var ratio = Math.max(0, Math.min(1, u.hp / u.maxHp));
     if (ratio > 0) {
       roundRect(c, bx2, by2, Math.max(1, bw * ratio), bh, bh / 2);
-      c.fillStyle = u.team === 'player' ? (u.type === 'archer' ? '#4aa88a' : (u.type === 'cavalry' ? '#9a74c2' : '#5f7fc4')) : '#c7614f';
+      var barCol = u.team === 'player'
+        ? (u.type === 'archer' ? '#4aa88a' : u.type === 'cavalry' ? '#9a74c2' : u.type === 'shield' ? '#6f9fc8' : u.type === 'mace' ? '#b38a4a' : u.type === 'spear' ? '#4a9a6a' : '#5f7fc4')
+        : '#c7614f';
+      c.fillStyle = barCol;
       c.fill();
     }
+    if (star >= 2 && !opts.noStars) drawStarPips(c, px, by2 - pipSize * 0.72, star, pipSize);
     if (opts.badges && terr) drawTerrainBadge(c, px, py, r, terr, isCav);
   }
 
@@ -1079,6 +1163,28 @@
       c.beginPath(); c.arc(ex + 0.03 * r, ey - 0.045 * r, 0.038 * r, 0, Math.PI * 2); c.fill();
     }
   }
+  /* v11 철퇴병 무기 머리 — 둥근 쇠머리 + 사방 못(플랜지) + 청동 띠 */
+  function drawMaceHead(c, r, pal, cx, cy) {
+    c.save();
+    c.translate(cx, cy);
+    for (var k = 0; k < 4; k++) {
+      c.save();
+      c.rotate(k * Math.PI / 2);
+      c.beginPath(); c.moveTo(0, -r * 0.60); c.lineTo(r * 0.15, -r * 0.26); c.lineTo(-r * 0.15, -r * 0.26); c.closePath();
+      c.fillStyle = pal.metalHi; c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06); c.stroke();
+      c.restore();
+    }
+    c.beginPath(); c.arc(0, 0, r * 0.35, 0, Math.PI * 2);
+    c.fillStyle = pal.metal; c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(1.0, r * 0.09); c.stroke();
+    c.fillStyle = pal.metalHi;
+    c.beginPath(); c.arc(-r * 0.10, -r * 0.10, r * 0.12, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = pal.trim; c.lineWidth = Math.max(0.8, r * 0.07);
+    c.beginPath(); c.moveTo(-r * 0.30, 0); c.lineTo(r * 0.30, 0); c.stroke();
+    c.restore();
+  }
+
   /* 보병·궁수 — dir 'up' 이면 뒷모습(위를 향해 창·활), 'down' 이면 앞모습(아래를 향해 창·활) */
   function drawFootVertical(c, r, pal, o, dir, typeId) {
     var isArch = typeId === 'archer';
@@ -1136,6 +1242,59 @@
       c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06);
       c.beginPath(); c.ellipse(-0.48 * r, -1.06 * r, 0.17 * r, 0.14 * r, 0, 0, Math.PI * 2); c.stroke();
       c.beginPath(); c.ellipse(0.48 * r, -1.06 * r, 0.17 * r, 0.14 * r, 0, 0, Math.PI * 2); c.stroke();
+    }
+
+    // ── v11 철퇴병: 큼직한 어깨 견갑(양쪽) + 리벳 ──
+    if (typeId === 'mace') {
+      c.fillStyle = pal.metal;
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.08);
+      c.beginPath(); c.ellipse(-0.52 * r, -1.08 * r, 0.26 * r, 0.19 * r, 0.16, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.ellipse(0.52 * r, -1.08 * r, 0.26 * r, 0.19 * r, -0.16, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = pal.metalHi;
+      c.beginPath(); c.arc(-0.54 * r, -1.11 * r, 0.06 * r, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(0.54 * r, -1.11 * r, 0.06 * r, 0, Math.PI * 2); c.fill();
+      // 어깨 가시(작은 삼각 못)
+      c.fillStyle = pal.trim;
+      c.beginPath(); c.moveTo(-0.74 * r, -1.14 * r); c.lineTo(-0.88 * r, -1.22 * r); c.lineTo(-0.70 * r, -1.02 * r); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(0.74 * r, -1.14 * r); c.lineTo(0.88 * r, -1.22 * r); c.lineTo(0.70 * r, -1.02 * r); c.closePath(); c.fill();
+    }
+
+    // ── v11 방패병: 넓은 직사각 기둥방패 (뒷모습=등에 맴 · 앞모습=앞 왼쪽에 세움) ──
+    if (typeId === 'shield') {
+      var shieldPulse = (sp >= 0) ? Math.sin(Math.min(1, sp / 0.5) * Math.PI) * 0.16 * r : 0;
+      if (up) {
+        var tw = 1.42 * r, th = 1.18 * r, tx0 = -tw / 2, ty0 = -1.38 * r - shieldPulse;
+        roundRect(c, tx0, ty0, tw, th, 0.16 * r);
+        c.fillStyle = pal.metalHi; c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(1.2, r * 0.12); c.stroke();
+        roundRect(c, tx0 + 0.13 * r, ty0 + 0.12 * r, tw - 0.26 * r, th - 0.24 * r, 0.10 * r);
+        c.fillStyle = pal.main; c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+        c.fillStyle = pal.trim; c.fillRect(-0.11 * r, ty0 + 0.10 * r, 0.22 * r, th - 0.20 * r);
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.5, r * 0.05); c.strokeRect(-0.11 * r, ty0 + 0.10 * r, 0.22 * r, th - 0.20 * r);
+        c.beginPath(); c.arc(0, ty0 + th / 2, 0.15 * r, 0, Math.PI * 2); c.fillStyle = pal.metalHi; c.fill(); c.strokeStyle = pal.dark; c.stroke();
+        // 네 귀퉁이 리벳
+        c.fillStyle = pal.trim;
+        c.beginPath(); c.arc(tx0 + 0.22 * r, ty0 + 0.22 * r, 0.05 * r, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(tx0 + tw - 0.22 * r, ty0 + 0.22 * r, 0.05 * r, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(tx0 + 0.22 * r, ty0 + th - 0.22 * r, 0.05 * r, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(tx0 + tw - 0.22 * r, ty0 + th - 0.22 * r, 0.05 * r, 0, Math.PI * 2); c.fill();
+      } else {
+        var tw2 = 0.86 * r, th2 = 1.32 * r, tx1 = -0.94 * r, ty1 = -1.50 * r + shieldPulse;
+        roundRect(c, tx1, ty1, tw2, th2, 0.14 * r);
+        c.fillStyle = pal.metalHi; c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(1.2, r * 0.12); c.stroke();
+        roundRect(c, tx1 + 0.10 * r, ty1 + 0.10 * r, tw2 - 0.20 * r, th2 - 0.20 * r, 0.09 * r);
+        c.fillStyle = pal.main; c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+        c.fillStyle = pal.trim; c.fillRect(tx1 + tw2 / 2 - 0.09 * r, ty1 + 0.10 * r, 0.18 * r, th2 - 0.20 * r);
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.5, r * 0.05); c.strokeRect(tx1 + tw2 / 2 - 0.09 * r, ty1 + 0.10 * r, 0.18 * r, th2 - 0.20 * r);
+        c.beginPath(); c.arc(tx1 + tw2 / 2, ty1 + th2 / 2, 0.14 * r, 0, Math.PI * 2); c.fillStyle = pal.metalHi; c.fill(); c.strokeStyle = pal.dark; c.stroke();
+        // 잡은 손 (방패 오른쪽 위 가장자리)
+        c.fillStyle = SKIN;
+        c.beginPath(); c.arc(tx1 + tw2 - 0.03 * r, ty1 + th2 * 0.40, 0.15 * r, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+      }
     }
 
     // ── 방패 (보병) — 위를 보면 왼쪽 옆구리, 아래를 보면 앞 왼쪽에 든다 ──
@@ -1216,6 +1375,31 @@
       }
     }
 
+    // ── v11 새 병과 투구 장식 ──
+    if (typeId === 'shield' || typeId === 'mace') {
+      // 튼튼한 투구 — 세로 능선 + 위쪽 장식 띠 (앞·뒤 모두)
+      c.strokeStyle = pal.metalHi; c.lineWidth = Math.max(1.3, r * 0.12); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(0, hy - hr * 1.04); c.lineTo(0, hy - hr * 0.22); c.stroke();
+      c.fillStyle = pal.trim;
+      roundRect(c, -0.17 * r, hy - hr * 1.38, 0.34 * r, 0.16 * r, 0.05 * r); c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.6, r * 0.05); c.stroke();
+    }
+    if (typeId === 'shield') {
+      // 방패병 — 두꺼운 볼 가리개
+      c.fillStyle = pal.metal; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06);
+      roundRect(c, -hr * 1.12, hy - 0.08 * r, 0.26 * r, 0.58 * r, 0.09 * r); c.fill(); c.stroke();
+      roundRect(c, hr * 1.12 - 0.26 * r, hy - 0.08 * r, 0.26 * r, 0.58 * r, 0.09 * r); c.fill(); c.stroke();
+    }
+    if (typeId === 'spear') {
+      // 창병 — 깃 장식(청록 깃발) + 뾰족한 챙
+      c.fillStyle = pal.trim; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06);
+      c.beginPath();
+      c.moveTo(0.0, hy - hr * 1.12);
+      c.quadraticCurveTo(0.62 * r, hy - hr * 1.74, 0.38 * r, hy - hr * 2.02);
+      c.quadraticCurveTo(0.16 * r, hy - hr * 1.58, -0.08 * r, hy - hr * 1.28);
+      c.closePath(); c.fill(); c.stroke();
+    }
+
     // ── 무기 (마지막에 — 얼굴을 가리지 않게) ──
     if (!o.dead) {
       var ext = 0;
@@ -1253,6 +1437,57 @@
         // 손
         c.fillStyle = SKIN;
         c.beginPath(); c.arc(0.40 * r, up ? -1.12 * r : -1.20 * r, r * 0.14, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+      } else if (typeId === 'shield') {
+        // 방패병: 별도 무기 없음 — 방패 밀치기(방패는 몸통 쪽에서 위로/아래로 밀린다)
+      } else if (typeId === 'mace') {
+        // 철퇴병: 긴 자루 + 못 박힌 철퇴 머리 — 위를 보면 위로, 아래를 보면 아래로
+        var mx = 0.46 * r;
+        if (up) {
+          var mS0 = -0.72 * r, mS1 = (-2.28 - Math.max(0, ext) * 0.32) * r;
+          c.strokeStyle = '#7a5a34'; c.lineWidth = Math.max(1.7, r * 0.15); c.lineCap = 'round';
+          c.beginPath(); c.moveTo(mx, mS0); c.lineTo(mx, mS1); c.stroke();
+          drawMaceHead(c, r, pal, mx, mS1 - 0.20 * r);
+          c.fillStyle = SKIN;
+          c.beginPath(); c.arc(mx - 0.02 * r, -0.86 * r, r * 0.16, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+        } else {
+          var mD0 = -1.42 * r, mD1 = (-0.12 + Math.max(0, ext) * 0.34) * r;
+          c.strokeStyle = '#7a5a34'; c.lineWidth = Math.max(1.7, r * 0.15); c.lineCap = 'round';
+          c.beginPath(); c.moveTo(mx, mD0); c.lineTo(mx, mD1); c.stroke();
+          drawMaceHead(c, r, pal, mx, mD1 + 0.18 * r);
+          c.fillStyle = SKIN;
+          c.beginPath(); c.arc(mx - 0.02 * r, -1.05 * r, r * 0.16, 0, Math.PI * 2); c.fill();
+          c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+        }
+      } else if (typeId === 'spear') {
+        // 창병: 아주 긴 창 — 위를 보면 위로 길게, 아래를 보면 아래로 + 붉은 술
+        var pxS = 0.46 * r;
+        var b0, b1, tipS;
+        if (up) { b0 = -0.50 * r; b1 = (-2.72 - Math.max(0, ext) * 0.36) * r; tipS = b1 - 0.52 * r; }
+        else { b0 = -1.62 * r; b1 = (-0.26 + Math.max(0, ext) * 0.36) * r; tipS = b1 + 0.50 * r; }
+        c.strokeStyle = '#6f5230'; c.lineWidth = Math.max(1.5, r * 0.12); c.lineCap = 'round';
+        c.beginPath(); c.moveTo(pxS, b0); c.lineTo(pxS, b1); c.stroke();
+        // 길쭉한 나뭇잎 창날
+        c.fillStyle = '#f3ecd8'; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.06);
+        if (up) {
+          c.beginPath(); c.moveTo(pxS, tipS);
+          c.quadraticCurveTo(pxS + r * 0.24, b1 - r * 0.20, pxS, b1);
+          c.quadraticCurveTo(pxS - r * 0.24, b1 - r * 0.20, pxS, tipS);
+          c.closePath(); c.fill(); c.stroke();
+        } else {
+          c.beginPath(); c.moveTo(pxS, tipS);
+          c.quadraticCurveTo(pxS + r * 0.24, b1 + r * 0.20, pxS, b1);
+          c.quadraticCurveTo(pxS - r * 0.24, b1 + r * 0.20, pxS, tipS);
+          c.closePath(); c.fill(); c.stroke();
+        }
+        // 붉은 창 술
+        var tasselY = up ? b1 + r * 0.16 : b1 - r * 0.16;
+        c.fillStyle = '#b5493a'; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.6, r * 0.05);
+        c.beginPath(); c.moveTo(pxS - r * 0.08, tasselY); c.lineTo(pxS - r * 0.32, tasselY + (up ? r * 0.26 : -r * 0.26)); c.lineTo(pxS + r * 0.02, tasselY + (up ? r * 0.10 : -r * 0.10)); c.closePath(); c.fill(); c.stroke();
+        // 손
+        c.fillStyle = SKIN;
+        c.beginPath(); c.arc(pxS - 0.03 * r, up ? -0.86 * r : -1.08 * r, r * 0.15, 0, Math.PI * 2); c.fill();
         c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
       } else {
         // 창 — 위를 보면 위로 길게, 아래를 보면 아래로
@@ -1766,7 +2001,13 @@
           if (clock - lastHitSoundT > 0.05) { Snd.play('arrowHit'); lastHitSoundT = clock; }
         } else {
           fx.push({ kind: 'slash', x: e.x, y: e.y, ang: ang, t: 0, dur: 0.24, color: 'rgba(255,246,214,0.95)' });
-          if (clock - lastHitSoundT > 0.05) { Snd.play(atk && atk.type === 'cavalry' ? 'lanceHit' : 'swordHit'); lastHitSoundT = clock; }
+          if (clock - lastHitSoundT > 0.05) {
+            /* v11: 병과별 타격음 — 방패 쨍 · 철퇴 둔탁 · 창 찌르기 */
+            var atkType = atk ? atk.type : '';
+            var hitSfx = atkType === 'cavalry' ? 'lanceHit' : atkType === 'shield' ? 'shieldHit' : atkType === 'mace' ? 'maceHit' : atkType === 'spear' ? 'spearHit' : 'swordHit';
+            Snd.play(hitSfx);
+            lastHitSoundT = clock;
+          }
         }
         fx.push({ kind: 'text', x: e.x + (Math.random() - 0.5) * 0.34, y: e.y - 0.22 - Math.random() * 0.12, text: '-' + (Math.round(e.dmg * 10) / 10), t: 0, dur: 0.62, color: e.counter === 'adv' ? '#c2402a' : (e.counter === 'dis' ? '#7d7566' : (e.dmg < 1 ? '#2f6f9c' : '#3b2f1c')), size: Math.max(e.counter === 'adv' ? 10.5 : 9.5, view.scale * (e.counter === 'adv' ? 0.50 : 0.43)) });
         for (var s = 0; s < 3; s++) {
@@ -2036,27 +2277,34 @@
     var strip = $('stagesArmy');
     if (strip) {
       strip.innerHTML = '<span class="badge">' + escapeHtml(armySummaryText()) + '</span>' +
-        '<span class="badge gold">정원 ' + save.sharedCap + ' · ' + save.groups + '그룹</span>' +
-        '<span class="badge">병사 ' + Z.unitCount(save) + '/' + Z.totalCapacity(save) + '</span>';
+        '<span class="badge gold">정원 ' + save.sharedCap + '/' + Z.MAX_GROUP_CAP + ' · ' + save.groups + '/' + Z.MAX_GROUPS + '그룹</span>' +
+        '<span class="badge">병사 ' + Z.unitCount(save) + '/' + Z.totalCapacity(save) + '</span>' +
+        (Z.reserveCount(save) ? '<span class="badge">보관함 ' + Z.reserveCount(save) + '</span>' : '');
     }
   }
 
   /* ───────────────────────── v3 UI 헬퍼: 미니 치비 아이콘 · 토스트 · 뽑기 팝 ───────────────────────── */
-  function drawChibiIcon(canvas, typeId, gi) {
+  /* v11: 아이콘은 항상 위(적 쪽·뒷모습)를 보는 아군 기준 — 1:1 캔버스에 병과·별 높이에 맞춰 꽉 차게 그린다.
+   *  star(1~3)를 주면 별 배율·황금 별 핍까지 그려진다. facing을 바꾸면 적 앞모습 아이콘도 된다. */
+  function drawChibiIcon(canvas, typeId, gi, star, facing) {
     var w = canvas.width, h = canvas.height;
     var c = canvas.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, w, h);
+    star = Z.clampStar ? Z.clampStar(star || 1) : (star || 1);
     var isCav = typeId === 'cavalry';
-    // 기병은 말+창이 좌우로 길어 조금 더 작게, 가운데에 맞춰 그린다
-    var sc = isCav ? h / 1.24 : h / 0.86;
+    var starScale = 1 + 0.10 * (star - 1);
+    var topExtBase = unitTopExt(typeId, false);
+    var need = 0.29 * topExtBase * starScale + 0.16 + (star >= 2 ? 0.30 : 0);
+    // 기병은 말+창이 좌우로 길어 조금 더 작게, 나머지는 위쪽 창끝·별 핍까지 들어가게 맞춘다
+    var sc = isCav ? h / (1.26 + (star - 1) * 0.14) : h * 0.945 / need;
     var r = Math.max(5.9, sc * 0.29);
-    var px = isCav ? w * 0.405 : w * 0.30;
+    var px = isCav ? w * 0.405 : (typeId === 'spear' || typeId === 'mace') ? w * 0.44 : (typeId === 'shield') ? w * 0.47 : w * 0.36;
     var py = isCav ? h * 0.955 : h * 0.95;
     var V = { w: w, h: h, dpr: 1, scale: sc };
     var u = {
-      id: 1, team: 'player', groupIndex: gi || 0, type: typeId,
-      x: px / sc, y: (py - r * 0.42) / sc, facing: 0,
+      id: 1, team: 'player', groupIndex: gi || 0, type: typeId, star: star,
+      x: px / sc, y: (py - r * 0.42) / sc, facing: (facing == null ? -Math.PI / 2 : facing),
       moving: false, swing: -1, flash: 0, kick: 0, hp: 10, maxHp: 10, alive: true, deathT: 0
     };
     drawChibi(c, V, u, 0, false, null, { hp: false, badges: false });
@@ -2159,20 +2407,23 @@
     var cc = Z.capUpgradeCost(save);
     var capMax = save.sharedCap >= Z.MAX_GROUP_CAP;
     var canCap = !capMax && save.gold >= cc;
-    $('costCap').textContent = capMax ? '최대' : '◆ ' + cc;
+    /* v11: 정원 최대 9명 · 그룹 최대 6개 — 최대에 닿으면 버튼을 실제로 비활성화하고 '최대 9'/'최대 6'을 보여 준다 */
+    $('costCap').textContent = capMax ? '최대 ' + Z.MAX_GROUP_CAP : '◆ ' + cc;
     var btnC = $('btnCap');
     btnC.classList.toggle('cant', !canCap);
     btnC.classList.toggle('maxed', capMax);
-    btnC.setAttribute('aria-disabled', canCap ? 'false' : 'true');
+    btnC.disabled = !!capMax;
+    btnC.setAttribute('aria-disabled', capMax ? 'true' : (canCap ? 'false' : 'true'));
 
     var gc = Z.groupUpgradeCost(save);
     var gMax = save.groups >= Z.MAX_GROUPS;
     var canG = !gMax && save.gold >= gc;
-    $('costGroup').textContent = gMax ? '최대' : '◆ ' + gc;
+    $('costGroup').textContent = gMax ? '최대 ' + Z.MAX_GROUPS : '◆ ' + gc;
     var btnG = $('btnGroup');
     btnG.classList.toggle('cant', !canG);
     btnG.classList.toggle('maxed', gMax);
-    btnG.setAttribute('aria-disabled', canG ? 'false' : 'true');
+    btnG.disabled = !!gMax;
+    btnG.setAttribute('aria-disabled', gMax ? 'true' : (canG ? 'false' : 'true'));
   }
 
   /* 선택한 그룹의 방침(어택땅/무브) 토글 버튼 — 도크 왼쪽 */
@@ -2205,7 +2456,7 @@
   function getPrepLayout() {
     var lay = { cell: view.scale, ox: view.ox || 0, oy: view.oy || 0, r: spriteRadius(view), badgeR: badgeRadius(), groups: [] };
     if (!scene) return lay;
-    var counts = Z.groupUnitTypes(save);
+    var counts = Z.groupUnitTypes(save);   // 자리 계산은 인원수만 쓰므로 병과 목록이면 충분
     var grid = Z.playerGroupLayout(counts);
     var cell = view.scale;
     var rS = lay.r;
@@ -2237,8 +2488,12 @@
       for (var s = 0; s < list.length; s++) {
         var un = list[s];
         var isCav = un.type === 'cavalry';
-        var topExt = isCav ? 3.15 : (un.type === 'archer' ? 2.42 : 2.56);   // drawChibi가 머리·창끝을 그리는 위쪽 최대 (r 배수)
-        var halfExt = isCav ? 1.5 : 1.2;
+        var unStar = Z.clampStar ? Z.clampStar(un.star || 1) : (un.star || 1);
+        var unStarScale = 1 + 0.10 * (unStar - 1);
+        // drawChibi가 머리·창끝·별 핍을 그리는 위쪽 최대 (r 배수) — 별(2★/3★)이면 커진 몸집·별 핍까지 포함
+        var topBase = un.type === 'cavalry' ? 3.22 : unitTopExt(un.type, false);
+        var topExt = topBase * unStarScale + (unStar >= 2 ? 0.92 : 0);
+        var halfExt = (isCav ? 1.5 : (un.type === 'shield' ? 1.45 : 1.25)) * unStarScale;
         var fx = PX(un.x), fy = PY(un.y) + rS * 0.42;    // drawChibi와 같은 발끝 기준점
         var sTop = fy - rS * topExt;
         var sBot = fy + rS * 0.16;
@@ -2246,12 +2501,12 @@
         if (sBot > maxBot) maxBot = sBot;
         soldiers.push({
           uid: prepUid[un.id] == null ? null : prepUid[un.id],
-          unit: un, type: un.type,
+          unit: un, type: un.type, star: unStar,
           wx: un.x, wy: un.y, x: fx, y: fy, r: rS,
           top: sTop, bottom: sBot, left: fx - rS * halfExt, right: fx + rS * halfExt,
           hit: {
             x: fx, y: (sTop + sBot) / 2,
-            rx: Math.max(12.5, rS * (isCav ? 1.75 : 1.35)),
+            rx: Math.max(12.5, rS * (isCav ? 1.75 : (un.type === 'shield' ? 1.55 : 1.35)) * unStarScale),
             ry: Math.max(13.5, (sBot - sTop) / 2 + 2)
           }
         });
@@ -2262,6 +2517,12 @@
       var boxY0 = list.length ? minTop - 2 : PY(gg.top) + rS * 0.42 - rS * 2.55 - 2;
       var boxY1 = list.length ? maxBot + 2 : PY(gg.bottom) + rS * 0.42 + rS * 0.16 + 2;
       var badgeY = list.length ? (minTop - gapRing - outer) : (boxY0 - 4 - outer);   // 선택 고리까지 병사 머리 위로 — 절대 겹치지 않는다
+      /* v11: 별(2★·3★) 핍 높이까지 box에 넣으면 뒷줄(그룹 4~6) 배지가 앞줄 상자 아래선을 살짝 넘을 수 있다 —
+       * 앞줄 같은 열 그룹 상자 아래선 밑으로 배지를 내려 겹침을 없앤다. */
+      if (gi >= 3 && lay.groups.length >= 3) {
+        var aboveG = lay.groups[gi - 3];
+        if (aboveG && badgeY - outer < aboveG.box.y1 + 2) badgeY = aboveG.box.y1 + 2 + outer;
+      }
       lay.groups.push({
         gi: gi, col: gg.col, row: gg.row,
         wx: gg.cx, wy: (gg.top + gg.bottom) / 2,
@@ -2391,7 +2652,251 @@
     return null;
   }
 
-  /* ───────────────────────── v6: 병사 끌어서 그룹 이동 (고스트·스냅) ───────────────────────── */
+  /* ───────────────────────── v11: 보관함(오른쪽 아래) · 합성 알림 ─────────────────────────
+   *  · 보관함은 준비 화면 하단 버튼 바 바로 위 오른쪽에 붙는다(prepDock의 자식, position:absolute).
+   *    resizeField가 준비 화면에만 RESERVE_BAND를 아래 여백으로 더 잡아 전장 격자·그룹·배지가 보관함을 침범하지 않는다.
+   *  · 전장 병사 → 보관함(끌어 놓기, Z.toReserve) · 보관함 아이콘 → 그룹(끌어 놓기 또는 톡→그룹 톡, Z.fromReserve)
+   *  · 0~6명은 한 줄 컴팩트, 7명 이상은 앞 5명 + '+N' → 머리글/더보기를 누르면 위로 펼친 서랍(스크롤). */
+  function trayRect() {
+    var el = $('reserveDock');
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
+  }
+  function clientInTray(cx, cy) {
+    var tr = trayRect();
+    if (!tr) return false;
+    return cx >= tr.x0 && cx <= tr.x1 && cy >= tr.y0 && cy <= tr.y1;
+  }
+  function viewPointFromClient(cx, cy) {
+    var rect = cv.getBoundingClientRect();
+    var rw = rect.width || view.w, rh = rect.height || view.h;
+    return { x: (cx - rect.left) * (view.w / rw), y: (cy - rect.top) * (view.h / rh) };
+  }
+  function bumpReserve() {
+    var el = $('reserveDock');
+    if (!el) return;
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+    setTimeout(function () { el.classList.remove('bump'); }, 360);
+  }
+  function shakeReserve() {
+    var el = $('reserveDock');
+    if (!el) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+    setTimeout(function () { el.classList.remove('shake'); }, 460);
+  }
+  function starText(star) { return star >= 3 ? '★★★' : (star === 2 ? '★★' : '★'); }
+  function announceMerges(merges) {
+    if (!merges || !merges.length) return;
+    var last = merges[merges.length - 1];
+    var nm = (Z.UNIT_TYPES[last.type] || Z.UNIT_TYPES.infantry).name;
+    var headline = '합성! ' + nm + ' ' + starText(last.star);
+    if (merges.length > 1) headline += ' (연쇄 ' + merges.length + '회)';
+    showToast(headline);
+    Snd.play('merge');
+    showMergeFlash(headline);
+  }
+  function showMergeFlash(text) {
+    if (!prepFieldSlot) return;
+    var old = document.getElementById('mergeFlash');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var el = document.createElement('div');
+    el.className = 'merge-flash';
+    el.id = 'mergeFlash';
+    var glow = document.createElement('span'); glow.className = 'mf-glow'; glow.setAttribute('aria-hidden', 'true');
+    var txt = document.createElement('span'); txt.className = 'mf-text'; txt.textContent = text;
+    el.appendChild(glow); el.appendChild(txt);
+    prepFieldSlot.appendChild(el);
+    setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 1300);
+  }
+
+  function renderReserve() {
+    var dock = $('reserveDock');
+    if (!dock) return;
+    var entries = Z.reserveEntries ? Z.reserveEntries(save) : [];
+    var count = entries.length;
+    if (benchSel >= count) benchSel = -1;
+    dock.classList.toggle('expanded', !!reserveExpanded);
+    dock.classList.toggle('has-many', count > 6);
+    dock.classList.toggle('empty', count === 0);
+    var cnt = $('reserveCount'); if (cnt) cnt.textContent = String(count);
+    var caret = $('reserveCaret'); if (caret) caret.textContent = reserveExpanded ? '▾' : '▴';
+    var head = $('reserveHead');
+    if (head) head.setAttribute('aria-expanded', reserveExpanded ? 'true' : 'false');
+    var body = $('reserveBody');
+    if (!body) return;
+    body.innerHTML = '';
+    if (!count) {
+      var empty = document.createElement('div');
+      empty.className = 'rv-empty';
+      empty.textContent = '여기로 끌어 놓기';
+      body.appendChild(empty);
+      return;
+    }
+    var limit = reserveExpanded ? count : (count <= 6 ? count : 5);
+    for (var i = 0; i < limit; i++) body.appendChild(makeReserveButton(entries[i], i));
+    if (!reserveExpanded && count > 6) {
+      var more = document.createElement('button');
+      more.type = 'button'; more.className = 'rv-more'; more.id = 'reserveMore';
+      more.textContent = '+' + (count - limit);
+      more.setAttribute('aria-label', '보관함 ' + (count - limit) + '명 더 보기');
+      more.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        reserveExpanded = true;
+        tapSound('click');
+        renderReserve();
+      });
+      body.appendChild(more);
+    }
+  }
+  function makeReserveButton(entry, idx) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'reserve-unit';
+    btn.setAttribute('data-ri', String(idx));
+    btn.setAttribute('data-type', entry.type);
+    btn.setAttribute('data-star', String(entry.star));
+    var uname = (Z.UNIT_TYPES[entry.type] || Z.UNIT_TYPES.infantry).name;
+    btn.setAttribute('aria-label', '보관함 ' + uname + (entry.star > 1 ? ' ' + entry.star + '성' : '') + ' ' + (idx + 1) + '번째');
+    if (idx === benchSel) btn.classList.add('selected');
+    btn.classList.add(entry.star >= 2 ? 'star' + entry.star : 'star1');
+    var cvI = document.createElement('canvas');
+    cvI.width = RESERVE_ICON; cvI.height = RESERVE_ICON; cvI.className = 'rv-ico';
+    btn.appendChild(cvI);
+    if (entry.star >= 2) {
+      var pips = document.createElement('span');
+      pips.className = 'rv-stars';
+      pips.textContent = starText(entry.star);
+      btn.appendChild(pips);
+    }
+    drawChibiIcon(cvI, entry.type, 0, entry.star, -Math.PI / 2);
+    btn.onpointerdown = function (ev) { onBenchDown(ev, idx, entry, btn); };
+    btn.onpointermove = onBenchMove;
+    btn.onpointerup = onBenchUp;
+    btn.onpointercancel = onBenchCancel;
+    return btn;
+  }
+
+  function cleanupBenchDrag() {
+    if (benchDrag && benchDrag.ghost && benchDrag.ghost.parentNode) benchDrag.ghost.parentNode.removeChild(benchDrag.ghost);
+    if (benchDrag && benchDrag.el) benchDrag.el.classList.remove('dragging');
+    if (benchDrag) benchDrag.ghost = null;
+  }
+  function onBenchDown(ev, idx, entry, btn) {
+    if (currentScreen !== 'prep') return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    Snd.unlock();
+    if (benchDrag || touch) return;
+    benchDrag = {
+      reserveIndex: idx, type: entry.type, star: entry.star,
+      pointerId: ev.pointerId, el: btn,
+      sxClient: ev.clientX, syClient: ev.clientY,
+      active: false, ghost: null, hoverGroup: -1, hoverFull: false
+    };
+    try { btn.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+  }
+  function startBenchGhost(bd) {
+    bd.active = true;
+    if (bd.el) bd.el.classList.add('dragging');
+    var layer = $('dragLayer');
+    if (layer) {
+      var ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      var cg = document.createElement('canvas');
+      cg.width = 156; cg.height = 156;
+      ghost.appendChild(cg);
+      layer.appendChild(ghost);
+      drawChibiIcon(cg, bd.type, selGroup, bd.star, -Math.PI / 2);
+      bd.ghost = ghost;
+    }
+    hintSeen = true;
+    Snd.play('click');
+  }
+  function onBenchMove(ev) {
+    if (!benchDrag || ev.pointerId !== benchDrag.pointerId) return;
+    var bd = benchDrag;
+    var dx = ev.clientX - bd.sxClient, dy = ev.clientY - bd.syClient;
+    if (!bd.active) {
+      if (dx * dx + dy * dy < 64) return;
+      startBenchGhost(bd);
+    }
+    if (bd.ghost) {
+      var tilt = Math.max(-9, Math.min(9, dx * 0.14));
+      bd.ghost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px) translate(-50%, -58%) scale(1.18) rotate(' + tilt.toFixed(1) + 'deg)';
+    }
+    var pt = viewPointFromClient(ev.clientX, ev.clientY);
+    var hover = prepGroupAt(pt.x, pt.y);
+    bd.hoverGroup = hover;
+    bd.hoverFull = (hover >= 0 && Z.groupCounts(save)[hover] >= save.sharedCap);
+    if (bd.ghost) bd.ghost.classList.toggle('over-bad', !!bd.hoverFull);
+  }
+  function onBenchUp(ev) {
+    if (!benchDrag || ev.pointerId !== benchDrag.pointerId) return;
+    var bd = benchDrag;
+    try { if (bd.el) bd.el.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    if (!bd.active) {
+      // 톡 — 보관함 항목을 골라 두거나 해제 (다음에 그룹을 톡 하면 그 그룹으로 들어간다)
+      benchDrag = null;
+      if (benchSel === bd.reserveIndex) {
+        benchSel = -1; Snd.play('back'); showToast('보관함 선택을 풀었어요');
+      } else {
+        benchSel = bd.reserveIndex; Snd.play('click');
+        var un = (Z.UNIT_TYPES[bd.type] || Z.UNIT_TYPES.infantry).name;
+        showToast(un + (bd.star > 1 ? ' ' + bd.star + '성' : '') + ' 선택 — 놓을 그룹을 톡 누르세요');
+      }
+      renderReserve();
+      return;
+    }
+    cleanupBenchDrag();
+    benchDrag = null;
+    var hover = bd.hoverGroup;
+    if (hover >= 0) {
+      var ok = tryDeployBench(hover, bd.reserveIndex);
+      if (!ok) renderPrep();
+    } else {
+      renderPrep();
+    }
+  }
+  function onBenchCancel(ev) {
+    if (!benchDrag || ev.pointerId !== benchDrag.pointerId) return;
+    cleanupBenchDrag();
+    benchDrag = null;
+    renderPrep();
+  }
+  /* 보관함 병사(ri)를 그룹 toGroup에 배치 — 정원이 가득 차면 안내만 하고 보관함에 그대로 둔다 */
+  function tryDeployBench(toGroup, fromIdx) {
+    var ri = fromIdx == null ? benchSel : fromIdx;
+    if (ri < 0 || toGroup < 0) return false;
+    var r = Z.fromReserve(save, ri, toGroup);
+    if (r && r.ok) {
+      benchSel = -1;
+      selGroup = toGroup;
+      reserveExpanded = false;
+      persist();
+      Snd.play('place');
+      prepSnap = { group: toGroup, t: 0 };
+      renderPrep();
+      bumpReserve();
+      announceMerges(r.merges);
+      return true;
+    }
+    if (r && r.reason === 'cap') {
+      Snd.play('back');
+      showToast('그룹 ' + (toGroup + 1) + ' 정원이 가득 찼어요 · [정원 추가]로 늘리거나 다른 그룹에 놓으세요');
+      shakeReserve();
+      return false;
+    }
+    if (r && r.reason === 'reserve') { benchSel = -1; renderReserve(); }
+    return false;
+  }
+
+  /* ───────────────────────── v6: 병사 끌어서 그룹 이동 · 보관함에 넣기 (고스트·스냅) ───────────────────────── */
   function startUnitDrag(t) {
     t.active = true;
     var layer = $('dragLayer');
@@ -2402,7 +2907,8 @@
     cvG.width = 156; cvG.height = 156;
     ghost.appendChild(cvG);
     layer.appendChild(ghost);
-    drawChibiIcon(cvG, save.types[t.uid], t.fromGroup);
+    var gStar = (save.stars && save.stars[t.uid]) ? save.stars[t.uid] : 1;
+    drawChibiIcon(cvG, save.types[t.uid], t.fromGroup, gStar, -Math.PI / 2);
     t.ghost = ghost;
     if (t.unit) t.unit.dragging = true;
     if (pathDraw) pathDraw = null;
@@ -2415,18 +2921,47 @@
       var tilt = Math.max(-9, Math.min(9, (ev.clientX - t.sxClient) * 0.14));
       t.ghost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px) translate(-50%, -58%) scale(1.18) rotate(' + tilt.toFixed(1) + 'deg)';
     }
-    var hover = prepGroupAt(t.x, t.y);
+    var overTray = clientInTray(ev.clientX, ev.clientY);
+    t.overReserve = overTray;
+    var hover = overTray ? -1 : prepGroupAt(t.x, t.y);
     t.hover = (hover >= 0 && hover !== t.fromGroup) ? hover : -1;
-    if (t.ghost) t.ghost.style.opacity = t.hover >= 0 ? '1' : '0.9';
+    var dock = $('reserveDock');
+    if (dock) dock.classList.toggle('drop-hover', overTray);
+    if (t.ghost) {
+      t.ghost.style.opacity = (t.hover >= 0 || overTray) ? '1' : '0.9';
+      t.ghost.classList.toggle('over-tray', overTray);
+    }
   }
   function cleanupUnitDrag(t) {
     if (t.ghost && t.ghost.parentNode) t.ghost.parentNode.removeChild(t.ghost);
     t.ghost = null;
     if (t.unit) t.unit.dragging = false;
+    var dock = $('reserveDock');
+    if (dock) dock.classList.remove('drop-hover');
   }
   function endUnitDrag(t) {
     var hover = t.hover;
+    var overReserve = !!t.overReserve;
     cleanupUnitDrag(t);
+    if (overReserve) {
+      var rTo = Z.toReserve(save, t.uid);
+      if (rTo && rTo.ok) {
+        Snd.play('place');
+        persist();
+        var nm = (Z.UNIT_TYPES[rTo.type] || Z.UNIT_TYPES.infantry).name;
+        showToast(nm + (rTo.star > 1 ? ' ' + rTo.star + '성' : '') + ' → 보관함 (' + Z.reserveCount(save) + ')');
+        bumpReserve();
+        renderPrep();
+        announceMerges(rTo.merges);
+        return true;
+      }
+      if (rTo && rTo.reason === 'reserveFull') {
+        Snd.play('back');
+        showToast('보관함이 가득 찼어요 (최대 ' + Z.MAX_RESERVE + '명)');
+      }
+      renderPrep();
+      return false;
+    }
     if (hover < 0 || hover === t.fromGroup) return false;
     var r = Z.moveUnitIndex(save, t.uid, hover);
     if (r && r.ok) {
@@ -2435,11 +2970,12 @@
       Snd.play('place');
       prepSnap = { group: hover, t: 0 };
       renderPrep();
+      announceMerges(r.merges);
       return true;
     }
     if (r && r.reason === 'cap') {
       Snd.play('back');
-      showToast('그룹 ' + (hover + 1) + ' 정원이 가득 찼어요 · [정원 추가]로 늘리세요');
+      showToast('그룹 ' + (hover + 1) + ' 정원이 가득 찼어요 · [정원 추가]로 늘리거나 보관함에 넣으세요');
       renderPrep();
     }
     return false;
@@ -2473,16 +3009,23 @@
   function onFieldDown(ev) {
     if (currentScreen !== 'prep') return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    if (touch) return;
+    if (touch || benchDrag) return;
     ev.preventDefault();
     Snd.unlock();
     var pt = canvasPoint(ev);
     var hit = prepHit(pt.x, pt.y);
+    /* v11: 보관함에서 병사를 톡 골라 둔 상태 — 그룹(배지·병사·빈 곳)을 톡 하면 그 그룹에 배치 */
+    if (benchSel >= 0) {
+      if (!hit) { benchSel = -1; Snd.play('back'); renderReserve(); return; }
+      var targetGi = hit.kind === 'unit' ? hit.fromGroup : hit.group;
+      if (targetGi != null && targetGi >= 0) tryDeployBench(targetGi, benchSel);
+      return;
+    }
     if (!hit) return;
     if (hit.kind === 'unit') {
       touch = {
         kind: 'unit', pointerId: ev.pointerId, uid: hit.uid, fromGroup: hit.fromGroup, unit: hit.unit,
-        sx: pt.x, sy: pt.y, x: pt.x, y: pt.y, sxClient: ev.clientX, active: false, ghost: null, hover: -1
+        sx: pt.x, sy: pt.y, x: pt.x, y: pt.y, sxClient: ev.clientX, active: false, ghost: null, hover: -1, overReserve: false
       };
     } else if (hit.kind === 'zone') {
       // 병사 상자 안 빈 곳: 탭 선택만 — 경로 그리기·병사 이동 어느 쪽도 가로채지 않는다
@@ -2600,6 +3143,7 @@
     if (enemyEl) enemyEl.textContent = '적 ' + Z.enemySummary(st);
     updateOrderBtn();
     renderRecruitButtons();
+    renderReserve();
     var dh = $('drawHint');
     if (dh) dh.classList.toggle('hide', hintSeen || !!pathDraw);
   }
@@ -2653,6 +3197,8 @@
     battle = null;
     resultPending = false;
     touch = null; pathDraw = null; prepSnap = null;
+    if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
+    benchSel = -1; reserveExpanded = false;
     getPlans();
     scene = buildBattle(1);
     persist();
@@ -2673,6 +3219,9 @@
     // v6: 전투 속도(speed)는 다시 시작·재도전·페이지를 다시 열어도 유지된다(setSpeed가 저장)
     speed = settings.battleSpeed;
     touch = null; pathDraw = null;
+    if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
+    benchSel = -1; reserveExpanded = false;
+    var rd0 = $('reserveDock'); if (rd0) rd0.classList.remove('drop-hover');
     lastHudKey = ''; resultPending = false; resultDelay = 0;
     updateSpeedUI();
     $('pausedTag').hidden = true;
@@ -2690,6 +3239,8 @@
     fx = [];
     paused = false;
     touch = null; pathDraw = null;
+    if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
+    benchSel = -1; reserveExpanded = false;
     scene = buildBattle(1);
     if (currentScreen === 'prep') { renderPrep(); resizeField(); }
     else showScreen('prep');
@@ -2728,7 +3279,7 @@
   /* ───────────────────────── 설정 ───────────────────────── */
   function renderSettings() {
     updateSoundUI();
-    $('resetInfo').textContent = '스테이지 ' + save.unlocked + '까지 열림 · 병사 ' + Z.unitCount(save) + '명 · 자금 ' + save.gold + '원 · 클리어 ' +
+    $('resetInfo').textContent = '스테이지 ' + save.unlocked + '까지 열림 · 병사 ' + Z.unitCount(save) + '명 · 보관함 ' + Z.reserveCount(save) + '명 · 자금 ' + save.gold + '원 · 클리어 ' +
       save.cleared.filter(Boolean).length + '/5';
   }
 
@@ -2786,6 +3337,15 @@
     showToast('그룹 ' + (selGroup + 1) + ' · ' + (plan.order === 'move' ? '무브' : '어택땅'));
   });
 
+  // v11: 보관함 머리글 — 톡 하면 위로 펼친 서랍(많을 때 스크롤) / 다시 톡 하면 접기
+  var reserveHeadEl = $('reserveHead');
+  if (reserveHeadEl) reserveHeadEl.addEventListener('click', function () {
+    if (currentScreen !== 'prep') return;
+    reserveExpanded = !reserveExpanded;
+    tapSound('click');
+    renderReserve();
+  });
+
   // 하단 버튼 — 병사 랜덤 추가 · 정원 추가(모든 그룹 +1) · 그룹 추가 · 출격
   $('btnRecruit').addEventListener('click', function () {
     if (currentScreen !== 'prep') return;
@@ -2799,6 +3359,7 @@
       updateOrderBtn();
       showPullPop(r.type, r.group);
       bumpGold();
+      announceMerges(r.merges);
     } else {
       handleBuyFail(this, r.reason);
     }
@@ -2876,6 +3437,8 @@
     save = Z.newSave();
     curStage = 1; selGroup = 0;
     touch = null; pathDraw = null; pathBurst = null; prepSnap = null;
+    if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
+    benchSel = -1; reserveExpanded = false;
     battle = null; scene = null; fx = []; resultPending = false;
     persist();
     tapSound('back');
@@ -3002,23 +3565,30 @@
     // E2E·디버그용 최소 상태 노출
     window.__zhuge = {
       state: function () {
+        var D_reserve = Z.reserveEntries ? Z.reserveEntries(save) : [];
+        var D_reserveCount = D_reserve.length;
         return {
           screen: currentScreen, save: save, settings: settings, curStage: curStage, selGroup: selGroup,
           battle: battle, scene: scene, view: view, speed: speed, paused: paused,
           pathDraw: pathDraw ? { group: pathDraw.group, raw: pathDraw.raw.length } : null, touch: touch ? touch.kind : null,
           pathBurst: !!pathBurst, anchors: prepAnchors, prepUid: prepUid, badgeR: badgeRadius(), glyphR: glyphR,
+          reserve: D_reserve, reserveCount: D_reserveCount, benchSel: benchSel, reserveExpanded: reserveExpanded,
+          benchDrag: benchDrag ? { reserveIndex: benchDrag.reserveIndex, active: benchDrag.active, hoverGroup: benchDrag.hoverGroup } : null,
+          overReserve: !!(touch && touch.overReserve),
+          reserveRect: (function () { var el = $('reserveDock'); if (!el) return null; var rr = el.getBoundingClientRect(); return { x: rr.left, y: rr.top, w: rr.width, h: rr.height, right: rr.right, bottom: rr.bottom }; })(),
+          dockRect: (function () { var el = $('prepDock'); if (!el) return null; var rr = el.getBoundingClientRect(); return { x: rr.left, y: rr.top, w: rr.width, h: rr.height, top: rr.top }; })(),
           prepLayout: prepLay ? prepLay.groups.map(function (g) {
             return {
               gi: g.gi, col: g.col, row: g.row, x: g.x, y: g.y, r: g.r, wx: g.wx, wy: g.wy,
               box: g.box, badge: g.badge, badgeOuterR: g.badgeOuterR, hitR: g.hitR, empty: g.empty,
               soldiers: g.soldiers.map(function (s) {
-                return { uid: s.uid, type: s.type, x: s.x, y: s.y, wx: s.wx, wy: s.wy, top: s.top, bottom: s.bottom, left: s.left, right: s.right, hit: s.hit };
+                return { uid: s.uid, type: s.type, star: s.star, x: s.x, y: s.y, wx: s.wx, wy: s.wy, top: s.top, bottom: s.bottom, left: s.left, right: s.right, hit: s.hit };
               })
             };
           }) : null,
           facings: scene ? scene.units.map(function (u) {
             var fi = facingInfo(u.facing);
-            return { id: u.id, team: u.team, type: u.type, facing: u.facing, view: fi.view, side: fi.side };
+            return { id: u.id, team: u.team, type: u.type, star: u.star || 1, facing: u.facing, view: fi.view, side: fi.side };
           }) : null,
           battleLog: battle && battle.__log ? battle.__log : null,
           sound: Snd.getSettings(), soundTrack: Snd.getTrack(), soundUnlocked: Snd.isUnlocked(),

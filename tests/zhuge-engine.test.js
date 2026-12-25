@@ -22,6 +22,10 @@
  *  v10: 벽 여백(UNIT_MARGIN 0.45칸) — 스폰·이동·분리·대형 슬롯·차선 목표를 모두 전장 안으로 자른다
  *      · 벽을 따라 그린 경로의 차선 목표가 벽 밖으로 나가 끼던 문제 · 벽에 닿은 대형은 통째로 안으로
  *      · 슬롯에 2초간 더 가까워지지 못하면 도착 처리(층 간격 < 분리 거리로 무브가 영영 도착 못 하던 문제)
+ *  v11: 보관함(reserve — 오른쪽 아래, 출전 제외, 양방향 드래그/톡 배치) · 방패병·철퇴병·창병 3종과 두 번째 상성
+ *      삼각형(철퇴 ▶ 방패 ▶ 창 ▶ 철퇴 · 다른 삼각형 사이 중립 ×1.0) · 6종 균등 고용 · 최대 6그룹·그룹당 9명 ·
+ *      같은 병과 3개 자동 합성(3×1★→2★ HP·ATK×2, 3×2★→3★ ×4, 최대 3★, 이속·공속·사거리 유지) ·
+ *      완만한 고용 비용 12+2n
  */
 'use strict';
 
@@ -153,12 +157,16 @@ function makeArmy(nInf, nArc) {
   ok(!anyHold, '스테이지 기본 계획·적 편성에 홀드 없음');
 })();
 
-/* ── 2. 점진적 비용 (v3 랜덤 병사 12×1.3^n 포함) ── */
+/* ── 2. 점진적 비용 (v11 랜덤 병사 완만한 12 + 2n) ── */
 (function () {
   var r = [0, 1, 2, 3, 4, 5].map(function (n) { return Z.randomUnitCost(n); });
-  ok(JSON.stringify(r) === JSON.stringify([12, 16, 20, 26, 34, 45]), '병사 랜덤 추가 비용 12→16→20→26→34→45 (' + r.join(',') + ')');
-  eq(Z.randomUnitCost(0), Math.round(12 * Math.pow(1.3, 0)), '랜덤 병사 공식 12×1.3^0');
-  eq(Z.randomUnitCost(3), Math.round(12 * Math.pow(1.3, 3)), '랜덤 병사 공식 12×1.3^3');
+  ok(JSON.stringify(r) === JSON.stringify([12, 14, 16, 18, 20, 22]), 'v11 병사 랜덤 추가 비용 12→14→16→18→20→22 (' + r.join(',') + ')');
+  /* 예전 12×1.3^n은 10번째 165원 · 20번째 2,281원 · 30번째 31,440원 · 50번째 5,976,000원대까지 폭증했다 */
+  var OLD = [12, Math.round(12*Math.pow(1.3,5)), Math.round(12*Math.pow(1.3,10)), Math.round(12*Math.pow(1.3,20)), Math.round(12*Math.pow(1.3,30)), Math.round(12*Math.pow(1.3,50))];
+  var NEW = [0, 5, 10, 20, 30, 50].map(function (n) { return Z.randomUnitCost(n); });
+  ok(JSON.stringify(NEW) === JSON.stringify([12, 22, 32, 52, 72, 112]), 'v11 완만한 비용 n=0/5/10/20/30/50 = 12/22/32/52/72/112 (' + NEW.join(',') + ')');
+  ok(OLD[3] > NEW[3] * 40 && OLD[5] > NEW[5] * 50000, 'v11 비용이 예전 12×1.3^n보다 훨씬 완만하다 (old 30번째 ' + OLD[4] + ' vs new ' + NEW[4] + ')');
+  for (var k = 0; k < 6; k++) eq(Z.randomUnitCost([0, 5, 10, 20, 30, 50][k]), 12 + 2 * [0, 5, 10, 20, 30, 50][k], 'v11 랜덤 병사 공식 12 + 2n (n=' + [0, 5, 10, 20, 30, 50][k] + ')');
   for (var i = 1; i < 14; i++) ok(Z.randomUnitCost(i) > Z.randomUnitCost(i - 1), '랜덤 병사 비용 단조 증가 #' + i);
   var c = [Z.capCost(0), Z.capCost(1), Z.capCost(2), Z.capCost(3)];
   ok(JSON.stringify(c) === JSON.stringify([20, 32, 51, 82]), '정원 비용 20→32→51→82 (' + c.join(',') + ')');
@@ -175,7 +183,7 @@ function makeArmy(nInf, nArc) {
   eq(Z.archerCost(0), 15, 'v2 호환 궁수 비용 15');
 })();
 
-/* ── 3. 세이브·경제 v3 (공통 정원 · 랜덤 고용 · 그룹 추가) ── */
+/* ── 3. 세이브·경제 v11 (정원 최대 9 · 그룹 최대 6 · 6종 랜덤 고용 · 완만한 비용) ── */
 (function () {
   var save = Z.newSave();
   eq(save.v, 3, '새 세이브 버전 3');
@@ -190,6 +198,11 @@ function makeArmy(nInf, nArc) {
   eq(save.groupCaps, undefined, 'v3 세이브에는 groupCaps 배열이 없다');
   eq(Z.groupCounts(save)[0], 3, '처음 3명은 그룹 1에 배치');
   eq(Z.groupUnitTypes(save)[0].filter(function (t) { return t === 'infantry'; }).length, 3, '시작 편성은 보병 3명');
+  eq(save.stars.join(','), '1,1,1', 'v11: 새 세이브 병사 별은 모두 1성');
+  eq(Z.reserveCount(save), 0, 'v11: 새 세이브 보관함은 비어 있다');
+  eq(Z.MAX_GROUP_CAP, 9, 'v11: 그룹 내 최대 정원 9');
+  eq(Z.MAX_GROUPS, 6, 'v11: 최대 그룹 6');
+  eq(Z.MAX_STAR, 3, 'v11: 최대 별 3성');
   eq(Z.recruitCost(save), 12, '첫 랜덤 병사 12원');
 
   // 정원이 꽉 차면 고용 불가
@@ -200,69 +213,66 @@ function makeArmy(nInf, nArc) {
   // 정원 추가: 20원 → 모든 그룹 공통 정원 +1 (그룹이 2개면 둘 다 +1)
   var r1 = Z.buyCap(save);
   ok(r1.ok && r1.cost === 20, '정원 추가 20원');
-  eq(save.gold, Z.START_GOLD - 20, '정원 추가 후 자금 0');
+  eq(save.gold, Z.START_GOLD - 20, '정원 추가 후 자금');
   eq(save.sharedCap, 4, '정원 추가 → sharedCap 4');
   eq(Z.totalCapacity(save), 4, '전체 정원 4');
   eq(Z.capUpgradeCost(save), 32, '다음 정원 추가 32원');
 
-  // 랜덤 병사 1:1:1 (v5) — rand 값으로 결정: [0,1/3) 보병 · [1/3,2/3) 궁수 · [2/3,1) 기병
+  // 랜덤 병사 6종 1/6 (v11) — rand: [0,1/6)보병 [1/6,2/6)궁수 [2/6,3/6)기병 [3/6,4/6)방패 [4/6,5/6)철퇴 [5/6,1)창
   var goldBefore = save.gold;
-  var ri = Z.recruitUnit(save, 0, function () { return 0.1; });
-  ok(ri.ok && ri.cost === 12 && ri.type === 'infantry' && ri.group === 0, '랜덤 병사 #1 12원 · rand 0.1 → 보병 · 그룹 1');
+  var ri = Z.recruitUnit(save, 0, function () { return 0.2; });   // archer — 시작 보병 3명과 합성되지 않는다
+  ok(ri.ok && ri.cost === 12 && ri.type === 'archer' && ri.group === 0, '랜덤 병사 #1 12원 · rand 0.2 → 궁수 · 그룹 1');
+  eq(ri.merges.length, 0, 'v11: 다른 병과를 뽑으면 기존 보병 3명은 합성되지 않는다');
   eq(save.gold, goldBefore - 12, '첫 랜덤 병사 후 자금');
-  eq(Z.recruitCost(save), 16, '다음 랜덤 병사 16원');
+  eq(Z.recruitCost(save), 14, 'v11 다음 랜덤 병사 14원 (12+2)');
   eq(Z.unitCount(save), 4, '병사 4명');
   eq(Z.groupCounts(save)[0], 4, '그룹 1에 4명');
+  eq(save.stars.length, 4, 'v11: stars 배열이 types와 함께 4개');
+  eq(save.stars[3], 1, 'v11: 새로 뽑은 병사는 1성');
   // 정원 4가 가득 찼다 → 다음은 정원 부족
   eq(Z.recruitUnit(save, 0, function () { return 0.9; }).reason, 'cap', '정원 4 가득 → cap 실패');
   var goldBefore2 = save.gold;
   Z.buyCap(save); // 32 → 정원 5
   eq(save.gold, goldBefore2 - 32, '두 번째 정원 추가 32원');
-  var ra = Z.recruitUnit(save, 0, function () { return 0.5; });
-  ok(ra.ok && ra.cost === 16 && ra.type === 'archer' && ra.group === 0, '랜덤 병사 #2 16원 · rand 0.5 → 궁수');
-  eq(save.bought.infantry, 1, '보병 누적 고용 1');
+  var ra = Z.recruitUnit(save, 0, function () { return 0.5; });   // 0.5*6=3 → shield
+  ok(ra.ok && ra.cost === 14 && ra.type === 'shield' && ra.group === 0, '랜덤 병사 #2 14원 · rand 0.5 → 방패병');
+  eq(save.bought.infantry, 0, '보병 누적 고용 0');
   eq(save.bought.archer, 1, '궁수 누적 고용 1');
-  eq(save.bought.cavalry, 0, '기병 누적 고용 0');
+  eq(save.bought.shield, 1, '방패병 누적 고용 1');
   eq(save.soldierBought, 2, '랜덤 병사 구매 횟수 2');
-  eq(Z.recruitCost(save), 20, '다음 랜덤 병사 20원');
+  eq(Z.recruitCost(save), 16, 'v11 다음 랜덤 병사 16원');
   eq(Z.capUpgradeCost(save), 51, '세 번째 정원 추가 51원');
 
-  // 1:1:1 분포 (시드 RNG 6,000회 → 각 0.30~0.37)
+  // 6종 균등 분포 (시드 RNG 6,000회 → 각 0.147~0.187)
   var rng = makeRng(12345);
-  var infN = 0, arcN = 0, cavN = 0, N3 = 6000;
-  for (var i = 0; i < N3; i++) {
-    var r3 = rng();
-    if (r3 < 1 / 3) infN++; else if (r3 < 2 / 3) arcN++; else cavN++;
-  }
-  ok(Math.abs(infN / N3 - 1 / 3) < 0.03 && Math.abs(arcN / N3 - 1 / 3) < 0.03 && Math.abs(cavN / N3 - 1 / 3) < 0.03,
-    'rand 1:1:1 분포 (' + (infN / N3).toFixed(3) + ' / ' + (arcN / N3).toFixed(3) + ' / ' + (cavN / N3).toFixed(3) + ')');
-  // recruitUnit: rand 0.1 → 보병, 0.5 → 궁수, 0.9 → 기병 (+ 경계값)
-  var s2 = Z.newSave();
-  s2.gold = 3000;
-  Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); // 정원 10
-  var rInf = Z.recruitUnit(s2, 0, function () { return 0.1; });
-  var rArc = Z.recruitUnit(s2, 0, function () { return 0.5; });
-  var rCav = Z.recruitUnit(s2, 0, function () { return 0.9; });
-  eq(rInf.type, 'infantry', 'rand 0.1 → 보병');
-  eq(rArc.type, 'archer', 'rand 0.5 → 궁수');
-  eq(rCav.type, 'cavalry', 'rand 0.9 → 기병');
-  eq(s2.bought.cavalry, 1, '기병 누적 고용 1');
-  ok(s2.types.indexOf('cavalry') >= 0, '기병이 편성에 들어간다');
-  eq(Z.recruitUnit(s2, 0, function () { return 0.3333; }).type, 'infantry', 'rand 0.3333 (<1/3) → 보병');
-  eq(Z.recruitUnit(s2, 0, function () { return 0.3334; }).type, 'archer', 'rand 0.3334 (≥1/3) → 궁수');
-  eq(Z.recruitUnit(s2, 0, function () { return 0.6666; }).type, 'archer', 'rand 0.6666 (<2/3) → 궁수');
-  eq(Z.recruitUnit(s2, 0, function () { return 0.6667; }).type, 'cavalry', 'rand 0.6667 (≥2/3) → 기병');
+  var N3 = 6000, cnt6 = [0, 0, 0, 0, 0, 0];
+  for (var i = 0; i < N3; i++) { var r3 = rng(); cnt6[Math.min(5, Math.floor(r3 * 6))]++; }
+  var allFair = cnt6.every(function (c) { return Math.abs(c / N3 - 1 / 6) < 0.03; });
+  ok(allFair, 'rand 6종 균등 분포 (' + cnt6.map(function (c) { return (c / N3).toFixed(3); }).join(' / ') + ')');
+  // recruitUnit 경계값: 6종 매핑 + 반환 type
+  var s2 = Z.newSave(); s2.gold = 99999; s2.groups = 6; s2.sharedCap = 9; s2.capUps = 6; s2.groupUps = 5;
+  eq(Z.recruitUnit(s2, 0, function () { return 0.1; }).type, 'infantry', 'rand 0.1 → 보병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.1666; }).type, 'infantry', 'rand 0.1666 (<1/6) → 보병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.1667; }).type, 'archer', 'rand 0.1667 (≥1/6) → 궁수');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.3333; }).type, 'archer', 'rand 0.3333 (<2/6) → 궁수');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.3334; }).type, 'cavalry', 'rand 0.3334 (≥2/6) → 기병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.5; }).type, 'shield', 'rand 0.5 (<3/6) → 방패병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.6666; }).type, 'shield', 'rand 0.6666 (<4/6) → 방패병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.6667; }).type, 'mace', 'rand 0.6667 (≥4/6) → 철퇴병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.8333; }).type, 'mace', 'rand 0.8333 (<5/6) → 철퇴병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.8334; }).type, 'spear', 'rand 0.8334 (≥5/6) → 창병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.9999; }).type, 'spear', 'rand 0.9999 → 창병');
+  eq(Z.RECRUIT_POOL.length, 6, 'v11 고용 풀은 6종');
+  eq(Z.RECRUIT_POOL.join(','), 'infantry,archer,cavalry,shield,mace,spear', 'v11 고용 풀 6종 순서');
   var rr = makeRng(777);
-  var s2b = Z.newSave();
-  s2b.gold = 500;
-  Z.buyCap(s2b); Z.buyCap(s2b); Z.buyCap(s2b);
+  var s2b = Z.newSave(); s2b.gold = 5000; s2b.groups = 2; s2b.sharedCap = 9; s2b.capUps = 6; s2b.groupUps = 1;
   var types = [];
-  for (var k = 0; k < 3; k++) { var res = Z.recruitUnit(s2b, 0, rr); types.push(res.type); }
-  ok(types.every(function (t) { return t === 'infantry' || t === 'archer' || t === 'cavalry'; }), '랜덤 병사는 보병/궁수/기병 3종만');
-  eq(Z.unitCount(s2b), 6, '정원 6까지 고용');
-  eq(Z.groupUnitTypes(s2b)[0].length, 6, '그룹 1에 6명');
+  for (var k = 0; k < 12; k++) { var res = Z.recruitUnit(s2b, 0, rr); types.push(res.type); }
+  ok(types.every(function (t) { return Z.RECRUIT_POOL.indexOf(t) >= 0; }), '랜덤 병사는 6종(보병·궁수·기병·방패병·철퇴병·창병)만');
+  ok(s2b.stars.every(function (st) { return st >= 1 && st <= 3; }), 'v11 모든 병사의 별은 1~3');
+  eq(s2b.bought.infantry + s2b.bought.archer + s2b.bought.cavalry + s2b.bought.shield + s2b.bought.mace + s2b.bought.spear, 12, 'v11 bought 합계 = 고용 12회');
 
-  // 그룹 추가: 50원, 새 그룹도 같은 공통 정원 적용
+  // 그룹 추가: 50원, 새 그룹도 같은 공통 정원 적용 — v11 최대 6그룹
   var s3 = Z.newSave();
   s3.gold = 400;
   Z.buyCap(s3); // 정원 4
@@ -273,42 +283,44 @@ function makeArmy(nInf, nArc) {
   eq(s3.sharedCap, 4, '그룹을 추가해도 공통 정원 유지 4');
   eq(Z.totalCapacity(s3), 8, '전체 정원 = 2그룹 × 4 = 8');
   eq(Z.groupUpgradeCost(s3), 80, '다음 그룹 추가 80원');
-  // 정원 추가는 전 그룹 동시 +1
   Z.buyCap(s3); // 32
   eq(s3.sharedCap, 5, '정원 추가 → 공통 정원 5');
   eq(Z.totalCapacity(s3), 10, '그룹 2개 × 정원 5 = 10 (모든 그룹 동일)');
   eq(Z.groupCounts(s3).length, 2, '그룹 수만큼 정원 칸');
-  // 그룹 추가 최대 4
-  s3.gold = 5000;
+  s3.gold = 99999;
   Z.buyGroup(s3); // 80 → 3
   Z.buyGroup(s3); // 128 → 4
-  eq(Z.groupCount(s3), 4, '최대 4그룹');
-  eq(Z.buyGroup(s3).reason, 'max', '4그룹 이후 그룹 추가 불가');
+  Z.buyGroup(s3); // 205 → 5
+  Z.buyGroup(s3); // 328 → 6
+  eq(Z.groupCount(s3), 6, 'v11 최대 6그룹');
+  eq(Z.buyGroup(s3).reason, 'max', 'v11: 6그룹 이후 그룹 추가 불가(max)');
+  eq(Z.groupCount(s3), 6, 'v11: 6그룹에서 더 늘지 않는다');
+  // 정원 추가 최대 9명
+  var sCap = Z.newSave(); sCap.gold = 999999;
+  var capSteps = [];
+  for (var cc0 = 0; cc0 < 10; cc0++) { var rc0 = Z.buyCap(sCap); if (!rc0.ok) { eq(rc0.reason, 'max', 'v11: 9명에서 정원 추가 max'); break; } capSteps.push(rc0.sharedCap); }
+  eq(sCap.sharedCap, 9, 'v11 최대 정원 9명');
+  eq(capSteps.join(','), '4,5,6,7,8,9', 'v11 정원 추가 4→9');
+  eq(Z.buyCap(sCap).reason, 'max', 'v11: 9명 이후 정원 추가 불가(max)');
+  eq(sCap.sharedCap, 9, 'v11: 9명에서 더 늘지 않는다');
 
-  // 빈 자리 있는 선택 그룹에 배치, 없으면 첫 빈 자리 그룹
-  var s4 = Z.newSave();
-  s4.gold = 500;
-  Z.buyCap(s4); // 정원 4
-  Z.buyGroup(s4); // 그룹 2
-  // 그룹 1은 3/4, 그룹 2는 0/4
-  var rb = Z.recruitUnit(s4, 1, function () { return 0.1; });
+  // 빈 자리 있는 선택 그룹에 배치, 없으면 첫 빈 자리 그룹 (수동 편성으로 합성 간섭 없이)
+  var s4 = Z.newSave(); s4.gold = 5000; s4.groups = 2; s4.groupUps = 1; s4.sharedCap = 4; s4.capUps = 1;
+  s4.types = ['shield', 'mace', 'spear']; s4.stars = [1, 1, 1]; s4.assign = [0, 0, 0];
+  var rb = Z.recruitUnit(s4, 1, function () { return 0.2; }); // archer → 그룹 2
   ok(rb.ok && rb.group === 1, '선택 그룹 2(빈 자리)에 배치');
   eq(Z.groupCounts(s4)[1], 1, '그룹 2에 1명');
-  Z.recruitUnit(s4, 1, function () { return 0.1; }); // 그룹 2: 2/4
-  Z.recruitUnit(s4, 1, function () { return 0.1; }); // 그룹 2: 3/4
-  Z.recruitUnit(s4, 1, function () { return 0.1; }); // 그룹 2: 4/4 가득
+  Z.recruitUnit(s4, 1, function () { return 0.4; }); // cavalry
+  Z.recruitUnit(s4, 1, function () { return 0.5; }); // shield (총 2)
+  Z.recruitUnit(s4, 1, function () { return 0.68; }); // mace (총 2)
   eq(Z.groupCounts(s4)[1], 4, '그룹 2 가득 4명');
-  var rf = Z.recruitUnit(s4, 1, function () { return 0.1; }); // 선택 그룹 가득 → 빈 자리 첫 그룹(1번)
+  var rf = Z.recruitUnit(s4, 1, function () { return 0.84; }); // spear (총 2) → 그룹 1
   ok(rf.ok && rf.group === 0, '선택 그룹이 가득이면 첫 빈 자리 그룹으로');
   eq(Z.groupCounts(s4)[0], 4, '그룹 1도 4명 가득');
 
   // 그룹 간 이동 (병과 지정 / 인덱스 지정)
-  var s5 = Z.newSave();
-  s5.gold = 500;
-  Z.buyCap(s5); Z.buyCap(s5); Z.buyCap(s5); // 정원 6
-  Z.recruitUnit(s5, 0, function () { return 0.5; });
-  Z.recruitUnit(s5, 0, function () { return 0.5; });
-  Z.buyGroup(s5); Z.buyGroup(s5);
+  var s5 = Z.newSave(); s5.gold = 5000; s5.groups = 3; s5.groupUps = 2; s5.sharedCap = 6; s5.capUps = 3;
+  s5.types = ['shield', 'mace', 'spear', 'archer', 'archer']; s5.stars = [1, 1, 1, 1, 1]; s5.assign = [0, 0, 0, 0, 0];
   var mv = Z.moveUnit(s5, 0, 1);
   ok(mv.ok, '그룹 간 병사 이동');
   eq(Z.groupCounts(s5)[1], 1, '그룹 2에 1명');
@@ -325,21 +337,17 @@ function makeArmy(nInf, nArc) {
   eq(Z.moveUnitIndex(s5, 0, 2).reason, 'same', '같은 그룹이면 same');
   eq(Z.moveUnitIndex(s5, 999, 1).reason, 'unit', '없는 병사 인덱스');
   eq(Z.moveUnitIndex(s5, 0, 9).reason, 'group', '없는 그룹');
-  // 정원이 꽉 찬 그룹으로는 이동 불가
-  var s6 = Z.newSave();
-  s6.gold = 500;
-  Z.buyCap(s6); // 정원 4
-  Z.buyGroup(s6); // 그룹 2
-  Z.recruitUnit(s6, 0, function () { return 0.1; }); // 그룹 1 4/4 가득
-  var full = Z.recruitUnit(s6, 0, function () { return 0.1; }); // → 그룹 2로
+  // 정원이 꽉 찬 그룹으로는 이동 불가 + 가득 찬 선택 그룹은 다른 그룹으로 배치
+  var s6 = Z.newSave(); s6.gold = 5000; s6.groups = 2; s6.groupUps = 1; s6.sharedCap = 4; s6.capUps = 1;
+  s6.types = ['shield', 'mace', 'spear', 'archer', 'cavalry']; s6.stars = [1, 1, 1, 1, 1]; s6.assign = [0, 0, 0, 0, 1];
+  var full = Z.recruitUnit(s6, 0, function () { return 0.84; }); // spear → 그룹 1 (그룹 1: 1→2)
   ok(full.ok && full.group === 1, '그룹 1 가득 → 그룹 2에 배치');
-  eq(Z.moveUnitIndex(s6, 0, 1).ok, true, '그룹 2(1/4)로 이동 가능');
-  // 그룹 2를 4명으로 채운 뒤 이동 시도 → cap
-  Z.recruitUnit(s6, 1, function () { return 0.1; });
-  Z.recruitUnit(s6, 1, function () { return 0.1; });
-  Z.recruitUnit(s6, 1, function () { return 0.1; });
+  eq(Z.groupCounts(s6)[1], 2, '그룹 2에 2명');
+  eq(Z.moveUnitIndex(s6, 0, 1).ok, true, '그룹 2(2/4)로 이동 가능');
+  eq(Z.groupCounts(s6)[1], 3, '그룹 2에 3명');
+  Z.recruitUnit(s6, 1, function () { return 0.2; }); // 선택 그룹 2(3/4)에 궁수 1명 → 가득
   eq(Z.groupCounts(s6)[1], 4, '그룹 2 가득 4명');
-  eq(Z.moveUnitIndex(s6, 2, 1).reason, 'cap', '정원 가득 찬 그룹으로 이동 거부(cap)');
+  eq(Z.moveUnitIndex(s6, 1, 1).reason, 'cap', '정원 가득 찬 그룹으로 이동 거부(cap)');
 
   // 보상: 첫 클리어는 큰 보상, 반복은 소액
   var save2 = Z.newSave();
@@ -1012,9 +1020,13 @@ function makeArmy(nInf, nArc) {
   eq(v3old.bought.archer, 1, 'v3 기존 궁수 구매 수 보존');
   eq(v3old.types.join(','), 'infantry,infantry,infantry,archer', 'v3 기존 편성 보존');
   var v3cav = Z.migrateSave({ v: 3, gold: 25, bought: { infantry: 1, archer: 1 }, soldierBought: 3, types: ['infantry', 'infantry', 'infantry', 'archer', 'cavalry'], capUps: 1, groupUps: 0, groups: 1, sharedCap: 4, assign: [0, 0, 0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, plans: {} });
-  eq(v3cav.types[4], 'cavalry', '기병 병과 id 보존');
-  eq(v3cav.bought.cavalry, 1, '기병 보유 수만큼 bought.cavalry 보정');
-  eq(Z.groupUnitTypes(v3cav)[0].join(','), 'infantry,infantry,infantry,cavalry,archer', '그룹 병과 정렬: 근접(보병→기병) 먼저, 궁수 나중');
+  eq(v3cav.types.length, 4, 'v11: 정원 4를 넘는 5번째 병사는 활성 4명만 남는다');
+  eq(v3cav.reserve.length, 1, 'v11: 정원 초과 1명은 잃지 않고 보관함으로 이동');
+  eq(v3cav.reserve[0].type, 'cavalry', 'v11: 보관함으로 간 병과는 기병(기병 병과 id 보존)');
+  eq(v3cav.bought.cavalry, 1, '기병 보유 수만큼 bought.cavalry 보정(보관함 포함)');
+  eq(Z.groupUnitTypes(v3cav)[0].join(','), 'infantry,infantry,infantry,archer', 'v11 활성 그룹 병과 정렬: 근접(보병) 먼저, 궁수 나중');
+  eq(Z.reserveEntries(v3cav)[0].type, 'cavalry', 'v11 reserveEntries가 보관함 항목을 {type,star}로 돌려준다');
+  eq(Z.reserveEntries(v3cav)[0].star, 1, 'v11 옛 세이브에서 보관함 병사 별은 1성');
 })();
 
 /* ── 13. 자유 곡선 경로: resamplePath (등간격·스무딩) ── */
@@ -1184,7 +1196,8 @@ function makeArmy(nInf, nArc) {
     for (var sid = 1; sid <= 5; sid++) {
       reached[sid - 1]++;
       spendAll(save, rng);
-      var groups = Z.groupUnitTypes(save);
+      /* v11: 별(2★·3★)이 전투 스탯에 반영되도록 {type,star} 항목으로 넘긴다 */
+      var groups = Z.groupUnitEntries(save);
       var b = Z.createBattle({ stageId: sid, counts: groups, plans: plansFor(groups.length, sid), seed: 1000 + tr * 977 + sid * 31 });
       Z.runBattle(b);
       if (b.winner === 'player') {
@@ -1299,7 +1312,8 @@ function makeArmy(nInf, nArc) {
   eq(cav.baseCost, 18, '기병 기본 비용 18');
   eq(cav.ranged, false, '기병은 근접');
   ok(cav.moveSpeed > Z.UNIT_TYPES.infantry.moveSpeed && cav.moveSpeed > Z.UNIT_TYPES.archer.moveSpeed, '기병이 가장 빠르다');
-  ok(Z.UNIT_TYPE_LIST.length === 3, '병과 3종 (보병·궁수·기병)');
+  ok(Z.UNIT_TYPE_LIST.length === 6, 'v11 병과 6종 (보병·궁수·기병 + 방패병·철퇴병·창병)');
+  ok(Z.COUNTER_RINGS.length === 2 && Z.COUNTER_RINGS[1].order.join(',') === 'mace,shield,spear', 'v11 상성 삼각형 2개 · 두 번째는 철퇴▶방패▶창▶철퇴');
   ok(cav.radius + Z.UNIT_TYPES.infantry.radius >= Z.SEPARATION_MIN && cav.radius + Z.UNIT_TYPES.cavalry.radius > Z.SEPARATION_MIN, '기병 반지름 합이 최소 간격 이상 (끼임 방지)');
   near(cav.radius + cav.radius, 0.56, 1e-9, '기병끼리 최소 간격 0.56 = 행군 차선 간격과 동일');
   eq(Z.UNIT_TYPES.infantry.hp, 10, '보병 HP 10 유지');
@@ -1626,7 +1640,7 @@ function makeArmy(nInf, nArc) {
 
 /* ── 22. v8: 3열 가로 그룹 격자 (1 2 3 / 4 5 6) · 전투 시작 스폰도 같은 격자 ── */
 (function () {
-  eq(Z.MAX_GROUPS, 4, 'v8: 최대 그룹 4개 유지');
+  eq(Z.MAX_GROUPS, 6, 'v11: 최대 그룹 6개 (v8 격자 3열×2줄)');
   // 그룹 4개 × 4명: 1 2 3 가로 한 줄, 4는 1 바로 밑
   var lay = Z.playerGroupLayout([['infantry', 'infantry', 'infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry']]);
   eq(lay.length, 4, 'playerGroupLayout: 그룹 4개');
@@ -1790,8 +1804,407 @@ function makeArmy(nInf, nArc) {
   ok(mg.units.every(function (u) { return u.slotX >= M - 1e-9 && u.slotX <= W.w - M + 1e-9; }), 'v10: 벽 경로 그룹의 최종 슬롯도 여백 안');
 })();
 
+/* ── 24. v11: 보관함 · 방패병·철퇴병·창병 상성 · 6종 고용 · 3합성(1★→2★→3★) · 최대 6그룹/9명 · UI 정적 배선 ── */
+(function () {
+  var fs = require('fs');
+  var ROOTDOC = path.join(__dirname, '..', 'docs', 'zhuge');
+  function rd(f) { return fs.readFileSync(path.join(ROOTDOC, f), 'utf8'); }
+  var html = rd('index.html'), scr = rd('script.js'), css = rd('style.css'), snd = rd('sound.js');
+
+  /* ── 24-1. 새 병과 3종 스탯 · 두 번째 상성 삼각형 · 교차 삼각형 중립 ── */
+  var sh = Z.UNIT_TYPES.shield, mc = Z.UNIT_TYPES.mace, sp = Z.UNIT_TYPES.spear;
+  ok(!!sh && !!mc && !!sp, 'v11: 방패병·철퇴병·창병이 UNIT_TYPES에 있다');
+  eq(sh.name, '방패병', '방패병 이름'); eq(sh.glyph, '방', '방패병 글자'); eq(sh.hp, 12, '방패병 HP 12'); eq(sh.atk, 0.88, '방패병 공격 0.88');
+  eq(sh.moveSpeed, 0.92, '방패병 이속 0.92'); eq(sh.attackSpeed, 1, '방패병 공속 1'); eq(sh.range, 1, '방패병 사거리 1'); eq(sh.baseCost, 20, '방패병 기본 비용 20'); ok(!sh.ranged, '방패병 근접');
+  eq(mc.name, '철퇴병', '철퇴병 이름'); eq(mc.glyph, '철', '철퇴병 글자'); eq(mc.hp, 10, '철퇴병 HP 10'); eq(mc.atk, 1.15, '철퇴병 공격 1.15');
+  eq(mc.moveSpeed, 1, '철퇴병 이속 1'); eq(mc.attackSpeed, 0.96, '철퇴병 공속 0.96'); eq(mc.range, 1, '철퇴병 사거리 1'); eq(mc.baseCost, 20, '철퇴병 기본 비용 20'); ok(!mc.ranged, '철퇴병 근접');
+  eq(sp.name, '창병', '창병 이름'); eq(sp.glyph, '창', '창병 글자'); eq(sp.hp, 10, '창병 HP 10'); eq(sp.atk, 1, '창병 공격 1');
+  eq(sp.moveSpeed, 1, '창병 이속 1'); eq(sp.attackSpeed, 0.95, '창병 공속 0.95'); eq(sp.range, 1.65, '창병 사거리 1.65'); eq(sp.baseCost, 20, '창병 기본 비용 20'); ok(!sp.ranged, '창병은 근접(사거리 1.65)');
+  ok(sh.hp > Z.UNIT_TYPES.infantry.hp, '방패병이 가장 단단(HP 12)');
+  ok(sh.atk < Z.UNIT_TYPES.infantry.atk && sh.moveSpeed < Z.UNIT_TYPES.infantry.moveSpeed, '방패병은 공격·이속이 조금 낮다');
+  ok(mc.atk > Z.UNIT_TYPES.infantry.atk && mc.attackSpeed < Z.UNIT_TYPES.infantry.attackSpeed, '철퇴병은 공격 높고 공속 조금 느림');
+  ok(sp.range > Z.UNIT_TYPES.infantry.range && sp.range < Z.UNIT_TYPES.archer.range, '창병 사거리는 보병보다 길고 궁수보다 짧다');
+  ok(mc.moveSpeed > sh.moveSpeed, '철퇴병이 방패병보다 빠르다');
+  ok(Z.UNIT_TYPES.infantry.hp === 10 && Z.UNIT_TYPES.infantry.atk === 1 && Z.UNIT_TYPES.archer.hp === 6 && Z.UNIT_TYPES.cavalry.hp === 9, '기존 3종 스탯은 유지');
+  // 상성 링
+  eq(Z.COUNTER_RING.mace, 'shield', 'v11: 철퇴 > 방패'); eq(Z.COUNTER_RING.shield, 'spear', 'v11: 방패 > 창'); eq(Z.COUNTER_RING.spear, 'mace', 'v11: 창 > 철퇴');
+  eq(Z.counterFactor('mace', 'shield'), 1.3, '철퇴→방패 ×1.3'); eq(Z.counterFactor('shield', 'spear'), 1.3, '방패→창 ×1.3'); eq(Z.counterFactor('spear', 'mace'), 1.3, '창→철퇴 ×1.3');
+  eq(Z.counterFactor('shield', 'mace'), 0.77, '방패→철퇴 ×0.77'); eq(Z.counterFactor('spear', 'shield'), 0.77, '창→방패 ×0.77'); eq(Z.counterFactor('mace', 'spear'), 0.77, '철퇴→창 ×0.77');
+  eq(Z.COUNTER_MUL.adv, 1.3, 'v11 상성 배율 adv 1.3 유지'); eq(Z.COUNTER_MUL.dis, 0.77, 'v11 상성 배율 dis 0.77 유지');
+  eq(Z.COUNTER_RINGS.length, 2, '상성 삼각형 2개');
+  eq(Z.COUNTER_RINGS[0].order.join(','), 'infantry,cavalry,archer', '삼각형 1 순서 보→기→궁');
+  eq(Z.COUNTER_RINGS[1].order.join(','), 'mace,shield,spear', '삼각형 2 순서 철→방→창');
+  eq(Z.COUNTER_RINGS[1].name, '철퇴병 ▶ 방패병 ▶ 창병 ▶ 철퇴병', '삼각형 2 이름');
+  var tri1 = ['infantry', 'cavalry', 'archer'], tri2 = ['shield', 'mace', 'spear'];
+  var crossNeutral = true, crossCount = 0;
+  tri1.forEach(function (a) { tri2.forEach(function (b) {
+    crossCount++;
+    if (Z.counterFactor(a, b) !== 1 || Z.counterFactor(b, a) !== 1) crossNeutral = false;
+    if (Z.counterKind(a, b) !== 'even' || Z.counterKind(b, a) !== 'even') crossNeutral = false;
+  }); });
+  ok(crossNeutral && crossCount === 9, 'v11: 삼각형 1↔2 사이 9쌍 모두 중립 ×1.0 (even)');
+  for (var t2i = 0; t2i < tri2.length; t2i++) {
+    eq(Z.counterFactor(tri2[t2i], tri2[t2i]), 1, 'v11 같은 병과(' + tri2[t2i] + ') 상성 배율 1');
+    var advT = Z.COUNTER_RING[tri2[t2i]];
+    eq(Z.counterFactor(tri2[t2i], advT), 1.3, 'v11 ' + tri2[t2i] + ' → ' + advT + ' 유리 ×1.3');
+    eq(Z.counterFactor(advT, tri2[t2i]), 0.77, 'v11 ' + advT + ' → ' + tri2[t2i] + ' 불리 ×0.77');
+  }
+
+  /* ── 24-2. 보관함 CRUD · 별 보존 · 정원과 분리 · 출전 제외 ── */
+  function mk(types, stars, assign, reserve, groups, cap) {
+    var s = Z.newSave();
+    s.gold = 99999; s.types = types.slice(); s.stars = stars.slice(); s.assign = assign.slice();
+    s.reserve = (reserve || []).map(function (r) { return typeof r === 'string' ? { type: r, star: 1 } : { type: r.type, star: r.star }; });
+    s.groups = groups || 1; s.sharedCap = cap || 9; s.groupUps = s.groups - 1; s.capUps = s.sharedCap - 3;
+    return s;
+  }
+  var sv = mk(['shield', 'mace', 'spear', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 1, 4); // 4명 가득 · 같은 병과 3개 없음
+  eq(Z.unitCount(sv), 4, '보관함 테스트: 병사 4명');
+  var tr1 = Z.toReserve(sv, 0); // 방패병 → 보관함
+  ok(tr1.ok && tr1.type === 'shield' && tr1.star === 1, 'toReserve 성공 · 방패병 1★');
+  eq(tr1.merges.length, 0, 'v11: 보관함 이동 시 합성 없음(같은 병과 3개 아님)');
+  eq(Z.reserveCount(sv), 1, '보관함 1명');
+  eq(sv.types.length, 3, '활성 병사 3명으로 감소'); eq(Z.unitCount(sv), 3, 'unitCount는 활성 병사만 센다');
+  eq(sv.stars.length, sv.types.length, 'stars 배열이 types와 길이 같다'); eq(sv.assign.length, sv.types.length, 'assign 배열이 types와 길이 같다');
+  eq(Z.totalCapacity(sv), 4, '보관함은 전체 정원(그룹×정원)에 포함되지 않는다');
+  eq(Z.toReserve(sv, 999).reason, 'unit', '없는 병사 인덱스 → unit');
+  eq(Z.toReserve(sv, -1).reason, 'unit', '음수 병사 인덱스 → unit');
+  // 별(2★) 보존하며 보관 → 다시 출전
+  sv.stars[0] = 2; // mace 2★
+  var movedType2 = sv.types[0];
+  var tr2 = Z.toReserve(sv, 0);
+  ok(tr2.ok && tr2.star === 2 && tr2.type === movedType2, 'toReserve가 2★ 별을 보존');
+  eq(tr2.merges.length, 0, 'v11: 2★ 보관 이동에도 합성 없음');
+  eq(Z.reserveEntries(sv)[1].star, 2, '보관함 항목에 star 2 저장');
+  eq(Z.reserveEntries(sv)[1].type, movedType2, '보관함 항목 type 저장');
+  eq(Z.fromReserve(sv, 99, 0).reason, 'reserve', '없는 보관함 인덱스 → reserve');
+  eq(Z.fromReserve(sv, 0, 9).reason, 'group', '없는 그룹 → group');
+  eq(Z.fromReserve(sv, 0, -1).reason, 'group', '음수 그룹 → group');
+  var fr1 = Z.fromReserve(sv, 1, 0);
+  ok(fr1.ok && fr1.star === 2 && fr1.type === movedType2 && fr1.to === 0, 'fromReserve: 2★ 보관 병사를 그룹 1로 복귀');
+  eq(Z.reserveCount(sv), 1, '보관함 1명 남음');
+  eq(sv.stars[sv.stars.length - 1], 2, '복귀한 병사 별 2★ 유지');
+  eq(sv.assign[sv.assign.length - 1], 0, '복귀한 병사 소속 그룹 0');
+  // 정원 가득이면 fromReserve 거부(cap) + 보관함에 그대로
+  var sf = mk(['shield', 'mace', 'spear', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [{ type: 'cavalry', star: 2 }], 1, 4);
+  eq(Z.fromReserve(sf, 0, 0).reason, 'cap', '정원 가득 그룹으로 fromReserve → cap');
+  eq(Z.reserveCount(sf), 1, 'cap 실패 시 보관함에 그대로 남는다');
+  eq(Z.groupCounts(sf)[0], 4, 'cap 실패 시 활성 병사 수 변화 없음');
+  // 보관함 최대 60명
+  eq(Z.MAX_RESERVE, 60, 'v11: 보관함 최대 60명');
+  var sfull = mk(Array(60).fill('shield'), Array(60).fill(1), Array(60).fill(0).map(function (_, i) { return i % 6; }), [], 6, 9);
+  sfull.reserve = [];
+  for (var rf0 = 0; rf0 < 60; rf0++) sfull.reserve.push({ type: 'shield', star: 1 });
+  eq(Z.toReserve(sfull, 0).reason, 'reserveFull', '보관함 60명 가득 → reserveFull');
+  // 보관함 병사는 출전하지 않는다 (groupUnitEntries/groupCounts/groupUnitTypes 모두 활성만)
+  var sb = mk(['infantry', 'archer'], [1, 2], [0, 0], [{ type: 'shield', star: 3 }, { type: 'mace', star: 2 }], 2, 9);
+  eq(Z.groupUnitEntries(sb)[0].length, 2, '보관함 병사는 그룹 항목에 없다');
+  eq(Z.groupUnitEntries(sb)[1].length, 0, '보관함 병사는 빈 그룹에도 안 나온다');
+  eq(Z.groupCounts(sb).join(','), '2,0', 'groupCounts는 활성만 (보관함 2명 제외)');
+  eq(Z.reserveCount(sb), 2, '보관함 2명 별도 집계');
+  var bb = Z.createBattle({ stageId: 1, counts: Z.groupUnitEntries(sb), plans: [{ order: 'attack', waypoints: [] }, { order: 'attack', waypoints: [] }], seed: 1 });
+  var pb = bb.units.filter(function (u) { return u.team === 'player'; });
+  eq(pb.length, 2, 'v11 전투: 보관함 병사는 출전하지 않는다 (보병·궁수 2명만)');
+  ok(pb.every(function (u) { return u.type === 'infantry' || u.type === 'archer'; }), 'v11 전투 출전 병과는 활성 2종뿐');
+  // 보관함에 병사가 있어도 활성 정원에 자리가 있으면 고용 가능
+  var sg = mk(['infantry', 'mace'], [1, 1], [0, 0], [{ type: 'shield', star: 1 }, { type: 'spear', star: 1 }, { type: 'mace', star: 1 }], 1, 4);
+  eq(Z.canRecruit(sg), true, '보관함 병사는 활성 정원을 차지하지 않아 고용 가능');
+  var rg0 = Z.recruitUnit(sg, 0, function () { return 0.4; }); // cavalry → 3/4
+  ok(rg0.ok, '보관함이 있어도 활성 3/4이면 고용 성공');
+  // reserveCount / reserveEntries 방어
+  eq(Z.reserveCount(null), 0, 'reserveCount(null) = 0');
+  eq(Z.reserveEntries(null).length, 0, 'reserveEntries(null) = []');
+
+  /* ── 24-3. 세이브 마이그레이션: 별=1 · 보관함 보존 · 6그룹/9명 제한(병사 유실 없음) ── */
+  var rt = Z.migrateSave(JSON.parse(JSON.stringify(sv)));
+  eq(rt.types.join(','), sv.types.join(','), 'v11 왕복: types 유지');
+  eq(rt.stars.join(','), sv.stars.join(','), 'v11 왕복: stars 유지');
+  eq(rt.assign.join(','), sv.assign.join(','), 'v11 왕복: assign 유지');
+  eq(JSON.stringify(rt.reserve), JSON.stringify(sv.reserve), 'v11 왕복: 보관함(개체 {type,star}) 유지');
+  var legacyRes = Z.migrateSave({ v: 3, gold: 50, types: ['infantry', 'infantry', 'infantry', 'archer'], assign: [0, 0, 0, 0], groups: 1, sharedCap: 4, reserve: ['shield', 'mace', { type: 'spear', star: 3 }, 'dragon'] });
+  eq(legacyRes.reserve.length, 3, 'v11: 옛 문자열 보관함 항목을 {type,star}로 변환(모르는 병과는 버림)');
+  eq(legacyRes.reserve[0].type + legacyRes.reserve[0].star, 'shield1', '문자열 보관함 → shield 1★');
+  eq(legacyRes.reserve[1].type + legacyRes.reserve[1].star, 'mace1', '문자열 보관함 → mace 1★');
+  eq(legacyRes.reserve[2].type + legacyRes.reserve[2].star, 'spear3', '개체 보관함 → spear 3★');
+  eq(legacyRes.stars.join(','), '1,1,1,1', '별 없는 옛 세이브 → 전원 1★');
+  var v1 = Z.migrateSave({ v: 1, gold: 50, purchased: 2 });
+  eq(v1.types.length, 3, 'v1 세이브: 시작 정원 3명'); eq(v1.reserve.length, 2, 'v1 세이브: 남는 2명은 보관함으로(유실 없음)');
+  eq(Z.unitCount(v1) + Z.reserveCount(v1), 5, 'v1 세이브: 시작 3+2명 = 5명 보존');
+  ok(v1.stars.every(function (x) { return x === 1; }) && Z.reserveEntries(v1).every(function (e) { return e.star === 1; }), 'v1 세이브: 활성·보관함 전원 1★');
+  eq(Z.migrateSave({ v: 1, gold: 50, purchased: 0 }).reserve.length, 0, 'v1 최소 세이브: 보관함 빈 배열');
+  ok(v1.v11Reserve === true && v1.v11Star === true, 'v11 마이그레이션 표시');
+  var overCap = Z.migrateSave({ v: 3, gold: 123, types: new Array(12).fill('shield'), assign: new Array(12).fill(0), groups: 1, sharedCap: 12, capUps: 9, groupUps: 0, soldierBought: 9 });
+  eq(overCap.sharedCap, 9, 'v11: 옛 정원 12 → 최대 9로 제한');
+  eq(overCap.types.length, 9, 'v11: 활성 9명'); eq(overCap.reserve.length, 3, 'v11: 정원 초과 3명은 보관함으로');
+  eq(Z.unitCount(overCap) + Z.reserveCount(overCap), 12, 'v11: 12명을 잃지 않는다');
+  eq(overCap.stars.length, 9, 'v11: 활성 stars 길이 = types'); ok(overCap.stars.every(function (x) { return x === 1; }), 'v11: 초과 마이그레이션 별 1★');
+  var overBoth = Z.migrateSave({ v: 3, gold: 0, types: new Array(14).fill('mace'), assign: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 6], groups: 8, sharedCap: 12, capUps: 9, groupUps: 7, soldierBought: 11 });
+  eq(overBoth.groups, 6, 'v11: 옛 그룹 8 → 최대 6그룹');
+  eq(overBoth.sharedCap, 9, 'v11: sharedCap 9');
+  eq(Z.unitCount(overBoth) + Z.reserveCount(overBoth), 14, 'v11: 14명 보존');
+  eq(overBoth.reserve.length, 2, 'v11: 옛 7그룹(그룹 7) 병사 2명은 보관함으로');
+  eq(Z.groupCounts(overBoth)[0], 9, 'v11: 그룹 1은 9명까지만');
+  eq(Z.groupCounts(overBoth)[1], 3, 'v11: 그룹 1에서 넘친 3명은 빈 그룹 2로');
+  ok(Z.groupCounts(overBoth).every(function (c) { return c <= 9; }), 'v11: 모든 그룹 ≤ 9명');
+  ok(overBoth.assign.every(function (g) { return g >= 0 && g < 6; }), 'v11: 모든 활성 병사 그룹 < 6');
+  eq(Z.reserveEntries(overBoth)[0].type, 'mace', 'v11: 보관함으로 간 병과 보존(mace)');
+  // 옛 4그룹 × 12명(총 48명) → 4그룹 × 9명(36) + 보관함 12명, 유실 0
+  var a4 = [], g4 = [];
+  for (var gi4 = 0; gi4 < 4; gi4++) for (var k4 = 0; k4 < 12; k4++) { a4.push(gi4); g4.push(['infantry', 'archer', 'cavalry'][k4 % 3]); }
+  var m4 = Z.migrateSave({ v: 3, gold: 0, types: g4, assign: a4, groups: 4, sharedCap: 12, capUps: 9, groupUps: 3 });
+  eq(m4.types.length, 36, 'v11: 4그룹×12명 → 활성 36명(4×9)'); eq(m4.reserve.length, 12, 'v11: 초과 12명 보관함');
+  eq(Z.unitCount(m4) + Z.reserveCount(m4), 48, 'v11: 48명 유실 없음');
+  ok(Z.groupCounts(m4).join(',') === '9,9,9,9', 'v11: 네 그룹 모두 9명으로 채워짐 (' + Z.groupCounts(m4).join(',') + ')');
+  // 별 값 보존·보정, 마이그레이션은 합성하지 않는다
+  var starM = Z.migrateSave({ v: 3, gold: 0, types: ['mace', 'mace', 'mace', 'spear'], stars: [2, 3, 99, 0], assign: [0, 0, 0, 0], groups: 1, sharedCap: 4 });
+  eq(starM.stars.join(','), '2,3,3,1', 'v11: 별 보존 + 1~3 범위 보정');
+  eq(starM.types.length, 4, 'v11: 마이그레이션은 자동 합성하지 않는다 (3 mace 그대로)');
+  // 보관함 65명도 상한으로 잘라내지 않는다
+  var bigRes = []; for (var br = 0; br < 65; br++) bigRes.push('shield');
+  eq(Z.migrateSave({ v: 3, gold: 0, types: ['infantry'], assign: [0], groups: 1, sharedCap: 3, reserve: bigRes }).reserve.length, 65, 'v11: 마이그레이션은 보관함 항목을 잘라내지 않는다(65)');
+
+  /* ── 24-4. 3개 합성: 3×1★→2★(HP·ATK×2) · 3×2★→3★(×4) · 최대 3★ · 연쇄 · 배치 규칙 · 행동 트리거 ── */
+  eq(Z.MAX_STAR, 3, 'v11 최대 별 3★'); eq(Z.STAR_MULT.join(','), '0,1,2,4', 'v11 별 배율표 1★=1 · 2★=2 · 3★=4');
+  function unitOf(save, type, star) {
+    var b = Z.createBattle({ stageId: 1, counts: [[{ type: type, star: star }]], plans: [{ order: 'attack', waypoints: [] }], seed: 1 });
+    return b.units.filter(function (u) { return u.team === 'player'; })[0];
+  }
+  // (a) 3×1★ 보병(같은 그룹) → 1×2★ 보병
+  var m1 = mk(['infantry', 'infantry', 'infantry'], [1, 1, 1], [0, 0, 0], [], 1, 9);
+  var mr1 = Z.mergeUnits(m1);
+  eq(mr1.length, 1, 'v11: 3×1★ → 합성 1회');
+  eq(m1.types.join(','), 'infantry', '3×1★ → 1개로 합쳐짐'); eq(m1.stars.join(','), '2', '합성 결과 2★'); eq(m1.assign.join(','), '0', '원래 그룹 0에 배치');
+  eq(mr1[0].type, 'infantry', '합성 기록 type'); eq(mr1[0].star, 2, '합성 기록 star 2'); eq(mr1[0].fromStar, 1, '합성 기록 fromStar 1'); eq(mr1[0].group, 0, '합성 기록 group 0'); ok(!mr1[0].reserve, '활성 그룹 배치 기록');
+  var u_i2 = unitOf(m1, 'infantry', 2);
+  eq(u_i2.star, 2, 'v11 전투: 2★ 표시'); eq(u_i2.hp, 20, '2★ 보병 HP = 10×2 = 20'); eq(u_i2.maxHp, 20, '2★ 보병 maxHp 20'); eq(u_i2.atk, 2, '2★ 보병 ATK = 1×2 = 2');
+  eq(u_i2.moveSpeed, 1, '2★ 이속은 기본 유지'); eq(u_i2.attackSpeed, 1, '2★ 공속은 기본 유지'); eq(u_i2.range, 1, '2★ 사거리는 기본 유지');
+  // 3×2★ 방패병 → 3★ 방패병 (HP 12×4=48 · ATK 0.88×4=3.52 · 이속/공속/사거리 유지)
+  var m2 = mk(['shield', 'shield', 'shield'], [2, 2, 2], [0, 0, 0], [], 1, 9);
+  var mr2 = Z.mergeUnits(m2);
+  eq(mr2.length, 1, 'v11: 3×2★ → 합성 1회'); eq(m2.stars.join(','), '3', '3×2★ → 3★'); eq(mr2[0].star, 3, '합성 기록 star 3'); eq(mr2[0].fromStar, 2, '합성 기록 fromStar 2');
+  var u_s3 = unitOf(m2, 'shield', 3);
+  eq(u_s3.hp, 48, '3★ 방패병 HP = 12×4 = 48'); eq(u_s3.atk, 3.52, '3★ 방패병 ATK = 0.88×4 = 3.52');
+  eq(u_s3.moveSpeed, 0.92, '3★ 방패병 이속 0.92 유지'); eq(u_s3.attackSpeed, 1, '3★ 방패병 공속 1 유지'); eq(u_s3.range, 1, '3★ 방패병 사거리 1 유지');
+  // 창병 3★: ATK 1×4=4 · 사거리 1.65 유지 · 공속 0.95 유지
+  var u_p3 = unitOf(mk(['spear'], [3], [0], [], 1, 9), 'spear', 3);
+  eq(u_p3.hp, 40, '3★ 창병 HP 10×4 = 40'); eq(u_p3.atk, 4, '3★ 창병 ATK 1×4 = 4'); eq(u_p3.range, 1.65, '3★ 창병 사거리 1.65 유지'); eq(u_p3.attackSpeed, 0.95, '3★ 창병 공속 0.95 유지');
+  // 철퇴병 2★: HP 20 · ATK 2.3 · 공속 0.96 유지
+  var u_m2 = unitOf(mk(['mace'], [2], [0], [], 1, 9), 'mace', 2);
+  eq(u_m2.hp, 20, '2★ 철퇴병 HP 20'); eq(u_m2.atk, 2.3, '2★ 철퇴병 ATK 1.15×2 = 2.3'); eq(u_m2.attackSpeed, 0.96, '2★ 철퇴병 공속 0.96 유지'); eq(u_m2.range, 1, '2★ 철퇴병 사거리 1 유지');
+  // (c) 3×3★는 더 합성하지 않는다
+  var m3 = mk(['shield', 'shield', 'shield'], [3, 3, 3], [0, 0, 0], [], 1, 9);
+  eq(Z.mergeUnits(m3).length, 0, 'v11: 3×3★는 최대라 합성 없음'); eq(m3.types.length, 3, '3★ 3개 그대로 유지'); eq(m3.stars.join(','), '3,3,3', '3★ 별 유지');
+  // (d) 연쇄: 8×1★(그룹 0에 7 + 그룹1에 1) + 보관함 1★ 1명 → 3★ 1명
+  var ch = mk(['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry'], [1, 1, 1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0, 0], [{ type: 'infantry', star: 1 }], 2, 9);
+  var chR = Z.mergeUnits(ch, { type: 'infantry' });
+  eq(chR.length, 4, 'v11 연쇄: 8×1★+1×1★ = 9 → 1★ 합성 3회 + 2★ 합성 1회 = 4회');
+  eq(ch.stars.join(','), '3', 'v11 연쇄 결과 1×3★'); eq(ch.types.length, 1, 'v11 연쇄 결과 활성 1명'); eq(Z.reserveCount(ch), 0, 'v11 연쇄에 보관함 1★도 끌어 쓴다');
+  eq(chR[3].star, 3, 'v11 연쇄 마지막 합성은 3★'); eq(ch.assign[0], 0, 'v11 연쇄 3★은 그룹 1(가장 낮은 활성 그룹)에 배치');
+  // 행동 트리거: 고용으로 9번째 보병 → 연쇄 3★
+  var rc = mk(['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry'], [1, 1, 1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0, 0], [], 2, 9);
+  rc.gold = 1000;
+  var rr9 = Z.recruitUnit(rc, 0, function () { return 0.05; }); // 0.05*6=0.3 → infantry
+  eq(rr9.type, 'infantry', 'v11 고용: rand 0.05 → 보병');
+  eq(rr9.merges.length, 4, 'v11 고용 트리거: 9번째 보병 → 연쇄 합성 4회');
+  eq(rc.types.length, 1, 'v11 고용 트리거 결과 활성 1명'); eq(rc.stars[0], 3, 'v11 고용 트리거 결과 3★'); eq(rc.assign[0], 0, 'v11 3★은 그룹 1에 배치');
+  // 행동 트리거: 보관함→그룹 배치가 3개를 만들면 합성(2 활성 + 1 보관, 가장 낮은 활성 그룹 배치)
+  var fr = mk(['shield', 'shield'], [1, 1], [0, 0], [{ type: 'shield', star: 1 }], 2, 9);
+  var frR = Z.fromReserve(fr, 0, 1);
+  ok(frR.ok, 'v11 fromReserve 성공'); eq(frR.merges.length, 1, 'v11 fromReserve 트리거: 활성 2 + 보관 1 = 3 → 합성 1회');
+  eq(fr.types.join(','), 'shield', 'v11 fromReserve 후 활성 1명'); eq(fr.stars.join(','), '2', 'v11 fromReserve 후 2★'); eq(fr.assign[0], 0, 'v11 fromReserve 합성은 가장 낮은 활성 그룹 1에 배치'); eq(Z.reserveCount(fr), 0, 'v11 fromReserve 후 보관함 비었음');
+  // 행동 트리거: 다른 그룹으로 이동이 3개를 만들면 합성
+  var mv3 = mk(['shield', 'shield', 'shield'], [1, 1, 1], [0, 0, 1], [], 2, 9);
+  var mvR = Z.moveUnitIndex(mv3, 2, 0);
+  ok(mvR.ok, 'v11 moveUnitIndex 성공'); eq(mvR.merges.length, 1, 'v11 moveUnitIndex 트리거: 2+1=3 → 합성');
+  eq(mv3.types.length, 1, 'v11 이동 합성 후 활성 1명'); eq(mv3.stars[0], 2, 'v11 이동 합성 후 2★'); eq(mv3.assign[0], 0, 'v11 이동 합성 후 그룹 1');
+  // 행동 트리거: 보관함으로 넣어도 3개가 되면(옛 2+1 분산 상태) 합성
+  var tr3 = mk(['shield', 'shield', 'shield'], [1, 1, 1], [0, 0, 1], [], 2, 9);
+  var trR = Z.toReserve(tr3, 0);
+  ok(trR.ok, 'v11 toReserve 성공'); eq(trR.merges.length, 1, 'v11 toReserve 트리거: 활성 2 + 보관 1 = 3 → 합성');
+  eq(tr3.types.join(','), 'shield', 'v11 toReserve 합성 후 활성 1명'); eq(tr3.stars.join(','), '2', 'v11 toReserve 합성 후 2★'); eq(tr3.assign[0], 0, 'v11 toReserve 합성은 가장 낮은 활성 그룹 1'); eq(Z.reserveCount(tr3), 0, 'v11 합성에 보관함 1★이 쓰여 보관함 비었음');
+  // 다른 병과 행동은 관계없는 3개를 합성하지 않는다 (시작 보병 3명 보호)
+  var unrel = mk(['infantry', 'infantry', 'infantry', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 2, 9);
+  unrel.gold = 1000;
+  var ru = Z.recruitUnit(unrel, 0, function () { return 0.25; }); // archer
+  eq(ru.merges.length, 0, '다른 병과 고용은 기존 3보병을 합성하지 않는다');
+  eq(unrel.types.filter(function (t) { return t === 'infantry'; }).length, 3, '기존 보병 3명 유지');
+  var unrel2 = mk(['infantry', 'infantry', 'infantry', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 2, 9);
+  var mu2 = Z.moveUnitIndex(unrel2, 3, 1); // 궁수 이동
+  ok(mu2.ok && mu2.merges.length === 0, '다른 병과 이동은 기존 3보병을 합성하지 않는다');
+  eq(unrel2.types.filter(function (t) { return t === 'infantry'; }).length, 3, '궁수 이동 후에도 보병 3명 유지');
+  // (e) 배치 규칙: 3개 중 활성 그룹이 2곳(그룹 2, 그룹 1)과 보관함 → 가장 낮은 활성 그룹(그룹 1)에 배치
+  var cr = mk(['shield', 'shield'], [1, 1], [2, 1], [{ type: 'shield', star: 1 }], 3, 9);
+  var crR = Z.mergeUnits(cr, { type: 'shield' });
+  eq(crR.length, 1, 'v11 교차(그룹2+그룹1+보관함) 합성 1회');
+  eq(cr.types.length, 1, 'v11 교차 합성 후 활성 1명'); eq(cr.stars[0], 2, 'v11 교차 합성 후 2★'); eq(cr.assign[0], 1, 'v11 가장 낮은 활성 그룹(그룹 1, 인덱스 1)에 배치'); eq(crR[0].group, 1, '합성 기록 group 1'); eq(Z.reserveCount(cr), 0, '보관함 1★이 합성에 쓰임');
+  eq(Z.groupCounts(cr).join(','), '0,1,0', 'v11 빈 그룹 0이 아니라 그룹 1에 배치됨');
+  // (f) 셋 다 보관함이면 → 보관함에 2★ (활성 병사 건드리지 않음)
+  var ar = mk(['infantry'], [1], [0], [{ type: 'mace', star: 1 }, { type: 'mace', star: 1 }, { type: 'mace', star: 1 }], 1, 9);
+  var arR = Z.mergeUnits(ar, { type: 'mace' });
+  eq(arR.length, 1, 'v11 보관함 3개 합성 1회'); ok(arR[0].reserve === true, '합성 기록 reserve=true'); eq(arR[0].group, null, '보관함 합성은 group null');
+  eq(ar.types.join(','), 'infantry', '활성 병사는 그대로'); eq(Z.reserveEntries(ar).length, 1, '보관함은 2★ 1개'); eq(Z.reserveEntries(ar)[0].type, 'mace', '보관함 2★ 병과 mace'); eq(Z.reserveEntries(ar)[0].star, 2, '보관함 2★ 별 2');
+  // (g) 별이 섞이면(2×1★ + 1×2★) 합성하지 않는다
+  var mx = mk(['shield', 'shield', 'shield'], [1, 1, 2], [0, 0, 0], [], 1, 9);
+  eq(Z.mergeUnits(mx).length, 0, 'v11: 같은 병과라도 별이 섞이면(1·1·2) 합성 없음'); eq(mx.types.length, 3, '별 혼합 3명 유지'); eq(mx.stars.join(','), '1,1,2', '별 혼합 별 유지');
+  // (h) 병과가 섞이면 합성하지 않는다
+  var mt = mk(['shield', 'shield', 'mace'], [1, 1, 1], [0, 0, 0], [], 1, 9);
+  eq(Z.mergeUnits(mt).length, 0, 'v11: 다른 병과가 섞이면 합성 없음'); eq(mt.types.length, 3, '병과 혼합 3명 유지');
+  // (i) countUnitStar — 활성+보관함 합산
+  var cntS = mk(['shield', 'mace'], [1, 1], [0, 0], [{ type: 'shield', star: 1 }, { type: 'shield', star: 2 }, { type: 'shield', star: 1 }], 1, 9);
+  eq(Z.countUnitStar(cntS, 'shield', 1), 3, 'countUnitStar: 활성 1 + 보관함 2 = 1★ 방패병 3');
+  eq(Z.countUnitStar(cntS, 'shield', 2), 1, 'countUnitStar: 2★ 방패병 1');
+  eq(Z.countUnitStar(cntS, 'mace', 1), 1, 'countUnitStar: 1★ 철퇴병 1');
+  // (j) 합성 뒤 다시 3개가 모이면 또 합성 (2★ 2개 + 새 2★ → 3★)
+  var two = mk(['mace', 'mace'], [2, 2], [0, 0], [{ type: 'mace', star: 2 }], 1, 9);
+  var twoR = Z.mergeUnits(two, { type: 'mace' });
+  eq(twoR.length, 1, 'v11 2★ 2개 + 보관함 2★ 1개 → 3★ 합성 1회'); eq(two.stars.join(','), '3', 'v11 결과 3★'); eq(Z.reserveCount(two), 0, '2★ 보관함 항목 사용');
+  // (k) 3★ 두 개 + 1★은 3★끼리 합성하지 않는다
+  var t33 = mk(['spear', 'spear', 'spear'], [3, 3, 1], [0, 0, 0], [], 1, 9);
+  eq(Z.mergeUnits(t33).length, 0, 'v11: 3★ 2개 + 1★ 1개 → 합성 없음'); eq(t33.stars.join(','), '3,3,1', '그대로 유지');
+
+  /* ── 24-5. 최대 6그룹 · 최대 정원 9 · UI 정적 배선(최대 표시·disabled·보관함 DOM·범례·합성 연출·타격음) ── */
+  var sc9 = Z.newSave(); sc9.gold = 999999; sc9.sharedCap = 9;
+  eq(Z.buyCap(sc9).reason, 'max', 'v11: 정원 9에서 buyCap → max');
+  eq(Z.capUpgradeCost(sc9) > 0, true, 'capUpgradeCost 유효값 유지');
+  var sg6 = Z.newSave(); sg6.gold = 999999; sg6.groups = 6; sg6.groupUps = 5;
+  eq(Z.buyGroup(sg6).reason, 'max', 'v11: 그룹 6에서 buyGroup → max');
+  eq(Z.recruitUnit(Z.newSave(), 0, function () { return 0.1; }).ok, false, '시작 정원 3 가득이면 고용 불가 유지');
+  // index.html
+  ok(html.indexOf('?v=11') >= 0 && html.indexOf('?v=10') < 0, 'v11: index.html 캐시 ?v=11 (v10 없음)');
+  ok(/style\.css\?v=11/.test(html) && /engine\.js\?v=11/.test(html) && /sound\.js\?v=11/.test(html) && /script\.js\?v=11/.test(html), 'v11: 4개 리소스 모두 ?v=11');
+  ok(html.indexOf('<span class="ver">v11</span>') >= 0, 'v11 화면 버전 표시');
+  ok(html.indexOf('id="reserveDock"') >= 0 && html.indexOf('id="reserveHead"') >= 0 && html.indexOf('id="reserveBody"') >= 0 && html.indexOf('id="reserveCount"') >= 0, 'v11: 보관함 DOM이 prepDock 안에 있다');
+  ok(html.indexOf('여기로 끌어 놓기') >= 0, 'v11: 빈 보관함 안내 문구');
+  ok(html.indexOf('u-shd') >= 0 && html.indexOf('u-mac') >= 0 && html.indexOf('u-spr') >= 0, 'v11: 상성 범례에 방·철·창 색');
+  ok(html.indexOf('철퇴병 ▶ 방패병 ▶ 창병 ▶ 철퇴병') >= 0, 'v11: 도움말·범례에 두 번째 삼각형 설명');
+  ok(html.indexOf('최대 9') >= 0 && html.indexOf('최대 6그룹') >= 0, 'v11 도움말: 최대 9명·최대 6그룹');
+  ok(html.indexOf('보관함') >= 0 && html.indexOf('합성') >= 0 && html.indexOf('방패병') >= 0 && html.indexOf('철퇴병') >= 0 && html.indexOf('창병') >= 0, 'v11 도움말: 보관함·합성·새 병과 3종');
+  ok(html.indexOf('12 → 22 → 32') >= 0, 'v11 도움말: 완만한 고용 비용(12+2n) 안내');
+  ok(html.indexOf('6종(보병·궁수·기병·방패병·철퇴병·창병)이 균등') >= 0, 'v11 도움말: 6종 균등 고용 안내');
+  // script.js
+  ok(scr.indexOf("'최대 ' + Z.MAX_GROUP_CAP") >= 0, 'v11 script: 정원 버튼 최대 표시 = 최대 9');
+  ok(scr.indexOf("'최대 ' + Z.MAX_GROUPS") >= 0, 'v11 script: 그룹 버튼 최대 표시 = 최대 6');
+  ok(scr.indexOf('btnC.disabled = !!capMax') >= 0 && scr.indexOf('btnC.classList.toggle(\'maxed\', capMax)') >= 0, 'v11 script: 정원 최대에서 버튼 disabled+maxed');
+  ok(scr.indexOf('btnG.disabled = !!gMax') >= 0 && scr.indexOf('btnG.classList.toggle(\'maxed\', gMax)') >= 0, 'v11 script: 그룹 최대에서 버튼 disabled+maxed');
+  ok(scr.indexOf('Z.buyCap(save)') >= 0 && scr.indexOf('Z.buyGroup(save)') >= 0, 'v11 script: buyCap/buyGroup 호출 유지');
+  ok(scr.indexOf('RESERVE_BAND = 66') >= 0 && scr.indexOf("screenName === 'prep' ? RESERVE_BAND : 0") >= 0, 'v11 script: 준비 화면만 보관함 띠(RESERVE_BAND) 확보 — 전투 화면 여백 불변');
+  ok(scr.indexOf('function renderReserve') >= 0 && scr.indexOf('function makeReserveButton') >= 0 && scr.indexOf('function onBenchDown') >= 0 && scr.indexOf('function onBenchUp') >= 0, 'v11 script: 보관함 렌더·드래그/톡 핸들러');
+  ok(scr.indexOf('clientInTray(ev.clientX, ev.clientY)') >= 0 && scr.indexOf('Z.toReserve(save, t.uid)') >= 0, 'v11 script: 전장 병사 → 보관함 드롭(Z.toReserve)');
+  ok(scr.indexOf('Z.fromReserve(save, ri, toGroup)') >= 0 && scr.indexOf('function tryDeployBench') >= 0, 'v11 script: 보관함 → 그룹 배치(Z.fromReserve) + 가득 참 안내');
+  ok(scr.indexOf('합성! ') >= 0 && scr.indexOf('announceMerges') >= 0 && scr.indexOf('function showMergeFlash') >= 0, 'v11 script: 합성 토스트·반짝임(합성! …)');
+  ok(scr.indexOf('function drawStarPips') >= 0 && scr.indexOf('function drawStarShape') >= 0 && scr.indexOf('starScale = 1 + 0.10 * (star - 1)') >= 0, 'v11 script: 별 핍·별 크기(2★ ×1.10 · 3★ ×1.20)');
+  ok(scr.indexOf("Snd.play('merge')") >= 0 && scr.indexOf("'shieldHit'") >= 0 && scr.indexOf("'maceHit'") >= 0 && scr.indexOf("'spearHit'") >= 0, 'v11 script: 합성음·병과별 타격음 연결');
+  ok(scr.indexOf('drawChibiIcon(cvI, entry.type, 0, entry.star, -Math.PI / 2)') >= 0, 'v11 script: 보관함 아이콘은 뒤(위) 모습·별 반영');
+  ok(scr.indexOf('unStar >= 2 ? 0.92 : 0') >= 0, 'v11 script: 준비 화면 배치가 별 핍 높이까지 포함');
+  // style.css / sound.js
+  ok(css.indexOf('.reserve-dock') >= 0 && css.indexOf('.reserve-unit') >= 0 && css.indexOf('.rv-stars') >= 0 && css.indexOf('.merge-flash') >= 0, 'v11 css: 보관함·별 핍·합성 반짝임 스타일');
+  ok(css.indexOf('.dock-btn:disabled') >= 0, 'v11 css: 최대 버튼 disabled 스타일');
+  ok(snd.indexOf("case 'shieldHit':") >= 0 && snd.indexOf("case 'maceHit':") >= 0 && snd.indexOf("case 'spearHit':") >= 0 && snd.indexOf("case 'merge':") >= 0, 'v11 sound: 방패·철퇴·창 타격음 + 합성음');
+  ok(css.indexOf('aspect-ratio: 1 / 1') >= 0, 'v11 css: 아이콘 1:1 비율 유지');
+  // v10 보장 유지 (회귀 확인)
+  ok(scr.indexOf('setTransform') >= 0 && scr.indexOf('drawHills') >= 0, 'v10 보장: setTransform·drawHills 코드 유지');
+  eq(Z.UNIT_MARGIN, 0.45, 'v10 보장: UNIT_MARGIN 0.45 유지');
+
+  /* ── 24-6. 밸런스 시뮬레이션: Trio2 상성 100% · 새 병과 미러 ≈50% · 교차 삼각형 중립(평균 ≈50%, 한 병과가 전부 지배하지 않음) ── */
+  function spw(n, mirror) {
+    var out = [];
+    for (var k = 0; k < n; k++) {
+      var r = Math.floor(k / 2), sd = k % 2 ? 1 : -1;
+      var x = 6.0 + sd * (0.38 + r * 0.52);
+      var y = 19.2 - Math.floor(r / 4) * 0.55;
+      x = Math.max(0.8, Math.min(Z.WORLD.w - 0.8, x));
+      y = Math.max(0.8, Math.min(Z.WORLD.h - 0.8, y));
+      out.push(mirror ? [Z.WORLD.w - x, Z.WORLD.h - y] : [x, y]);
+    }
+    return out;
+  }
+  function flatStageV11(pList, eList) {
+    return Z.buildStage({
+      id: 98, name: 'sim-v11', hills: [], rivers: [],
+      playerSpawns: spw(pList.length, false),
+      enemies: [{ name: 'sim', units: eList, spawns: spw(eList.length, true), order: 'attack', waypoints: [{ x: 6.0, y: 11.0 }, { x: 6.0, y: 5.4 }] }]
+    });
+  }
+  function simV11(pList, eList, seeds) {
+    var st = flatStageV11(pList, eList);
+    var plans = [{ order: 'attack', waypoints: [{ x: 6.0, y: 11.0 }, { x: 6.0, y: 16.6 }] }];
+    var score = 0, draws = 0, tos = 0, hpFrac = 0, initHP = 0;
+    for (var q = 0; q < pList.length; q++) initHP += Z.UNIT_TYPES[pList[q]].hp;
+    for (var s = 0; s < seeds; s++) {
+      var b = Z.createBattle({ stage: st, counts: [pList], plans: plans, seed: 100 + s * 7919 });
+      Z.runBattle(b);
+      if (b.endReason === 'double-ko') { draws++; score += 0.5; }
+      else if (b.winner === 'player') score += 1;
+      if (b.endReason === 'timeout') tos++;
+      var hp = 0;
+      for (var u = 0; u < b.units.length; u++) if (b.units[u].team === 'player' && b.units[u].alive) hp += Math.max(0, b.units[u].hp);
+      hpFrac += hp / Math.max(1e-9, initHP);
+    }
+    return { score: score / seeds, draw: draws / seeds, to: tos, hp: hpFrac / seeds };
+  }
+  function rpV11(t, n) { var a = []; for (var k = 0; k < n; k++) a.push(t); return a; }
+  var SIM_N = 60;
+  var TRIO2_WINS = [['mace', 'shield', '철퇴병 > 방패병'], ['shield', 'spear', '방패병 > 창병'], ['spear', 'mace', '창병 > 철퇴병']];
+  var SIZES2 = [1, 3, 5, 8];
+  for (var z2 = 0; z2 < SIZES2.length; z2++) {
+    var n2 = SIZES2[z2];
+    for (var w2 = 0; w2 < TRIO2_WINS.length; w2++) {
+      var A2 = TRIO2_WINS[w2][0], B2 = TRIO2_WINS[w2][1];
+      var rw2 = simV11(rpV11(A2, n2), rpV11(B2, n2), SIM_N);
+      ok(rw2.score >= 0.85, 'v11 ' + n2 + 'v' + n2 + ' ' + TRIO2_WINS[w2][2] + ' 승률 ≥ 85% (' + Math.round(rw2.score * 100) + '%, 생존 HP ' + Math.round(rw2.hp * 100) + '%)');
+      ok(rw2.hp >= 0.15, 'v11 ' + n2 + 'v' + n2 + ' ' + TRIO2_WINS[w2][2] + ' 승리 후 생존 HP ≥ 15% (' + Math.round(rw2.hp * 100) + '%)');
+      ok(rw2.to === 0, 'v11 ' + n2 + 'v' + n2 + ' ' + TRIO2_WINS[w2][2] + ' 타임아웃 없음');
+      var rv2 = simV11(rpV11(B2, n2), rpV11(A2, n2), SIM_N);
+      ok(rv2.score <= 0.2, 'v11 ' + n2 + 'v' + n2 + ' ' + B2 + ' vs ' + A2 + ' (불리한 쪽) 기대 승률 ≤ 20% (' + Math.round(rv2.score * 100) + '%)');
+    }
+  }
+  // 새 병과 미러전(3·5·8명) ≈ 50/50
+  for (var ms = 1; ms < SIZES2.length; ms++) {
+    var nm = SIZES2[ms];
+    for (var mt2 = 0; mt2 < tri2.length; mt2++) {
+      var rm2 = simV11(rpV11(tri2[mt2], nm), rpV11(tri2[mt2], nm), SIM_N);
+      ok(rm2.score >= 0.35 && rm2.score <= 0.65, 'v11 ' + nm + 'v' + nm + ' 미러 ' + tri2[mt2] + ' ≈ 50/50 (' + Math.round(rm2.score * 100) + '%)');
+      ok(rm2.to === 0, 'v11 ' + nm + 'v' + nm + ' 미러 ' + tri2[mt2] + ' 타임아웃 없음');
+    }
+  }
+  // 교차 삼각형(9쌍) — 3v3·5v5에서 6병과 중 어느 하나도 모든 상대를 지배하지 않고, 전체 평균은 중립(≈50%)
+  [3, 5].forEach(function (nX) {
+    var score = {}; // [row][col] = row 승률
+    tri2.forEach(function (a) {
+      tri1.forEach(function (b) {
+        var rN = simV11(rpV11(a, nX), rpV11(b, nX), SIM_N);
+        var rO = simV11(rpV11(b, nX), rpV11(a, nX), SIM_N);
+        score[a + '|' + b] = rN.score;
+        score[b + '|' + a] = rO.score;
+        ok(rN.to === 0 && rO.to === 0, 'v11 교차 ' + nX + 'v' + nX + ' ' + a + '↔' + b + ' 타임아웃 없음');
+      });
+    });
+    var all = tri1.concat(tri2);
+    var total = 0, cntC = 0;
+    var perUnit = {};
+    all.forEach(function (r) {
+      var opp = tri2.indexOf(r) >= 0 ? tri1 : tri2;   // 다른 삼각형 3병과와의 교차 승률만 센다
+      var sum = 0, minS = 1, maxS = 0;
+      opp.forEach(function (c) {
+        var v = score[r + '|' + c];
+        sum += v; if (v > maxS) maxS = v; if (v < minS) minS = v;
+      });
+      perUnit[r] = { avg: sum / opp.length, min: minS, max: maxS };
+      ok(perUnit[r].avg >= 0.2 && perUnit[r].avg <= 0.8, 'v11 교차 ' + nX + 'v' + nX + ' ' + r + ' 다른 삼각형 평균 승률 20~80% (' + Math.round(perUnit[r].avg * 100) + '%)');
+      ok(perUnit[r].min <= 0.6, 'v11 교차 ' + nX + 'v' + nX + ' ' + r + '은 다른 삼각형에 적어도 한 상대에게 60% 이하로 막힌다 (최저 ' + Math.round(perUnit[r].min * 100) + '%) — 세 상대를 모두 이기는 병과 없음');
+    });
+    tri2.forEach(function (a) {
+      tri1.forEach(function (b) {
+        total += score[a + '|' + b]; cntC++;
+      });
+    });
+    var newAvg = total / cntC;
+    ok(newAvg >= 0.35 && newAvg <= 0.65, 'v11 교차 ' + nX + 'v' + nX + ' 새 삼각형 vs 기존 삼각형 전체 평균 ≈ 중립 (' + Math.round(newAvg * 100) + '%)');
+  });
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v8 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v11 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);
