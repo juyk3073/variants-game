@@ -682,8 +682,8 @@
   var ENDING_VIDEOS = {
     goal: {
       key: 'goal', label: '목표 달성', status: '팀 정산 · 영앤리치 캠퍼스',
-      src: 'assets/ending-win.mp4?v=12',
-      poster: 'assets/ending-win-poster.jpg?v=12',
+      src: 'assets/ending-win.mp4?v=13',
+      poster: 'assets/ending-win-poster.jpg?v=13',
       cueTimes: [0, 5.0, 10.0],
       cues: [
         '목표 금액 달성. 팀원들과 웃으며 몫을 정산했다.',
@@ -693,8 +693,8 @@
     },
     backoff_saved: {
       key: 'backoff_saved', label: '백오프 · 원금 보존', status: '원금 보존 · 학교 복귀',
-      src: 'assets/ending-backoff-saved.mp4?v=12',
-      poster: 'assets/ending-backoff-saved-poster.jpg?v=12',
+      src: 'assets/ending-backoff-saved.mp4?v=13',
+      poster: 'assets/ending-backoff-saved-poster.jpg?v=13',
       cueTimes: [0, 5.0, 10.0],
       cues: [
         '카지노 블랙리스트에 얼굴이 올라갔다. 나만 팀에서 쫓겨났다.',
@@ -704,8 +704,8 @@
     },
     backoff_work: {
       key: 'backoff_work', label: '백오프 · 원금 미달', status: '원금 미달 · 알바 엔딩',
-      src: 'assets/ending-backoff-work.mp4?v=12',
-      poster: 'assets/ending-backoff-work-poster.jpg?v=12',
+      src: 'assets/ending-backoff-work.mp4?v=13',
+      poster: 'assets/ending-backoff-work-poster.jpg?v=13',
       cueTimes: [0, 5.0, 10.0],
       cues: [
         '카지노 블랙리스트에 올라, 팀에도 더는 낄 수 없었다.',
@@ -715,8 +715,8 @@
     },
     broke: {
       key: 'broke', label: '파산', status: '팀 붕괴 · 고향행',
-      src: 'assets/ending-broke.mp4?v=12',
-      poster: 'assets/ending-broke-poster.jpg?v=12',
+      src: 'assets/ending-broke.mp4?v=13',
+      poster: 'assets/ending-broke-poster.jpg?v=13',
       cueTimes: [0, 5.0, 10.0],
       cues: [
         '모든 돈을 잃었다. 팀은 그날로 무너졌고, 투자자들은 등을 돌렸다.',

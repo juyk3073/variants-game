@@ -4,7 +4,7 @@
  *
  *  · 엔진 ENDING_VIDEOS: goal(ending-win) · backoff_saved · backoff_work · broke · leave 없음
  *  · 15초 3컷 한글 자막 (cueTimes 0·5·10) · endingCueIndex 경계
- *  · 영상·포스터 파일 존재 · ?v=12 캐시 쿼리 통일 · mp4 faststart(moov < mdat)
+ *  · 영상·포스터 파일 존재 · ?v=13 캐시 쿼리 통일 · mp4 faststart(moov < mdat)
  *  · 기록 1회 저장: recordSession 중복 호출해도 mitb.records.v1 에 1건만 (vm 실행)
  *  · fallback(오류 → 즉시 정산) · 정산 연동(다시 보기 버튼 · 스킵/종료 → showEnd) · BP 연습 제외
  */
@@ -39,10 +39,10 @@ var css = fs.readFileSync(path.join(BASE, 'style.css'), 'utf8');
   eq(keys, 'backoff_saved,backoff_work,broke,goal', '엔진: 결말 영상 4종 키 (goal·backoff_saved·backoff_work·broke)');
 
   var expected = {
-    goal: { src: 'assets/ending-win.mp4?v=12', poster: 'assets/ending-win-poster.jpg?v=12', label: '목표 달성' },
-    backoff_saved: { src: 'assets/ending-backoff-saved.mp4?v=12', poster: 'assets/ending-backoff-saved-poster.jpg?v=12', label: '백오프 · 원금 보존' },
-    backoff_work: { src: 'assets/ending-backoff-work.mp4?v=12', poster: 'assets/ending-backoff-work-poster.jpg?v=12', label: '백오프 · 원금 미달' },
-    broke: { src: 'assets/ending-broke.mp4?v=12', poster: 'assets/ending-broke-poster.jpg?v=12', label: '파산' }
+    goal: { src: 'assets/ending-win.mp4?v=13', poster: 'assets/ending-win-poster.jpg?v=13', label: '목표 달성' },
+    backoff_saved: { src: 'assets/ending-backoff-saved.mp4?v=13', poster: 'assets/ending-backoff-saved-poster.jpg?v=13', label: '백오프 · 원금 보존' },
+    backoff_work: { src: 'assets/ending-backoff-work.mp4?v=13', poster: 'assets/ending-backoff-work-poster.jpg?v=13', label: '백오프 · 원금 미달' },
+    broke: { src: 'assets/ending-broke.mp4?v=13', poster: 'assets/ending-broke-poster.jpg?v=13', label: '파산' }
   };
 
   Object.keys(expected).forEach(function (r) {
@@ -56,7 +56,7 @@ var css = fs.readFileSync(path.join(BASE, 'style.css'), 'utf8');
     ok(Array.isArray(got.cues) && got.cues.length === 3, r + ': 자막 3구간');
     ok(Array.isArray(got.cueTimes) && got.cueTimes.join(',') === '0,5,10', r + ': cueTimes 0·5·10 (컷 전환)');
     ok(got.cues[0] !== got.cues[1] && got.cues[1] !== got.cues[2] && got.cues[0] !== got.cues[2], r + ': 자막 3구간 서로 다름');
-    ok(got.src.indexOf('?v=12') >= 0 && got.poster.indexOf('?v=12') >= 0, r + ': 에셋 캐시 쿼리 v=12');
+    ok(got.src.indexOf('?v=13') >= 0 && got.poster.indexOf('?v=13') >= 0, r + ': 에셋 캐시 쿼리 v=12');
     ok(fs.existsSync(path.join(BASE, got.src.replace(/\?.*$/, ''))), r + ': 영상 파일 존재');
     ok(fs.existsSync(path.join(BASE, got.poster.replace(/\?.*$/, ''))), r + ': 포스터 파일 존재');
   });
@@ -179,7 +179,7 @@ var css = fs.readFileSync(path.join(BASE, 'style.css'), 'utf8');
 /* ── 4. 정적 UI · 연동 검증 ────────────────────────────── */
 (function () {
   /* 캐시 쿼리 v=12 통일 */
-  ['style.css?v=12', 'engine.js?v=12', 'script.js?v=12', 'intro.mp4?v=12', 'intro-poster.jpg?v=12'].forEach(function (q) {
+  ['style.css?v=13', 'engine.js?v=13', 'script.js?v=13', 'intro.mp4?v=13', 'intro-poster.jpg?v=13'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
   eq(html.indexOf('?v=11'), -1, 'index.html: v=11 캐시 쿼리 없음');

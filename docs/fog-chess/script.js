@@ -868,16 +868,19 @@
   var audioCtx = null, audioMaster = null, noiseBuf = null;
   var soundOn = true;
   try { soundOn = window.localStorage.getItem("fogChessSound") !== "off"; } catch (err) {}
+  /* v7: 화면 꺼짐·앱 전환·백그라운드에서 소리를 멈추고 돌아오면 이어서 재생한다.
+   *  사용자의 soundOn 설정은 건드리지 않는다. */
+  var pageActive = !(typeof document !== "undefined" && document.hidden);
 
   function ensureAudio() {
-    if (!soundOn) return null;
+    if (!soundOn || !pageActive) return null;
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     if (!audioCtx) {
       try {
         audioCtx = new AC();
         audioMaster = audioCtx.createGain();
-        audioMaster.gain.value = 0.5;
+        audioMaster.gain.value = pageActive ? 0.5 : 0;
         audioMaster.connect(audioCtx.destination);
       } catch (err) { audioCtx = null; return null; }
     }
@@ -886,6 +889,41 @@
     }
     return audioCtx;
   }
+
+  function suspendAudio() {
+    if (!pageActive) return;
+    pageActive = false;
+    if (!audioCtx) return;
+    try {
+      if (audioMaster) {
+        if (audioMaster.gain.cancelScheduledValues) audioMaster.gain.cancelScheduledValues(audioCtx.currentTime);
+        audioMaster.gain.setValueAtTime(0, audioCtx.currentTime);
+        audioMaster.gain.value = 0;
+      }
+    } catch (err) { try { audioMaster.gain.value = 0; } catch (err2) {} }
+    try { if (audioCtx.suspend) audioCtx.suspend(); } catch (err) {}
+  }
+  function resumeAudio() {
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (pageActive) return;
+    pageActive = true;
+    if (!audioCtx) return;
+    try {
+      if (audioMaster) {
+        if (audioMaster.gain.cancelScheduledValues) audioMaster.gain.cancelScheduledValues(audioCtx.currentTime);
+        audioMaster.gain.setValueAtTime(0.5, audioCtx.currentTime);
+        audioMaster.gain.value = 0.5;
+      }
+    } catch (err) { try { audioMaster.gain.value = 0.5; } catch (err2) {} }
+    try { if (audioCtx.state === "suspended") audioCtx.resume(); } catch (err) {}
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) suspendAudio(); else resumeAudio();
+  });
+  window.addEventListener("pagehide", suspendAudio);
+  window.addEventListener("pageshow", function () { if (!document.hidden) resumeAudio(); });
+  window.addEventListener("blur", suspendAudio);
+  window.addEventListener("focus", function () { if (!document.hidden) resumeAudio(); });
 
   // 브라우저 자동재생 정책: 첫 클릭/터치/키 입력에서 AudioContext를 깨운다.
   function unlockAudio() { if (soundOn) ensureAudio(); }
@@ -2704,7 +2742,7 @@
     },
     getSelection: function () { return selection ? { r: selection.r, c: selection.c } : null; },
     getGeometry: function () { return { size: size, margin: margin, cell: cell, flipped: flipped }; },
-    getSound: function () { return { on: soundOn, ctx: audioCtx ? audioCtx.state : null }; },
+    getSound: function () { return { on: soundOn, ctx: audioCtx ? audioCtx.state : null, pageActive: pageActive, gain: audioMaster ? audioMaster.gain.value : null }; },
     getDrag: function () { return dragInfo ? { active: dragInfo.active, from: dragInfo.from } : null; },
     engine: FC
   };

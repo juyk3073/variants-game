@@ -413,6 +413,10 @@
     var bgmEl = null;
     var bgmTimer = null;
     var unlocked = false;
+    /* v29: 화면 꺼짐·앱 전환·백그라운드에서 BGM·효과음을 멈추고 돌아오면 이어서 재생한다.
+     *  사용자의 soundMode(on/off) 설정은 건드리지 않는다. */
+    var pageActive = !(typeof document !== 'undefined' && document.hidden);
+    var bgmWasPlaying = false;
 
     function audioCtor() {
       if (typeof window === 'undefined') return null;
@@ -420,7 +424,7 @@
     }
     function supported() { return !!audioCtor(); }
     /* 소리가 켜져 있고 AudioContext가 만들어진 뒤에만 소리를 낸다. */
-    function active() { return soundMode === 'on' && !!ctx; }
+    function active() { return soundMode === 'on' && !!ctx && pageActive; }
 
     function ensureCtx() {
       if (ctx) return ctx;
@@ -667,7 +671,7 @@
       }, 40);
     }
     function startBgm() {
-      if (soundMode !== 'on' || !ensureCtx()) return;
+      if (soundMode !== 'on' || !pageActive || !ensureCtx()) return;
       var el = ensureBgm();
       if (!el) return;
       try {
@@ -686,8 +690,58 @@
       });
     }
 
+    /* 화면 꺼짐·앱 전환·백그라운드: BGM 정지·효과음 음소거·AudioContext suspend. */
+    function suspendAudio() {
+      if (!pageActive) return;
+      pageActive = false;
+      if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
+      bgmWasPlaying = !!(bgmEl && !bgmEl.paused);
+      if (bgmWasPlaying) { try { bgmEl.pause(); } catch (e) {} }
+      if (!ctx) return;
+      try {
+        if (sfxBus && sfxBus.gain) {
+          if (sfxBus.gain.cancelScheduledValues) sfxBus.gain.cancelScheduledValues(ctx.currentTime);
+          sfxBus.gain.setValueAtTime(0, ctx.currentTime);
+          sfxBus.gain.value = 0;
+        }
+      } catch (e) { try { sfxBus.gain.value = 0; } catch (e2) {} }
+      try { if (ctx.suspend) ctx.suspend(); } catch (e) {}
+    }
+    /* 화면으로 돌아오면: 소리 설정이 켜져 있을 때만 AudioContext와 BGM을 이어서 재생. */
+    function resumeAudio() {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (pageActive) return;
+      pageActive = true;
+      if (ctx) {
+        try {
+          if (sfxBus && sfxBus.gain) {
+            if (sfxBus.gain.cancelScheduledValues) sfxBus.gain.cancelScheduledValues(ctx.currentTime);
+            sfxBus.gain.setValueAtTime(0.9, ctx.currentTime);
+            sfxBus.gain.value = 0.9;
+          }
+        } catch (e) { try { sfxBus.gain.value = 0.9; } catch (e2) {} }
+        try { if (ctx.state === 'suspended' && ctx.resume) ctx.resume(); } catch (e) {}
+      }
+      var was = bgmWasPlaying;
+      bgmWasPlaying = false;
+      if (was && soundMode === 'on' && unlocked) startBgm();
+    }
+    function onVisibilityChange() {
+      if (typeof document !== 'undefined' && document.hidden) suspendAudio(); else resumeAudio();
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pagehide', suspendAudio);
+      window.addEventListener('pageshow', function () { if (!document.hidden) resumeAudio(); });
+      window.addEventListener('blur', suspendAudio);
+      window.addEventListener('focus', function () { if (!document.hidden) resumeAudio(); });
+    }
+
     /* 첫 사용자 조작(테이블에 앉기 등)에서 AudioContext.resume() + BGM 페이드인. */
     function unlock() {
+      if (!pageActive) return false;
       var c = ensureCtx();
       if (!c) return false;
       try { if (c.state === 'suspended' && c.resume) c.resume(); } catch (e) {}
@@ -698,7 +752,7 @@
     /* 소리 토글 — 끄면 BGM을 짧게 페이드아웃하고 멈춘다. 켜면 (이미 조작한 뒤라면) 이어서 재생. */
     function setEnabled(on) {
       if (on) {
-        if (!unlocked) return;
+        if (!unlocked || !pageActive) return;
         var c = ensureCtx();
         if (!c) return;
         try { if (c.state === 'suspended' && c.resume) c.resume(); } catch (e) {}
@@ -714,6 +768,14 @@
       unlock: unlock,
       setEnabled: setEnabled,
       isBgmPlaying: isBgmPlaying,
+      isPageActive: function () { return pageActive; },
+      getState: function () {
+        return {
+          pageActive: pageActive, ctx: ctx ? ctx.state : null, unlocked: unlocked,
+          bgmPlaying: isBgmPlaying(), bgmWasPlaying: bgmWasPlaying,
+          sfxGain: sfxBus ? sfxBus.gain.value : null
+        };
+      },
       bet: bet,
       allIn: allIn,
       click: click,

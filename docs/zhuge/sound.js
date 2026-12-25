@@ -35,13 +35,17 @@
   var currentTrack = null;      // 'menu' | 'battle' | null
   var schedTimer = null;
   var nextStepTime = 0, stepIndex = 0;
+  /* v9: 화면 꺼짐·앱 전환·백그라운드에서 소리를 멈추고, 돌아오면 이어서 재생한다.
+   *  visibilitychange(hidden)·pagehide·blur → 일시정지 · visibilitychange(표시)·pageshow·focus → 재개.
+   *  사용자의 bgmOn/sfxOn 설정은 건드리지 않는다. */
+  var pageActive = !(root.document && root.document.hidden);
 
   function ensure() {
     if (ctx) return ctx;
     var AC = root.AudioContext || root.webkitAudioContext;
     if (!AC) return null;
     try { ctx = new AC(); } catch (e) { ctx = null; return null; }
-    master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = pageActive ? 1 : 0; master.connect(ctx.destination);
     bgmBus = ctx.createGain(); bgmBus.gain.value = settings.bgmOn ? settings.bgmVol : 0; bgmBus.connect(master);
     sfxBus = ctx.createGain(); sfxBus.gain.value = settings.sfxOn ? settings.sfxVol : 0; sfxBus.connect(master);
     // BGM: 잔향 느낌의 짧은 피드백 딜레이
@@ -60,7 +64,13 @@
   }
 
   function unlock() {
-    if (unlocked) return;
+    if (!pageActive) return;
+    if (unlocked) {
+      /* 백그라운드 복귀 뒤 iOS가 suspend를 남겨 둔 경우 다음 입력에서 다시 깨운다. */
+      if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+      if (currentTrack && settings.bgmOn && !schedTimer) startScheduler();
+      return;
+    }
     var c = ensure();
     if (!c) { unlocked = true; return; }
     try { if (c.state === 'suspended') c.resume(); } catch (e) {}
@@ -216,14 +226,14 @@
   }
 
   function startScheduler() {
-    if (!ctx || !unlocked) return;
+    if (!ctx || !unlocked || !pageActive) return;
     stopScheduler();
     var tr = TRACKS[currentTrack];
     if (!tr) return;
     stepIndex = 0;
     nextStepTime = ctx.currentTime + 0.08;
     schedTimer = setInterval(function () {
-      if (!ctx || !currentTrack) return;
+      if (!ctx || !currentTrack || !pageActive) return;
       var t2 = TRACKS[currentTrack];
       var stepDur = 60 / t2.bpm / 4;
       var guard = 0;
@@ -239,9 +249,52 @@
     if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
   }
 
+  /* ── 백그라운드/화면 꺼짐 처리 ── */
+  function suspendAudio() {
+    if (!pageActive) return;
+    pageActive = false;
+    stopScheduler();
+    if (!ctx) return;
+    try {
+      if (master && master.gain) {
+        if (master.gain.cancelScheduledValues) master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setValueAtTime(0, ctx.currentTime);
+        master.gain.value = 0;
+      }
+    } catch (e) { try { master.gain.value = 0; } catch (e2) {} }
+    try { if (ctx.suspend) ctx.suspend(); } catch (e) {}
+  }
+  function resumeAudio() {
+    if (root.document && root.document.hidden) return;
+    if (pageActive) return;
+    pageActive = true;
+    if (!ctx) return;
+    try {
+      if (master && master.gain) {
+        if (master.gain.cancelScheduledValues) master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setValueAtTime(1, ctx.currentTime);
+        master.gain.value = 1;
+      }
+    } catch (e) { try { master.gain.value = 1; } catch (e2) {} }
+    try { if (ctx.state === 'suspended' && ctx.resume) ctx.resume(); } catch (e) {}
+    if (currentTrack && settings.bgmOn && unlocked) startScheduler();
+  }
+  function onVisibilityChange() {
+    if (root.document && root.document.hidden) suspendAudio(); else resumeAudio();
+  }
+  if (root.document && root.document.addEventListener) {
+    root.document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+  if (root.addEventListener) {
+    root.addEventListener('pagehide', suspendAudio);
+    root.addEventListener('pageshow', function () { if (!root.document || !root.document.hidden) resumeAudio(); });
+    root.addEventListener('blur', suspendAudio);
+    root.addEventListener('focus', function () { if (!root.document || !root.document.hidden) resumeAudio(); });
+  }
+
   /* ── 효과음 ── */
   function sfx(name) {
-    if (!settings.sfxOn) return;
+    if (!settings.sfxOn || !pageActive) return;
     var c = ensure();
     if (!c || !unlocked) return;
     var t = c.currentTime + 0.005;
@@ -341,11 +394,13 @@
     isBgmOn: function () { return settings.bgmOn; },
     isSfxOn: function () { return settings.sfxOn; },
     isUnlocked: function () { return unlocked; },
+    isPageActive: function () { return pageActive; },
+    isSchedulerRunning: function () { return !!schedTimer; },
     onChange: function (cb) { listeners.push(cb); },
     toggleBgm: function () {
       settings.bgmOn = !settings.bgmOn;
       if (bgmBus && ctx) bgmBus.gain.setTargetAtTime(settings.bgmOn ? settings.bgmVol : 0, ctx.currentTime, 0.03);
-      if (settings.bgmOn && currentTrack && unlocked) startScheduler(); else if (!settings.bgmOn) stopScheduler();
+      if (settings.bgmOn && currentTrack && unlocked && pageActive) startScheduler(); else if (!settings.bgmOn) stopScheduler();
       persist();
       return settings.bgmOn;
     },

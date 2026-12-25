@@ -1609,8 +1609,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   ok(E.colorModeDesc('4').indexOf('초록') < 0, '설명에 초록 없음');
 
   /* 17-6. 캐시 쿼리 v=19 (v19에서 올림) */
-  ok(/style\.css\?v=28/.test(htmlFile), 'index.html style.css?v=28');
-  ok(/script\.js\?v=28/.test(htmlFile), 'index.html script.js?v=28');
+  ok(/style\.css\?v=29/.test(htmlFile), 'index.html style.css?v=29');
+  ok(/script\.js\?v=29/.test(htmlFile), 'index.html script.js?v=29');
   ok(/data-suit-colors/.test(css), 'CSS에 data-suit-colors 선택자');
 })();
 
@@ -1623,8 +1623,8 @@ group('17. v14 카드 무늬 2색/4색 설정 (♦ 노랑 · ♣ 파랑)');
   var htmlFile = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 
   /* 18-1. 캐시 쿼리 v=19 + BGM 파일 */
-  ok(/style\.css\?v=28/.test(htmlFile), 'index.html style.css?v=28');
-  ok(/script\.js\?v=28/.test(htmlFile), 'index.html script.js?v=28');
+  ok(/style\.css\?v=29/.test(htmlFile), 'index.html style.css?v=29');
+  ok(/script\.js\?v=29/.test(htmlFile), 'index.html script.js?v=29');
   eq(E.BGM_SRC, 'assets/bgm.mp3', 'BGM 경로 = assets/bgm.mp3');
   eq(E.BGM_VOLUME, 0.22, 'BGM 볼륨 = 0.22');
   eq(E.SOUND_KEY, 'holdemBettor.sound.v1', '소리 설정 localStorage 키');
@@ -1758,7 +1758,7 @@ group('19. v17 승부 확정(1핸드 생존) 즉시 종료 · 4쌍(보통) 난�
   ok(/\.hands\.n-4\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), 'CSS: 4쌍 2열×2줄 그리드');
   ok(/\.diffs\s*\{[^}]*grid-template-columns:\s*repeat\(4/.test(css), 'CSS: 데스크톱 난이도 버튼 4열');
   ok(/@media \(max-width: 559px\)\s*\{[^}]*\.diffs\s*\{[^}]*repeat\(2/.test(css), 'CSS: 모바일 난이도 버튼 2×2');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'index.html 캐시 쿼리 v=27');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'index.html 캐시 쿼리 v=27');
   eq(E.createGame({ difficulty: 'bogus', seed: 'v17-bogus' }).hands.length, 6, '알 수 없는 난이도는 어려움 6쌍');
   var probs4 = E.winProbs(g4.hands.map(function (h) { return h.cards; }), [], g4.remaining.concat(g4.community),
     { rng: E.mulberry32(7), samples: 2000 });
@@ -2071,7 +2071,7 @@ group('20. v18 난이도 표시 이름 — 쉬움 · 보통 · 어려움 · 매�
   ok(scriptSrc.indexOf('쉬움 2쌍 · 일반 4쌍') < 0 && scriptSrc.indexOf('4쌍(일반)') < 0 && scriptSrc.indexOf('9쌍(지옥)') < 0,
     'v18: 사용자 문구에 옛 난이도 라벨(일반·지옥) 없음');
   ok(htmlFile.indexOf('일반 4쌍') < 0 && htmlFile.indexOf('지옥 9쌍') < 0, 'v18: 메타 설명에 옛 라벨 없음');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'v18: 캐시 쿼리 v=27');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'v18: 캐시 쿼리 v=27');
 })();
 
 /* ------------------------------------ 21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21) */
@@ -2302,7 +2302,7 @@ group('21. 한 판 50% 핸드 한도 유지 · 난이도별 빚 상환표 (v21)'
     'v21: 옛 고정 배율표·배지·규칙 문구 제거');
   ok(htmlFile.indexOf('전체 핸드의 50% 이하') >= 0 && htmlFile.indexOf('핸드 수 K × 단계 계수') >= 0 &&
      htmlFile.indexOf('탈락 핸드는 K에서 빠져') >= 0, 'v21: index.html 메타 설명에 50% 한도·생존 K 유동 배율');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'v24: 캐시 쿼리 v=27');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'v24: 캐시 쿼리 v=27');
   ok(/\.bet-count\s*\{/.test(css) && /\.bet-count\.full\s*\{/.test(css),
     'v21 CSS: .bet-count · .bet-count.full');
   ok(/\.bet-cap-note\s*\{/.test(css) && /\.bet-row\.capped\s+\.bet-btn\s*\{/.test(css),
@@ -2645,7 +2645,7 @@ group('23. v22 옵션 A — 2·3차 추가 베팅은 1차 진입 핸드만 · 1�
      htmlFile.indexOf('1차 0.95 · 2차 0.779 · 3차 0.646') >= 0 &&
      htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0,
     'v27: index.html 메타 설명에 옵션 A · 새 계수 · 새 빚 범위');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'v24: index.html 캐시 ?v=28');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'v24: index.html 캐시 ?v=29');
 })();
 
 /* --------------------------------- 24. v23 이름·스토리·엔딩 컷신 */
@@ -2667,7 +2667,7 @@ group('24. v23 1인용 홀덤 — 이름 개명 · 오프닝 4컷 · 엔딩 3종
   ok(hud.indexOf('HOLDEM') < 0, 'HUD에 옛 HOLDEM 브랜드 없음');
   ok(scriptSrc.indexOf('홀덤 다중 핸드') < 0, 'script.js에 옛 이름 없음');
   ok(scriptSrc.indexOf('1인용 홀덤<em>') >= 0 && scriptSrc.indexOf('“사기라며? 그럼 혼자 해 봐”') >= 0, '시작 화면 제목 + 태그라인');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'index.html 캐시 v=28');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'index.html 캐시 v=28');
   ok(/class="story-root" id="story"/.test(htmlFile), 'index.html에 #story 스토리 오버레이');
 
   /* 24-2. 오프닝 4컷 — 확정 대사 (v26 개편) */
@@ -2971,7 +2971,7 @@ group('26. v25 — 총 빚 60% 통일 (2,400 / 9,600 / 21,600 / 48,600칩) · �
   ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v28') >= 0, 'v28: script.js 헤더 버전 v28');
   ok(scriptSrc.indexOf('v25: 총 빚 비율을 모든 난이도 60%로 통일') >= 0, 'v25: script.js 변경 주석');
   ok(scriptSrc.indexOf('max(0.6 × N, 1.2)') >= 0, 'v25: 도움말 공식 max(0.6 × N, 1.2)');
-  ok(htmlFile.indexOf('style.css?v=28') >= 0 && htmlFile.indexOf('script.js?v=28') >= 0, 'v25: index.html 캐시 ?v=28');
+  ok(htmlFile.indexOf('style.css?v=29') >= 0 && htmlFile.indexOf('script.js?v=29') >= 0, 'v25: index.html 캐시 ?v=29');
   ok(htmlFile.indexOf('총 빚 2,400~48,600칩') >= 0, 'v25: index.html 메타 설명 총 빚 범위 2,400~48,600칩');
 })();
 
@@ -3067,7 +3067,7 @@ group('27. v26 — 스토리 대사 전면 개편(오프닝 4 · 완주 5 · 일
   /* 27-5. 캐시·헤더 v26 */
   ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v28') >= 0, 'v28: script.js 헤더 버전 v28');
   ok(scriptSrc.indexOf('v26: 스토리 대사 전면 개편') >= 0, 'v26: script.js 변경 주석');
-  ok(htmlFile.indexOf('style.css?v=28') >= 0 && htmlFile.indexOf('script.js?v=28') >= 0, 'v27: index.html 캐시 ?v=28');
+  ok(htmlFile.indexOf('style.css?v=29') >= 0 && htmlFile.indexOf('script.js?v=29') >= 0, 'v27: index.html 캐시 ?v=29');
   ok(!/\?v=25/.test(htmlFile), 'v26: index.html에 ?v=25 잔재 없음');
 })();
 
@@ -3131,7 +3131,7 @@ group('28. v27 — 전체 배율 ×0.95 (단계 계수 0.95/0.779/0.646) · 총 
   ok(scriptSrc.indexOf('기본 ×1.00/×0.82/×0.68에 전체 ×0.95 적용') >= 0, 'v27: 시작 화면에 기본 계수 × 0.95 안내');
   ok(htmlFile.indexOf('1차 0.95 · 2차 0.779 · 3차 0.646') >= 0, 'v27: index.html 메타 설명 계수 갱신');
   ok(scriptSrc.indexOf('v27: 전체 배율 ×0.95') >= 0, 'v27: script.js 변경 주석');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'v27: index.html 캐시 ?v=28');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'v27: index.html 캐시 ?v=29');
   ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v28') >= 0, 'v28: script.js 헤더 v28');
 
   /* 28-5. v26 스토리·컷 수·엔딩 도감·5세트 규칙 불변 */
@@ -3217,7 +3217,7 @@ group('29. v28 — 세트당 빚 증가율 +20% → +30% (등비 1.3배, 총 빚
   eq(E.ENDINGS_KEY, 'holdemBettor.endingsUnlocked.v1', 'v28: 엔딩 도감 키 유지');
   eq(E.SETS, 5, 'v28: 5세트 유지');
   eq(E.GAMES_PER_SET, 5, 'v28: 세트당 5게임 유지');
-  ok(/style\.css\?v=28/.test(htmlFile) && /script\.js\?v=28/.test(htmlFile), 'v28: index.html 캐시 ?v=28');
+  ok(/style\.css\?v=29/.test(htmlFile) && /script\.js\?v=29/.test(htmlFile), 'v28: index.html 캐시 ?v=29');
   ok(scriptSrc.indexOf('1인용 홀덤 — 사기라며? 그럼 혼자 해 봐 (5세트 빚 상환) v28') >= 0, 'v28: script.js 헤더 v28');
   ok(scriptSrc.indexOf('v28: 세트당 빚 증가율 +20% → +30%') >= 0, 'v28: script.js 변경 주석');
 })();

@@ -55,13 +55,17 @@
   /* ── 사운드 ──────────────────────────────────────── */
   var Snd = {
     ctx: null, master: null, noise: null, on: true, bgmOn: false, timer: null, step: 0, next: 0,
+    /* v13: 화면 꺼짐·앱 전환·백그라운드에서 소리를 멈추고 돌아오면 이어서 재생한다.
+     *  사용자의 settings.sound / settings.bgm 설정은 건드리지 않는다. */
+    pageActive: !(typeof document !== 'undefined' && document.hidden),
+    bgmWasSuspended: false,
     init: function () {
       if (this.ctx) return;
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.7;
+      this.master.gain.value = this.pageActive ? 0.7 : 0;
       this.master.connect(this.ctx.destination);
       var len = Math.floor(this.ctx.sampleRate * 0.6);
       var buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -69,8 +73,11 @@
       for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = buf;
     },
-    resume: function () { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
-    can: function () { return this.ctx && this.on; },
+    resume: function () {
+      if (!this.pageActive) return;
+      try { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) {}
+    },
+    can: function () { return !!(this.ctx && this.on && this.pageActive); },
     tone: function (freq, t0, dur, type, peak) {
       if (!this.can()) return;
       var o = this.ctx.createOscillator(), g = this.ctx.createGain();
@@ -138,8 +145,9 @@
     now: function () { return this.ctx ? this.ctx.currentTime + 0.01 : 0; },
 
     bgmStart: function () {
-      if (!this.ctx) return;
-      this.bgmOn = true; this.step = 0;
+      this.bgmOn = true;
+      if (!this.ctx || !this.pageActive) return;
+      this.step = 0;
       this.next = this.ctx.currentTime + 0.15;
       if (this.timer) return;
       var self = this;
@@ -149,8 +157,43 @@
       this.bgmOn = false;
       if (this.timer) { clearInterval(this.timer); this.timer = null; }
     },
+    /* 백그라운드: BGM 스케줄러 정지 · 마스터 게인 0 · AudioContext suspend. */
+    pauseAudio: function () {
+      if (!this.pageActive) return;
+      this.pageActive = false;
+      if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      this.bgmWasSuspended = this.bgmOn;
+      if (!this.ctx) return;
+      try {
+        if (this.master) {
+          if (this.master.gain.cancelScheduledValues) this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+          this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+          this.master.gain.value = 0;
+        }
+      } catch (e) { try { this.master.gain.value = 0; } catch (e2) {} }
+      try { if (this.ctx.suspend) this.ctx.suspend(); } catch (e) {}
+    },
+    /* 복귀: 소리·BGM 설정이 켜져 있을 때만 게인 복원 · resume · BGM 재시작. */
+    resumeAudio: function () {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (this.pageActive) return;
+      this.pageActive = true;
+      if (this.ctx) {
+        try {
+          if (this.master) {
+            if (this.master.gain.cancelScheduledValues) this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+            this.master.gain.setValueAtTime(0.7, this.ctx.currentTime);
+            this.master.gain.value = 0.7;
+          }
+        } catch (e) { try { this.master.gain.value = 0.7; } catch (e2) {} }
+        try { if (this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) {}
+      }
+      var was = this.bgmWasSuspended;
+      this.bgmWasSuspended = false;
+      if (was && settings.bgm && settings.sound && this.on) this.bgmStart();
+    },
     schedule: function () {
-      if (!this.ctx || !this.bgmOn || !this.on) return;
+      if (!this.ctx || !this.bgmOn || !this.on || !this.pageActive) return;
       var spb = 0.42;
       while (this.next < this.ctx.currentTime + 0.5) {
         this.step_(this.step, this.next, spb);
@@ -2205,9 +2248,47 @@
     $('prResetBank').addEventListener('click', resetBpBankroll);
 
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) Snd.bgmStop();
-      else if (settings.bgm && settings.sound) { Snd.resume(); Snd.bgmStart(); }
+      if (document.hidden) handleBackgroundPause(); else handleBackgroundResume();
     });
+    window.addEventListener('pagehide', handleBackgroundPause);
+    window.addEventListener('pageshow', function () { if (!document.hidden) handleBackgroundResume(); });
+    window.addEventListener('blur', handleBackgroundPause);
+    window.addEventListener('focus', function () { if (!document.hidden) handleBackgroundResume(); });
+  }
+
+  /* v13: 화면 꺼짐·앱 전환·백그라운드 — AudioContext를 suspend하고 재생 중이던 영상도 기억했다가
+   *  돌아오면 이어서 재생한다. */
+  var bgResumeIntro = false, bgResumeEnding = false;
+  function handleBackgroundPause() {
+    Snd.pauseAudio();
+    var iv = introVideo();
+    if (iv && !iv.paused && !iv.ended) {
+      bgResumeIntro = true;
+      try { iv.pause(); } catch (e) {}
+      refreshIntroPauseUi();
+    }
+    var ev = endingVideo();
+    if (ev && ending.open && !ev.paused && !ev.ended) {
+      bgResumeEnding = true;
+      try { ev.pause(); } catch (e) {}
+      refreshEndingPauseUi();
+    }
+  }
+  function handleBackgroundResume() {
+    if (document.hidden) return;
+    Snd.resumeAudio();
+    if (bgResumeIntro) {
+      bgResumeIntro = false;
+      var iv = introVideo();
+      if (iv && cinemaIsOpen() && !iv.ended) tryPlayIntro();
+      refreshIntroPauseUi();
+    }
+    if (bgResumeEnding) {
+      bgResumeEnding = false;
+      var ev = endingVideo();
+      if (ev && endingIsOpen() && ending.open && !ev.ended) tryPlayEnding();
+      refreshEndingPauseUi();
+    }
   }
 
   function syncSheet() {

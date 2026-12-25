@@ -7,7 +7,7 @@
  *      backoff → bankroll >= startBankroll ? backoff_saved : backoff_work
  *      금액 미전달/비숫자 → backoff_saved (v11 호환 기본값)
  *  · endingCueIndex(t, video) — 영상별 cueTimes(0·5·10) 경계에서 정확히 컷 전환
- *  · 4종 영상: 720×1280 · 24fps · 15초 · h264 yuv420p · aac 48k stereo · faststart · ?v=12
+ *  · 4종 영상: 720×1280 · 24fps · 15초 · h264 yuv420p · aac 48k stereo · faststart · ?v=13
  *  · script.js 모든 정산 경로(솔로·BP 실전·수동 이동 백오프·다시 보기)가 bankroll/startBankroll 전달
  */
 'use strict';
@@ -38,7 +38,7 @@ var engineSrc = fs.readFileSync(path.join(BASE, 'engine.js'), 'utf8');
   var expected = {
     goal: {
       label: '목표 달성', status: '팀 정산 · 영앤리치 캠퍼스',
-      src: 'assets/ending-win.mp4?v=12', poster: 'assets/ending-win-poster.jpg?v=12',
+      src: 'assets/ending-win.mp4?v=13', poster: 'assets/ending-win-poster.jpg?v=13',
       cues: [
         '목표 금액 달성. 팀원들과 웃으며 몫을 정산했다.',
         '그날 밤, 샴페인과 함께 지폐가 흩날리는 파티가 열렸다.',
@@ -47,7 +47,7 @@ var engineSrc = fs.readFileSync(path.join(BASE, 'engine.js'), 'utf8');
     },
     backoff_saved: {
       label: '백오프 · 원금 보존', status: '원금 보존 · 학교 복귀',
-      src: 'assets/ending-backoff-saved.mp4?v=12', poster: 'assets/ending-backoff-saved-poster.jpg?v=12',
+      src: 'assets/ending-backoff-saved.mp4?v=13', poster: 'assets/ending-backoff-saved-poster.jpg?v=13',
       cues: [
         '카지노 블랙리스트에 얼굴이 올라갔다. 나만 팀에서 쫓겨났다.',
         '다행히 원금은 지켰다. 투자자들에게 돈을 그대로 돌려주었다.',
@@ -56,7 +56,7 @@ var engineSrc = fs.readFileSync(path.join(BASE, 'engine.js'), 'utf8');
     },
     backoff_work: {
       label: '백오프 · 원금 미달', status: '원금 미달 · 알바 엔딩',
-      src: 'assets/ending-backoff-work.mp4?v=12', poster: 'assets/ending-backoff-work-poster.jpg?v=12',
+      src: 'assets/ending-backoff-work.mp4?v=13', poster: 'assets/ending-backoff-work-poster.jpg?v=13',
       cues: [
         '카지노 블랙리스트에 올라, 팀에도 더는 낄 수 없었다.',
         '남은 돈은 원금에 한참 못 미쳤다.',
@@ -65,7 +65,7 @@ var engineSrc = fs.readFileSync(path.join(BASE, 'engine.js'), 'utf8');
     },
     broke: {
       label: '파산', status: '팀 붕괴 · 고향행',
-      src: 'assets/ending-broke.mp4?v=12', poster: 'assets/ending-broke-poster.jpg?v=12',
+      src: 'assets/ending-broke.mp4?v=13', poster: 'assets/ending-broke-poster.jpg?v=13',
       cues: [
         '모든 돈을 잃었다. 팀은 그날로 무너졌고, 투자자들은 등을 돌렸다.',
         '내 투자금도, 학비도, 기숙사비도 남지 않았다.',
@@ -268,14 +268,14 @@ var engineSrc = fs.readFileSync(path.join(BASE, 'engine.js'), 'utf8');
   eq(exitBlock.indexOf('startEnding'), -1, '카지노 떠나기: startEnding 호출 없음');
 
   /* index.html v12 자산·구조 */
-  ['style.css?v=12', 'engine.js?v=12', 'script.js?v=12', 'intro.mp4?v=12', 'intro-poster.jpg?v=12'].forEach(function (q) {
+  ['style.css?v=13', 'engine.js?v=13', 'script.js?v=13', 'intro.mp4?v=13', 'intro-poster.jpg?v=13'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
   eq(html.indexOf('?v=11'), -1, 'index.html: ?v=11 잔존 없음');
   ok(html.indexOf('id="endingCue2"') >= 0 && html.indexOf('id="endOutcome"') >= 0, 'index.html: 3번째 자막 요소 · 백오프 상태 요소');
   eq(html.indexOf('ending-backoff.mp4'), -1, 'index.html: 구 v11 ending-backoff.mp4 참조 없음');
   eq(engineSrc.indexOf('ending-backoff.mp4'), -1, 'engine.js: 구 v11 ending-backoff.mp4 참조 없음');
-  ok(engineSrc.indexOf('ending-backoff-saved.mp4?v=12') >= 0 && engineSrc.indexOf('ending-backoff-work.mp4?v=12') >= 0, 'engine.js: 백오프 2분기 영상 참조');
+  ok(engineSrc.indexOf('ending-backoff-saved.mp4?v=13') >= 0 && engineSrc.indexOf('ending-backoff-work.mp4?v=13') >= 0, 'engine.js: 백오프 2분기 영상 참조');
   ok(css.indexOf('.end-outcome {') >= 0, 'style.css: .end-outcome 스타일');
 })();
 

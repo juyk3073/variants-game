@@ -250,7 +250,7 @@ function eq(a, b, label) { ok(a === b, label + ' (기대 ' + b + ', 실제 ' + a
   var css = fs.readFileSync(path.join(base, 'style.css'), 'utf8');
 
   /* 캐시 쿼리 v=12 통일 */
-  ['style.css?v=12', 'engine.js?v=12', 'script.js?v=12', 'intro.mp4?v=12', 'intro-poster.jpg?v=12'].forEach(function (q) {
+  ['style.css?v=13', 'engine.js?v=13', 'script.js?v=13', 'intro.mp4?v=13', 'intro-poster.jpg?v=13'].forEach(function (q) {
     ok(html.indexOf(q) >= 0, 'index.html: ' + q);
   });
   eq(html.indexOf('?v=11'), -1, 'index.html: v=11 캐시 쿼리 없음');
