@@ -1,4 +1,4 @@
-/* 제갈량(ZHUGE) v7 — 엔진 단위·시뮬레이션 테스트
+/* 제갈량(ZHUGE) v8 — 엔진 단위·시뮬레이션 테스트
  * 실행: node tests/zhuge-engine.test.js
  *
  *  v1: 지형(언덕 +10%) · 점진적 비용 · 어택땅/무브/홀드 → 자유 공격 · 교착 방지 · 5스테이지
@@ -17,6 +17,8 @@
  *  v7: 세로 전장(WORLD 12×22, 가로 < 세로) — 아군 아래(남쪽)·적 위(북쪽)에서 서로 마주 본다
  *      · 5스테이지 세로 재설계(1 평지 · 2 중앙 언덕 · 3 강가 우회 · 4 적 언덕 매복 · 5 강 건너 방어전)
  *      · v6 이전 가로 좌표 경로는 v7Vertical 표시가 없으면 1회 비운다(방침·병사·자금·열림 유지)
+ *  v8: 플레이어 그룹 가로 3열 격자(col = gi % 3, row = floor(gi / 3)) — 그룹 4는 그룹 1 바로 밑,
+ *      전투 시작 스폰도 같은 격자(playerGroupLayout)를 쓴다 · v7 세이브 경로는 v8Grid로 1회 비운다
  */
 'use strict';
 
@@ -895,9 +897,16 @@ function makeArmy(nInf, nArc) {
   eq(mKeep.gold, 77, 'v7: 자금 유지');
   eq(mKeep.unlocked, 3, 'v7: 열린 스테이지 유지');
   eq(mKeep.v7Vertical, true, 'v7Vertical 표시 — 다음 로드부터는 경로 보존');
-  var mKeep7 = Z.migrateSave({ v: 3, gold: 77, types: ['infantry', 'infantry', 'infantry'], groups: 1, sharedCap: 3, assign: [0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, v6Plans: true, v7Vertical: true, plans: { '2': [{ order: 'attack', waypoints: [{ x: 6.0, y: 10.9 }] }] } });
-  eq(mKeep7.plans['2'][0].waypoints.length, 1, 'v7: v7Vertical 표시가 있는 세로 세이브의 경로는 보존');
-  eq(mKeep7.plans['2'][0].waypoints[0].y, 10.9, 'v7: 세로 경로 좌표 보존');
+  var mKeep7 = Z.migrateSave({ v: 3, gold: 77, types: ['infantry', 'infantry', 'infantry'], groups: 1, sharedCap: 3, assign: [0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, v6Plans: true, v7Vertical: true, plans: { '2': [{ order: 'move', waypoints: [{ x: 6.0, y: 10.9 }] }] } });
+  eq(mKeep7.plans['2'][0].waypoints.length, 0, 'v8: v7 세로 배치 세이브의 경로는 1회 비운다(v8Grid — 새 가로 그룹 배치 기준)');
+  eq(mKeep7.plans['2'][0].order, 'move', 'v8: 경로를 비워도 방침(order)은 유지');
+  eq(mKeep7.v8Grid, true, 'v8Grid 표시 — 다음 로드부터는 경로 보존');
+  eq(mKeep7.gold, 77, 'v8: 자금 유지');
+  eq(mKeep7.types.length, 3, 'v8: 병사 유지');
+  eq(mKeep7.unlocked, 2, 'v8: 열린 스테이지 유지');
+  var mKeep8 = Z.migrateSave({ v: 3, gold: 77, types: ['infantry', 'infantry', 'infantry'], groups: 1, sharedCap: 3, assign: [0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, v6Plans: true, v7Vertical: true, v8Grid: true, plans: { '2': [{ order: 'attack', waypoints: [{ x: 6.0, y: 10.9 }] }] } });
+  eq(mKeep8.plans['2'][0].waypoints.length, 1, 'v8: v8Grid 표시가 있는 세이브의 경로는 보존');
+  eq(mKeep8.plans['2'][0].waypoints[0].y, 10.9, 'v8: 경로 좌표 보존');
   m.gold += 200;
   ok(Z.buyCap(m).ok, '마이그레이션 세이브로 정원 추가');
   eq(m.sharedCap, 5, '정원 추가 → 5');
@@ -1130,13 +1139,13 @@ function makeArmy(nInf, nArc) {
   function curved(order, pts) {
     return { order: order, waypoints: Z.resamplePath(pts.map(function (pt) { return { x: pt[0], y: pt[1] }; })) };
   }
-  /* v7 세로 전장: 아래(아군)에서 위(적)로 향하는 곡선 경로 */
+  /* v8 세로 전장 + 3열 가로 그룹 배치: 그룹 1은 왼쪽 열(x≈2)에서 출발해 위로 향한다 */
   var tactics = {
-    1: curved('attack', [[6.0, 18.6], [6.0, 14.0], [6.0, 10.9], [6.0, 3.6]]),
-    2: curved('attack', [[6.0, 18.6], [6.0, 16.4], [6.0, 11.8]]),
-    3: curved('attack', [[3.4, 19.0], [3.2, 17.4], [3.0, 16.0]]),
-    4: curved('attack', [[6.0, 18.6], [6.0, 15.0], [6.0, 7.0]]),
-    5: curved('attack', [[3.8, 19.0], [3.8, 16.0], [4.0, 13.0]])
+    1: curved('attack', [[2.0, 19.0], [2.0, 14.0], [4.0, 8.0], [6.0, 3.6]]),
+    2: curved('attack', [[2.0, 19.0], [2.0, 16.0], [4.0, 13.0], [6.0, 11.8]]),
+    3: curved('attack', [[2.0, 19.0], [3.2, 17.4], [3.0, 16.0]]),
+    4: curved('attack', [[2.0, 18.0], [2.0, 15.0], [4.0, 10.0], [6.0, 7.0]]),
+    5: curved('attack', [[3.8, 19.0], [3.8, 17.0], [3.0, 15.0]])
   };
   function plansFor(lines, sid) {
     var t = tactics[sid];
@@ -1190,8 +1199,9 @@ function makeArmy(nInf, nArc) {
   ok(reached[4] >= trials * 0.6, '자연 진행으로 5스테이지까지 도달 (' + reached[4] + '/' + trials + ')');
   ok(rates[1] < rates[0] && rates[4] < rates[0], '난이도가 1스테이지보다 뒤에서 완만하게 올라간다 (1:' + Math.round(rates[0] * 100) + '% → 5:' + Math.round(rates[4] * 100) + '%)');
 
-  // 14-2. 1스테이지: 시작 편성(보병 3) + 기본 직선 경로 · 곡선 경로
-  var s1 = runStage(1, [rep(3, 0, 0)], [v3plan('attack', [[6.0, 3.6]])], 7, 60);
+  // 14-2. 1스테이지: 시작 편성(보병 3) + 기본 경로 · 곡선 경로
+  var s1save = Z.newSave();
+  var s1 = runStage(1, [rep(3, 0, 0)], [Z.plansForStage(s1save, 1)[0]], 7, 60);
   ok(s1 >= 0.95, '1스테이지 시작 보병 3명 기본 경로 ≥ 95% (' + Math.round(s1 * 100) + '%)');
   var s1c = runStage(1, [rep(3, 0, 0)], [tactics[1]], 7, 60);
   ok(s1c >= 0.95, '1스테이지 곡선 경로도 ≥ 95% (' + Math.round(s1c * 100) + '%)');
@@ -1611,8 +1621,65 @@ function makeArmy(nInf, nArc) {
   }
 })();
 
+/* ── 22. v8: 3열 가로 그룹 격자 (1 2 3 / 4 5 6) · 전투 시작 스폰도 같은 격자 ── */
+(function () {
+  eq(Z.MAX_GROUPS, 4, 'v8: 최대 그룹 4개 유지');
+  // 그룹 4개 × 4명: 1 2 3 가로 한 줄, 4는 1 바로 밑
+  var lay = Z.playerGroupLayout([['infantry', 'infantry', 'infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry']]);
+  eq(lay.length, 4, 'playerGroupLayout: 그룹 4개');
+  eq(lay[0].col + ',' + lay[0].row, '0,0', '그룹 1 = col 0, row 0');
+  eq(lay[1].col + ',' + lay[1].row, '1,0', '그룹 2 = col 1, row 0');
+  eq(lay[2].col + ',' + lay[2].row, '2,0', '그룹 3 = col 2, row 0');
+  eq(lay[3].col + ',' + lay[3].row, '0,1', '그룹 4 = col 0, row 1 (1 밑)');
+  ok(lay[0].cx < lay[1].cx && lay[1].cx < lay[2].cx, '그룹 1·2·3 가로 배치: cx 2 < 6 < 10 (' + lay[0].cx + ',' + lay[1].cx + ',' + lay[2].cx + ')');
+  near(lay[3].cx, lay[0].cx, 1e-9, '그룹 4는 그룹 1과 같은 x 열');
+  ok(lay[3].top > lay[0].bottom, '그룹 4는 그룹 1보다 아래 (top ' + lay[3].top + ' > bottom ' + lay[0].bottom + ')');
+  ok(lay[0].bottom <= Z.PLAYER_GRID.frontMaxBottom + 1e-9, '앞줄 그룹 1~3의 기준 y ≤ ' + Z.PLAYER_GRID.frontMaxBottom);
+  ok(lay[3].bottom <= Z.PLAYER_GRID.backBottom + 1e-9, '뒷줄 그룹 4의 기준 y ≤ ' + Z.PLAYER_GRID.backBottom);
+  // 4명이 한 줄에 1칸 간격으로 [0.5,1.5,2.5,3.5] — 박스는 열 폭(4칸) 안에 들어간다
+  ok(lay[0].slots.every(function (s) { return s.x > 0 && s.x < 4; }), '그룹 1 4명이 0~4칸 열 안에');
+  ok(lay[2].slots.every(function (s) { return s.x > 8 && s.x < 12; }), '그룹 3 4명이 8~12칸 열 안에');
+  // 5·6그룹까지 미래 확장: col = gi % 3, row = floor(gi / 3)
+  var lay6 = Z.playerGroupLayout([['infantry'], ['infantry'], ['infantry'], ['infantry'], ['infantry'], ['infantry']]);
+  eq(lay6.map(function (g) { return g.col + ':' + g.row; }).join(' '), '0:0 1:0 2:0 0:1 1:1 2:1', '그룹 6개면 4·5·6 = 1·2·3 바로 밑 (자동 확장)');
+  near(lay6[4].cx, lay6[1].cx, 1e-9, '그룹 5는 그룹 2 밑');
+  near(lay6[5].cx, lay6[2].cx, 1e-9, '그룹 6은 그룹 3 밑');
+
+  // 전투 시작 스폰이 같은 격자 — 그룹 1·2·3 가로, 그룹 4는 그룹 1 밑
+  var cnt4 = [['infantry', 'infantry', 'infantry'], ['infantry', 'infantry'], ['infantry', 'infantry', 'infantry', 'infantry'], ['infantry']];
+  var b = Z.createBattle({ stageId: 1, counts: cnt4, plans: [{ order: 'attack', waypoints: [] }, { order: 'attack', waypoints: [] }, { order: 'attack', waypoints: [] }, { order: 'attack', waypoints: [] }], seed: 3 });
+  var pg = [];
+  for (var gi = 0; gi < 4; gi++) pg.push(b.units.filter(function (u) { return u.team === 'player' && u.groupIndex === gi; }));
+  var avg = function (list, k) { var s = 0; for (var i = 0; i < list.length; i++) s += list[i][k]; return s / list.length; };
+  near(avg(pg[0], 'homeX'), 2, 0.01, '스폰: 그룹 1 왼쪽 열 x≈2');
+  near(avg(pg[1], 'homeX'), 6, 0.01, '스폰: 그룹 2 가운데 열 x≈6');
+  near(avg(pg[2], 'homeX'), 10, 0.01, '스폰: 그룹 3 오른쪽 열 x≈10');
+  near(avg(pg[3], 'homeX'), avg(pg[0], 'homeX'), 0.01, '스폰: 그룹 4는 그룹 1과 같은 열');
+  near(pg[0][0].homeY, Z.playerGroupLayout(cnt4)[0].bottom, 0.01, '스폰: 그룹 1은 앞줄 기준 y (뒷줄 그룹 4를 피해 ' + Z.playerGroupLayout(cnt4)[0].bottom + ')');
+  near(pg[3][0].homeY, Z.PLAYER_GRID.backBottom, 0.01, '스폰: 그룹 4는 뒷줄 기준 y ' + Z.PLAYER_GRID.backBottom);
+  ok(pg[3][0].homeY > pg[0][0].homeY + 1, '스폰: 그룹 4가 그룹 1보다 아래');
+  // 같은 그룹 안에서는 x 오름차순으로 한 줄 4칸 간격 이상
+  ok(pg[2][0].homeX < pg[2][1].homeX && pg[2][1].homeX < pg[2][2].homeX && pg[2][2].homeX < pg[2][3].homeX, '스폰: 그룹 3 4명이 왼쪽→오른쪽 순서');
+  near(pg[2][1].homeX - pg[2][0].homeX, 1.0, 1e-9, '스폰: 같은 줄 간격 1칸');
+  // 네 그룹 모두 왼쪽 열~오른쪽 열 안(0<x<12)이고 서로 겹치지 않는다
+  var allP = b.units.filter(function (u) { return u.team === 'player'; });
+  ok(allP.every(function (u) { return u.homeX > 0.4 && u.homeX < 11.6 && u.homeY > 15 && u.homeY < 21.7; }), '스폰: 모든 아군이 3열 격자 범위 안');
+  // 그룹 4에 병사가 많아지면 앞줄이 위로 밀려 격자가 겹치지 않는다
+  var layBig = Z.playerGroupLayout([['infantry', 'infantry', 'infantry', 'infantry'], ['infantry'], ['infantry'], ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry']]);
+  ok(layBig[0].bottom < Z.PLAYER_GRID.frontMaxBottom - 0.5, '뒷줄 3줄(12명)이면 앞줄이 위로 밀린다 (' + layBig[0].bottom + ')');
+  ok(layBig[3].top - layBig[0].bottom >= 2.0, '앞줄 기준 y와 뒷줄 맨 윗줄 사이에 배지+머리 공간 확보 (' + (layBig[3].top - layBig[0].bottom).toFixed(2) + '칸)');
+  // 커스텀 스테이지(테스트용)는 playerGrid가 없어 기존 playerSpawns를 그대로 쓴다
+  var cst = Z.buildStage({ id: 301, name: 'custom', hills: [], rivers: [], playerSpawns: [[2.0, 5.0]], enemies: [{ name: 'e', count: 1, spawns: [[9, 5]], order: 'attack', waypoints: [] }] });
+  near(Z.createBattle({ stage: cst, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 1 }).units[0].homeX, 2.0, 1e-9, '커스텀 스테이지는 playerSpawns 사용');
+  // 내장 스테이지의 playerSpawns 표도 v8 격자에서 생성된다
+  var st1 = Z.stageById(1);
+  ok(st1.playerGrid === true && st1.playerSpawns.length === 24, '내장 스테이지 playerGrid=true · playerSpawns 24개(4그룹×6명)');
+  eq(Z.migrateSave({ v: 3, gold: 10, types: ['infantry'], groups: 1, sharedCap: 3, assign: [0], v6Plans: true, v7Vertical: true, plans: { '1': [{ order: 'move', waypoints: [{ x: 6, y: 10 }] }] } }).plans['1'][0].waypoints.length, 0, 'v7 세이브 경로는 v8Grid 없으면 1회 비운다');
+  eq(Z.migrateSave({ v: 3, gold: 10, types: ['infantry'], groups: 1, sharedCap: 3, assign: [0], v6Plans: true, v7Vertical: true, v8Grid: true, plans: { '1': [{ order: 'move', waypoints: [{ x: 6, y: 10 }] }] } }).plans['1'][0].waypoints.length, 1, 'v8Grid 세이브 경로는 보존');
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v7 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v8 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);

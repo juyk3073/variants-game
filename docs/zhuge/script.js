@@ -1,6 +1,10 @@
-/* 제갈량 · ZHUGE v7 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 전장 직접 조작 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v8 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 전장 직접 조작 · 소리 UI · 세이브
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
+ *  · v8: 그룹을 가로 3열(1 2 3 / 4 5 6)로 배치하고 번호 배지를 그룹 상자 윗부분 가운데에 둔다.
+ *        getPrepLayout()이 그리기·히트 판정·드롭 판정의 단일 원천 — 그린 원과 눌리는 원이 항상 같다.
+ *        캔버스는 CSS 100%로 뷰포트를 꽉 채우고(canvasPoint가 rect 비율로 보정), 아군은 위를(뒷모습)
+ *        적은 아래를(앞모습) 본다 — 대각 이동은 살짝 기울인다.
  *  · v7: 세로 전장(12×22)을 1:1 정사각 타일(cellSize 하나)로만 그린다 — 가로·세로 배율이 항상 같다
  *  · 아군은 아래, 적은 위 — 준비 화면의 그룹은 아래에서부터 위로 쌓이고 병사는 가로 줄로 앉는다
  *  · 그룹 번호 배지는 병사 무리 왼쪽 바깥에 따로 떠 있다 — 배지를 끌면 경로, 병사를 끌면 그룹 이동
@@ -154,13 +158,19 @@
   function resizeField() {
     var wrap = cv.parentNode;
     if (!wrap || !wrap.getBoundingClientRect) return;
-    var rect = wrap.getBoundingClientRect();
-    if (rect.width < 20 || rect.height < 20) return; // 숨겨진 화면 이름
-    var cssW = Math.max(200, Math.round(rect.width));
-    var cssH = Math.max(240, Math.round(rect.height));
-    var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    cv.style.width = cssW + 'px';
-    cv.style.height = cssH + 'px';
+    /* v8: 캔버스는 CSS로 wrap을 100% 채우고(position:absolute inset:0), 크기 기준은
+     * 레이아웃 크기(clientWidth/Height)만 본다. getBoundingClientRect()는 화면 전환
+     * 애니메이션(scale .992)이나 핀치줌 같은 CSS 변환에 영향을 받으므로 v7처럼 그値을
+     * 그대로 쓰면 캔버스가 387×837로 줄어들어 가장자리가 어긋났다. */
+    var cw = wrap.clientWidth, ch = wrap.clientHeight;
+    if (!(cw > 20 && ch > 20)) {
+      var rect0 = wrap.getBoundingClientRect();
+      cw = Math.round(rect0.width); ch = Math.round(rect0.height);
+    }
+    if (!(cw > 20 && ch > 20)) return; // 숨겨진 화면
+    var cssW = Math.max(200, Math.round(cw));
+    var cssH = Math.max(240, Math.round(ch));
+    var dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
     cv.width = Math.round(cssW * dpr);
     cv.height = Math.round(cssH * dpr);
     var pads = measurePads(currentScreen === 'battle' ? 'battle' : 'prep');
@@ -177,6 +187,8 @@
     view.oy = Math.round(pads.top + (availH - cell * Z.WORLD.h) / 2);
     view.worldW = cell * Z.WORLD.w;
     view.worldH = cell * Z.WORLD.h;
+    // 크기(타일 px)가 바뀌면 배지·상자 픽셀 좌표도 다시 계산 — 그리기와 히트 판정이 같은 값을 쓴다
+    if (currentScreen === 'prep' && scene) prepLayout();
   }
   function resizeMenu() {
     var wrap = menuCanvas.parentNode;
@@ -579,28 +591,27 @@
     drawCurvePath(pts, col, { sel: true, live: true, dashOffset: -Math.floor(clock * 40) });
   }
 
-  /* ───────────────────────── 그리기: 준비 화면 그룹 영역 · 표식 배지 ───────────────────────── */
-  function badgeRadius() { return Math.max(13, view.scale * 0.66); }
-  /* v7: 그룹 영역은 병사 상자만 (번호 배지는 그 왼쪽 바깥 — 떨어뜨리기 목표에서는 뺀다) */
+  /* ───────────────────────── 그리기: 준비 화면 그룹 영역 · 표식 배지 (v8) ─────────────────────────
+   *  모두 getPrepLayout()이 돌려준 픽셀 좌표(g.box / g.badge / g.soldiers) 그대로만 그린다. */
   function prepZonePx(a) {
-    var x0 = PX(a.left) - PX(0.46), x1 = PX(a.right) + PX(0.46);
-    var y0 = PY(a.top - 0.70), y1 = PY(a.bottom + 0.22);
-    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+    if (!a) return { x0: 0, y0: 0, x1: 0, y1: 0 };
+    var cell = view.scale, ox = view.ox || 0, oy = view.oy || 0;
+    return { x0: ox + a.left * cell, y0: oy + a.top * cell, x1: ox + a.right * cell, y1: oy + a.bottom * cell };
   }
   function drawGroupZones() {
-    if (!scene) return;
+    if (!prepLay) return;
     var dragging = !!(touch && touch.kind === 'unit' && touch.active);
     var counts = null;
     if (dragging) { try { counts = Z.groupCounts(save); } catch (e) { counts = null; } }
-    for (var gi = 0; gi < save.groups; gi++) {
-      var a = prepAnchors[gi];
-      if (!a) continue;
-      var z = prepZonePx(a);
+    for (var gi = 0; gi < prepLay.groups.length; gi++) {
+      var L = prepLay.groups[gi];
+      var b = L.box;
       var col = GROUP_COLORS[gi % GROUP_COLORS.length];
       var sel = gi === selGroup;
       var target = dragging && gi !== touch.fromGroup;
+      var w = b.x1 - b.x0, h = b.y1 - b.y0;
       ctx.save();
-      roundRect(ctx, z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0, 18);
+      roundRect(ctx, b.x0, b.y0, w, h, 14);
       if (dragging) {
         if (target) {
           var full = counts ? counts[gi] >= save.sharedCap : false;
@@ -630,15 +641,15 @@
     }
     // 방금 옮긴 병사가 도착한 그룹에 반짝 고리
     if (prepSnap && prepSnap.t < 0.45) {
-      var sa = prepAnchors[prepSnap.group];
+      var sa = prepLay.groups[prepSnap.group];
       if (sa) {
-        var zz = prepZonePx(sa);
+        var zz = sa.box;
         var p = prepSnap.t / 0.45;
         ctx.save();
         ctx.globalAlpha = (1 - p) * 0.85;
         ctx.strokeStyle = GROUP_COLORS[prepSnap.group % GROUP_COLORS.length];
         ctx.lineWidth = 3;
-        roundRect(ctx, zz.x0 - p * 8, zz.y0 - p * 8, zz.x1 - zz.x0 + p * 16, zz.y1 - zz.y0 + p * 16, 18 + p * 6);
+        roundRect(ctx, zz.x0 - p * 8, zz.y0 - p * 8, zz.x1 - zz.x0 + p * 16, zz.y1 - zz.y0 + p * 16, 14 + p * 6);
         ctx.stroke();
         ctx.restore();
       }
@@ -646,9 +657,12 @@
   }
   function drawModeGlyph(gx, gy, gr, isMove, col) {
     ctx.save();
+    // 흰 테두리 원 + 색 원 — 배지 모서리에 붙은 작은 표식
+    ctx.shadowColor = 'rgba(40,30,12,0.30)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
     ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2);
     ctx.fillStyle = col; ctx.fill();
-    ctx.strokeStyle = '#fffdf4'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = '#fffdf4'; ctx.lineWidth = Math.max(1.4, gr * 0.20); ctx.stroke();
     ctx.strokeStyle = '#fffdf4'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (isMove) {
       // → 화살표
@@ -657,45 +671,56 @@
       ctx.moveTo(gx + gr * 0.10, gy - gr * 0.34); ctx.lineTo(gx + gr * 0.46, gy); ctx.lineTo(gx + gr * 0.10, gy + gr * 0.34);
       ctx.stroke();
     } else {
-      // 검: 위로 선 칼날 + 가로 가드 + 손잡이 (× 모양이 아니라 닫기 버튼처럼 보이지 않게)
-      ctx.lineWidth = Math.max(1.7, gr * 0.21);
-      ctx.beginPath(); ctx.moveTo(gx, gy + gr * 0.04); ctx.lineTo(gx, gy - gr * 0.46); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(gx - gr * 0.30, gy + gr * 0.06); ctx.lineTo(gx + gr * 0.30, gy + gr * 0.06); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(gx, gy + gr * 0.06); ctx.lineTo(gx, gy + gr * 0.42); ctx.stroke();
+      // 세로 검 — 창끝이 뾰족한 칼날 + 가로 가드 + 손잡이 (＋나 × 기호처럼 보이지 않게)
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.fillStyle = '#fffdf4';
+      ctx.beginPath();
+      ctx.moveTo(0, -gr * 0.62);
+      ctx.lineTo(gr * 0.17, -gr * 0.24);
+      ctx.lineTo(gr * 0.17, gr * 0.10);
+      ctx.lineTo(-gr * 0.17, gr * 0.10);
+      ctx.lineTo(-gr * 0.17, -gr * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.6, gr * 0.18);
+      ctx.strokeStyle = '#fffdf4'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-gr * 0.34, gr * 0.14); ctx.lineTo(gr * 0.34, gr * 0.14); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, gr * 0.14); ctx.lineTo(0, gr * 0.44); ctx.stroke();
+      ctx.fillStyle = '#fffdf4';
+      ctx.beginPath(); ctx.arc(0, gr * 0.48, Math.max(1.2, gr * 0.12), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
   }
   function drawGroupBadges() {
-    if (!scene) return;
-    var bR = badgeRadius();
-    badgeR = bR;
+    if (!prepLay) return;
     var plans = getPlans();
-    for (var gi = 0; gi < save.groups; gi++) {
-      var a = prepAnchors[gi];
-      if (!a) continue;
+    for (var gi = 0; gi < prepLay.groups.length; gi++) {
+      var G = prepLay.groups[gi];
       var col = GROUP_COLORS[gi % GROUP_COLORS.length];
       var sel = gi === selGroup;
       var isMove = plans[gi] && plans[gi].order === 'move';
-      var bx = PX(a.badgeX), by = PY(a.badgeY);
-      var rr = bR * (sel ? 1.14 : 1);
+      var bx = G.badge.x, by = G.badge.y;
+      var rr = G.badge.r * (sel ? 1.14 : 1);
       var activeDrag = !!(pathDraw && pathDraw.group === gi && pathDraw.raw && pathDraw.raw.length > 1);
       ctx.save();
-      if (a.empty) ctx.globalAlpha = 0.62;
+      if (G.empty) ctx.globalAlpha = 0.66;
       ctx.shadowColor = 'rgba(40,30,12,0.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
       ctx.beginPath(); ctx.arc(bx, by, rr, 0, Math.PI * 2);
-      ctx.fillStyle = a.empty ? '#b9ae94' : col; ctx.fill();
+      ctx.fillStyle = G.empty ? '#b9ae94' : col; ctx.fill();
       ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
       ctx.lineWidth = sel ? 3 : 2; ctx.strokeStyle = sel ? '#fffdf4' : 'rgba(255,253,244,0.85)'; ctx.stroke();
       if (sel) { ctx.beginPath(); ctx.arc(bx, by, rr + 4.5, 0, Math.PI * 2); ctx.strokeStyle = '#b0832f'; ctx.lineWidth = 2; ctx.stroke(); }
       if (activeDrag) { ctx.beginPath(); ctx.arc(bx, by, rr + 8, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,244,200,0.9)'; ctx.lineWidth = 2.5; ctx.stroke(); }
       ctx.fillStyle = '#fffdf4';
-      ctx.font = '800 ' + Math.round(rr * 1.08) + 'px system-ui, sans-serif';
+      ctx.font = '800 ' + Math.round(rr * 1.16) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(gi + 1), bx, by + 0.5);
       ctx.restore();
-      // 모드 글리프(⚔ 어택땅 / → 무브) — 병사 무리 반대쪽(배지 왼쪽 아래 모서리)에 붙인다
-      glyphR = Math.max(8, rr * 0.56);
-      drawModeGlyph(bx - rr * 0.80, by + rr * 0.80, glyphR, isMove, isMove ? '#2e7a6e' : '#3b4f86');
+      // 모드 글리프(검 = 어택땅 / → = 무브) — 배지 오른쪽 위 모서리에 붙인다(병사 무리 반대쪽)
+      glyphR = Math.max(8.5, rr * 0.60);
+      drawModeGlyph(bx + rr * 0.86, by - rr * 0.86, glyphR, isMove, isMove ? '#2e7a6e' : '#3b4f86');
     }
   }
   /* 전투 중 그룹 번호 배지(살아 있는 병사 무리 위쪽 — 적 쪽) + 모드 글리프 */
@@ -774,7 +799,8 @@
     }
 
     var terr = terrain ? Z.terrainAtXY(terrain, u.x, u.y) : null;
-    var flip = Math.cos(u.facing || 0) < 0 ? -1 : 1;
+    var fm = facingInfo(u.facing);
+    var sideMode = fm.side;
     var sp = u.swing >= 0 ? Math.min(1, u.swing / Z.SWING_TIME) : -1;
     var walk = t * 11 + (u.id || 1) * 1.9;
     var moving = !!u.moving;
@@ -796,15 +822,22 @@
     c.globalAlpha = isDead ? Math.max(0, fade) : (opts.dim ? 0.28 : 1);
     c.translate(px, py);
     if (rot) c.rotate(rot);
-    c.scale(flip * scale, scale);
+    /* v8: 위·아래를 보는 병사는 좌우 대칭(뒷모습/앞모습)으로 그리고, 대각으로 움직일 때는
+     * 진행 방향의 좌우 성분(lean)만큼 살짝 기울인다 — 항상 옆모습으로 굳지 않는다. */
+    if (!sideMode) c.rotate(fm.lean * 0.12);
+    c.scale((sideMode ? fm.flip : 1) * scale, scale);
 
     // 발밑 그림자
     c.fillStyle = 'rgba(56,42,22,0.20)';
     c.beginPath(); c.ellipse(0, isCav ? -0.04 * r : 0, isCav ? r * 1.02 : r * 0.82, r * 0.25, 0, 0, Math.PI * 2); c.fill();
 
+    var vo = { t: t, walk: walk, moving: moving, sp: sp, id: u.id || 1, flash: flash, dead: isDead, happy: !!opts.happy };
     if (isCav) {
       // ── 기병: 치비 말 + 기수 (전용 렌더러) ──
-      drawCavalryBody(c, r, pal, { t: t, walk: walk, moving: moving, sp: sp, id: u.id || 1, flash: flash, dead: isDead, happy: !!opts.happy });
+      if (sideMode) drawCavalryBody(c, r, pal, vo);
+      else drawCavalryVertical(c, r, pal, vo, fm.view);
+    } else if (!sideMode) {
+      drawFootVertical(c, r, pal, vo, fm.view, u.type);
     } else {
     // 걷는 다리 (교차)
     var sw = Math.sin(walk) * (moving ? 0.34 : 0.04) * r;
@@ -1001,7 +1034,8 @@
 
     // 체력 바
     var bw = Math.max(12, sc * 0.56), bh = Math.max(2.4, sc * 0.095);
-    var bx2 = px - bw / 2, by2 = py - r * (isCav ? 2.95 : 2.55) - bh - 3;
+    var barTop = isCav ? (sideMode ? 2.95 : 3.22) : (sideMode ? 2.55 : 2.86);
+    var bx2 = px - bw / 2, by2 = py - r * barTop - bh - 3;
     roundRect(c, bx2 - 0.5, by2 - 0.5, bw + 1, bh + 1, bh / 2 + 0.5);
     c.fillStyle = 'rgba(46,36,22,0.5)'; c.fill();
     var ratio = Math.max(0, Math.min(1, u.hp / u.maxHp));
@@ -1011,6 +1045,379 @@
       c.fill();
     }
     if (opts.badges && terr) drawTerrainBadge(c, px, py, r, terr, isCav);
+  }
+
+  /* ───────────────────────── v8: 위/아래 시선 렌더러 (아군=위·뒷모습, 적군=아래·앞모습) ─────────────────────────
+   *  facing 각도(0=오른쪽, π/2=아래, -π/2=위)로 시선을 정한다.
+   *  · 세로 성분이 뚜렷하면 'up'(뒷모습: 얼굴 없음, 등·망토, 창·활·화살이 위로) / 'down'(앞모습: 얼굴, 창·활·화살이 아래로)
+   *  · 대각 이동이면 lean(좌우 성분)만큼 살짝 기울이고, 옆으로만 움직일 때만 옛 옆모습 렌더러를 쓴다. */
+  function facingInfo(facing) {
+    var f = (typeof facing === 'number' && isFinite(facing)) ? facing : -Math.PI / 2;
+    var cx = Math.cos(f), sy = Math.sin(f);
+    if (Math.abs(sy) >= Math.abs(cx) * 0.72) {
+      return { view: sy < 0 ? 'up' : 'down', lean: cx, flip: cx < 0 ? -1 : 1, side: false };
+    }
+    return { view: cx < 0 ? 'left' : 'right', lean: 0, flip: cx < 0 ? -1 : 1, side: true };
+  }
+  function drawVerticalEye(c, ex, ey, mode, r) {
+    if (mode === 'hit') {
+      c.strokeStyle = '#2b2320'; c.lineWidth = Math.max(1.2, r * 0.10); c.lineCap = 'round';
+      var a = 0.10 * r;
+      c.beginPath(); c.moveTo(ex - a, ey - a); c.lineTo(ex + a, ey + a); c.moveTo(ex + a, ey - a); c.lineTo(ex - a, ey + a); c.stroke();
+    } else if (mode === 'happy') {
+      c.strokeStyle = '#2b2320'; c.lineWidth = Math.max(1.3, r * 0.11); c.lineCap = 'round';
+      c.beginPath(); c.arc(ex, ey + 0.05 * r, 0.12 * r, Math.PI * 1.10, Math.PI * 1.90); c.stroke();
+    } else {
+      c.fillStyle = '#2b2320';
+      c.beginPath(); c.ellipse(ex, ey, 0.085 * r, 0.125 * r, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.95)';
+      c.beginPath(); c.arc(ex + 0.03 * r, ey - 0.045 * r, 0.038 * r, 0, Math.PI * 2); c.fill();
+    }
+  }
+  /* 보병·궁수 — dir 'up' 이면 뒷모습(위를 향해 창·활), 'down' 이면 앞모습(아래를 향해 창·활) */
+  function drawFootVertical(c, r, pal, o, dir, typeId) {
+    var isArch = typeId === 'archer';
+    var up = dir === 'up';
+    var walk = o.walk, moving = o.moving, sp = o.sp;
+    var sw = Math.sin(walk) * (moving ? 0.22 : 0.03) * r;
+    var liftA = moving ? Math.max(0, Math.cos(walk)) * 0.13 * r : 0;
+    var liftB = moving ? Math.max(0, -Math.cos(walk)) * 0.13 * r : 0;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+
+    // ── 다리 + 신발 (정면/뒷면은 좌우 두 다리) ──
+    c.strokeStyle = pal.pants; c.lineWidth = Math.max(1.6, r * 0.30);
+    c.beginPath(); c.moveTo(-0.22 * r, -0.54 * r); c.lineTo(-0.22 * r, -0.09 * r - liftA); c.stroke();
+    c.beginPath(); c.moveTo(0.22 * r, -0.54 * r); c.lineTo(0.22 * r, -0.09 * r - liftB); c.stroke();
+    c.fillStyle = pal.dark;
+    c.beginPath(); c.ellipse(-0.22 * r, -0.05 * r - liftA, r * 0.19, r * 0.11, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0.22 * r, -0.05 * r - liftB, r * 0.19, r * 0.11, 0, 0, Math.PI * 2); c.fill();
+
+    // ── 몸통: 위를 보면 등·망토, 아래를 보면 갑옷 앞면 ──
+    if (up) {
+      c.beginPath();
+      c.moveTo(-0.42 * r, -1.16 * r);
+      c.quadraticCurveTo(-0.64 * r, -0.74 * r, -0.50 * r, -0.34 * r);
+      c.lineTo(0.50 * r, -0.34 * r);
+      c.quadraticCurveTo(0.64 * r, -0.74 * r, 0.42 * r, -1.16 * r);
+      c.closePath();
+      c.fillStyle = isArch ? pal.dark : pal.main; c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.09); c.stroke();
+      // 등 가운데 선 + 어깨 하이라이트
+      c.strokeStyle = pal.hi; c.lineWidth = Math.max(0.8, r * 0.07); c.globalAlpha *= 0.8;
+      c.beginPath(); c.moveTo(0, -1.06 * r); c.lineTo(0, -0.40 * r); c.stroke(); c.globalAlpha /= 0.8;
+      // 허리띠
+      c.fillStyle = pal.trim; c.fillRect(-0.46 * r, -0.64 * r, 0.92 * r, 0.11 * r);
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.6, r * 0.05);
+      c.strokeRect(-0.46 * r, -0.64 * r, 0.92 * r, 0.11 * r);
+      // 어깨 견갑
+      c.fillStyle = pal.metal;
+      c.beginPath(); c.ellipse(-0.46 * r, -1.06 * r, 0.16 * r, 0.13 * r, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0.46 * r, -1.06 * r, 0.16 * r, 0.13 * r, 0, 0, Math.PI * 2); c.fill();
+    } else {
+      roundRect(c, -0.50 * r, -1.18 * r, 1.00 * r, 0.78 * r, 0.30 * r);
+      c.fillStyle = pal.main; c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(1.1, r * 0.11); c.stroke();
+      // 가슴 판
+      roundRect(c, -0.26 * r, -1.08 * r, 0.52 * r, 0.30 * r, 0.10 * r);
+      c.fillStyle = pal.hi; c.globalAlpha *= 0.7; c.fill(); c.globalAlpha /= 0.7;
+      // 띠
+      c.fillStyle = pal.trim; c.fillRect(-0.48 * r, -0.64 * r, 0.96 * r, 0.12 * r);
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.6, r * 0.05);
+      c.strokeRect(-0.48 * r, -0.64 * r, 0.96 * r, 0.12 * r);
+      // 어깨 견갑
+      c.fillStyle = pal.metal;
+      c.beginPath(); c.ellipse(-0.48 * r, -1.06 * r, 0.17 * r, 0.14 * r, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0.48 * r, -1.06 * r, 0.17 * r, 0.14 * r, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06);
+      c.beginPath(); c.ellipse(-0.48 * r, -1.06 * r, 0.17 * r, 0.14 * r, 0, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.ellipse(0.48 * r, -1.06 * r, 0.17 * r, 0.14 * r, 0, 0, Math.PI * 2); c.stroke();
+    }
+
+    // ── 방패 (보병) — 위를 보면 왼쪽 옆구리, 아래를 보면 앞 왼쪽에 든다 ──
+    if (typeId === 'infantry') {
+      var shX = up ? -0.50 * r : -0.44 * r, shY = up ? -0.80 * r : -0.78 * r, shR = 0.34 * r;
+      c.beginPath(); c.arc(shX, shY, shR, 0, Math.PI * 2);
+      c.fillStyle = pal.metalHi; c.fill();
+      c.lineWidth = Math.max(1, r * 0.11); c.strokeStyle = pal.dark; c.stroke();
+      c.beginPath(); c.arc(shX, shY, shR * 0.34, 0, Math.PI * 2);
+      c.fillStyle = pal.trim; c.fill();
+    }
+
+    // ── 머리 ──
+    var hy = -1.62 * r, hr = 0.60 * r;
+    if (up) {
+      // 뒷모습 — 얼굴 없음: 목덜미 + 투구/두건 뒤통수
+      c.fillStyle = SKIN;
+      roundRect(c, -0.17 * r, hy + hr * 0.60, 0.34 * r, 0.20 * r, 0.08 * r); c.fill();
+      c.beginPath(); c.arc(0, hy, hr, 0, Math.PI * 2);
+      c.fillStyle = isArch ? pal.main : pal.metal; c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(1, r * 0.10); c.stroke();
+      if (isArch) {
+        // 두건 매듭 꼬리 + 깃털
+        c.fillStyle = pal.main;
+        c.beginPath(); c.moveTo(0.00 * r, hy + hr * 0.50); c.quadraticCurveTo(0.36 * r, hy + hr * 1.02, 0.18 * r, hy + hr * 1.34);
+        c.quadraticCurveTo(-0.02 * r, hy + hr * 1.02, -0.10 * r, hy + hr * 0.58); c.closePath(); c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+        c.strokeStyle = pal.hi; c.lineWidth = Math.max(1, r * 0.11);
+        c.beginPath(); c.arc(0, hy, hr * 0.80, Math.PI * 1.15, Math.PI * 1.55); c.stroke();
+        c.strokeStyle = pal.trim; c.lineWidth = Math.max(1, r * 0.09);
+        c.beginPath(); c.moveTo(0.52 * r, hy - hr * 0.96); c.lineTo(0.80 * r, hy - hr * 1.26); c.stroke();
+      } else {
+        // 투구 뒤통수: 챙 뒤쪽 + 세로 능선 + 꼭지
+        c.fillStyle = pal.metalHi;
+        roundRect(c, -0.20 * r, hy - hr * 1.04, 0.40 * r, 0.13 * r, 0.06 * r); c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06); c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = Math.max(0.9, r * 0.09);
+        c.beginPath(); c.arc(0, hy, hr * 0.72, Math.PI * 1.2, Math.PI * 1.5); c.stroke();
+        c.fillStyle = pal.trim;
+        c.beginPath(); c.ellipse(0, hy - hr * 1.16, 0.09 * r, 0.12 * r, 0, 0, Math.PI * 2); c.fill();
+      }
+    } else {
+      // 앞모습 — 얼굴 + 눈
+      c.beginPath(); c.arc(0, hy, hr, 0, Math.PI * 2);
+      c.fillStyle = SKIN; c.fill();
+      c.lineWidth = Math.max(1, r * 0.10); c.strokeStyle = SKIN_LINE; c.stroke();
+      c.fillStyle = 'rgba(240,128,118,0.36)';
+      c.beginPath(); c.ellipse(-0.34 * r, hy + 0.16 * r, 0.10 * r, 0.06 * r, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0.34 * r, hy + 0.16 * r, 0.10 * r, 0.06 * r, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.9, r * 0.07);
+      c.beginPath(); c.arc(0, hy + 0.20 * r, 0.08 * r, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+      var eyeMode = o.dead ? 'happy' : (o.flash > 0.02 ? 'hit' : (o.happy ? 'happy' : 'normal'));
+      drawVerticalEye(c, -0.22 * r, hy - 0.02 * r, eyeMode, r);
+      drawVerticalEye(c, 0.22 * r, hy - 0.02 * r, eyeMode, r);
+      if (isArch) {
+        c.fillStyle = pal.main;
+        c.beginPath(); c.arc(0, hy - 0.04 * r, hr * 1.06, Math.PI * 1.02, Math.PI * 1.98); c.closePath(); c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(1, r * 0.10); c.stroke();
+        c.strokeStyle = pal.hi; c.lineWidth = Math.max(1, r * 0.11);
+        c.beginPath(); c.arc(0, hy - 0.04 * r, hr * 0.82, Math.PI * 1.18, Math.PI * 1.5); c.stroke();
+        c.strokeStyle = pal.trim; c.lineWidth = Math.max(1, r * 0.09);
+        c.beginPath(); c.moveTo(0.50 * r, hy - hr * 0.9); c.lineTo(0.76 * r, hy - hr * 1.24); c.stroke();
+      } else {
+        c.fillStyle = pal.metal;
+        c.beginPath(); c.arc(0, hy - 0.05 * r, hr * 1.10, Math.PI * 1.0, Math.PI * 2.0); c.closePath(); c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(1, r * 0.10); c.stroke();
+        // 이마 챙
+        c.fillStyle = pal.metalHi;
+        roundRect(c, -hr * 1.08, hy - 0.24 * r, hr * 2.16, 0.15 * r, 0.07 * r); c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.06); c.stroke();
+        // 볼 가리개
+        c.fillStyle = pal.metal;
+        roundRect(c, -hr * 1.04, hy - 0.10 * r, 0.22 * r, 0.52 * r, 0.09 * r); c.fill();
+        roundRect(c, hr * 1.04 - 0.22 * r, hy - 0.10 * r, 0.22 * r, 0.52 * r, 0.09 * r); c.fill();
+        c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06); c.stroke();
+        c.fillStyle = pal.trim;
+        c.beginPath(); c.ellipse(0, hy - hr * 1.22, 0.10 * r, 0.13 * r, 0, 0, Math.PI * 2); c.fill();
+      }
+    }
+
+    // ── 무기 (마지막에 — 얼굴을 가리지 않게) ──
+    if (!o.dead) {
+      var ext = 0;
+      if (sp >= 0) {
+        if (sp < 0.22) ext = -0.42 * (sp / 0.22);
+        else if (sp < 0.5) ext = -0.42 + 1.5 * easeOutCubic((sp - 0.22) / 0.28);
+        else ext = 1.08 * (1 - easeOutCubic(Math.min(1, (sp - 0.5) / 0.5)));
+      }
+      if (isArch) {
+        // 활 — 위를 보면 활과 화살이 위(적 쪽)로, 아래를 보면 아래로 향한다
+        var pull = 0;
+        if (sp >= 0 && sp < 0.7) pull = easeOutCubic(sp / 0.7);
+        var bowR = 0.56 * r;
+        var bowCY = up ? -1.42 * r : -0.92 * r;
+        var arcA0 = up ? Math.PI * 1.10 : Math.PI * 0.10;
+        var arcA1 = up ? Math.PI * 1.90 : Math.PI * 0.90;
+        c.strokeStyle = '#6b4a26'; c.lineWidth = Math.max(1.6, r * 0.15); c.lineCap = 'round';
+        c.beginPath(); c.arc(0, bowCY, bowR, arcA0, arcA1); c.stroke();
+        var e1x = Math.cos(arcA0) * bowR, e1y = bowCY + Math.sin(arcA0) * bowR;
+        var e2x = Math.cos(arcA1) * bowR, e2y = bowCY + Math.sin(arcA1) * bowR;
+        var chordY = bowCY - Math.sin(Math.PI * 0.10) * bowR;   // 두 끝을 잇는 시위 높이
+        var nockY = chordY + (up ? pull * r * 0.44 : -pull * r * 0.44);
+        c.strokeStyle = 'rgba(252,248,236,0.95)'; c.lineWidth = Math.max(0.9, r * 0.07);
+        c.beginPath(); c.moveTo(e1x, e1y); c.lineTo(0, nockY); c.lineTo(e2x, e2y); c.stroke();
+        // 화살: 위를 보면 위(적 쪽)로, 아래를 보면 아래로
+        var tipY = up ? bowCY - bowR - 0.34 * r : bowCY + bowR + 0.30 * r;
+        var arrowLen = Math.abs(tipY - nockY);
+        c.strokeStyle = '#5b4226'; c.lineWidth = Math.max(1.2, r * 0.085);
+        c.beginPath(); c.moveTo(0, nockY); c.lineTo(0, tipY); c.stroke();
+        c.fillStyle = '#f3ecd8';
+        c.beginPath();
+        if (up) { c.moveTo(0, tipY - r * 0.20); c.lineTo(-r * 0.12, tipY + r * 0.04); c.lineTo(r * 0.12, tipY + r * 0.04); }
+        else { c.moveTo(0, tipY + r * 0.18); c.lineTo(-r * 0.12, tipY - r * 0.06); c.lineTo(r * 0.12, tipY - r * 0.06); }
+        c.closePath(); c.fill();
+        // 손
+        c.fillStyle = SKIN;
+        c.beginPath(); c.arc(0.40 * r, up ? -1.12 * r : -1.20 * r, r * 0.14, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+      } else {
+        // 창 — 위를 보면 위로 길게, 아래를 보면 아래로
+        var sx = 0.44 * r;
+        var base0, base1, tipY2;
+        if (up) {
+          base0 = -0.72 * r; base1 = (-2.10 - Math.max(0, ext) * 0.34) * r; tipY2 = base1 - 0.42 * r;
+        } else {
+          base0 = -1.28 * r; base1 = (-0.02 + Math.max(0, ext) * 0.34) * r; tipY2 = base1 + 0.40 * r;
+        }
+        c.strokeStyle = '#7a5a34'; c.lineWidth = Math.max(1.4, r * 0.13); c.lineCap = 'round';
+        c.beginPath(); c.moveTo(sx, base0); c.lineTo(sx, base1); c.stroke();
+        c.fillStyle = '#f3ecd8'; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.06);
+        if (up) {
+          c.beginPath(); c.moveTo(sx, tipY2); c.lineTo(sx - r * 0.19, base1); c.lineTo(sx + r * 0.19, base1); c.closePath(); c.fill(); c.stroke();
+        } else {
+          c.beginPath(); c.moveTo(sx, tipY2); c.lineTo(sx - r * 0.19, base1); c.lineTo(sx + r * 0.19, base1); c.closePath(); c.fill(); c.stroke();
+        }
+        // 손
+        c.fillStyle = SKIN;
+        c.beginPath(); c.arc(sx - 0.02 * r, up ? -0.92 * r : -1.06 * r, r * 0.15, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+      }
+    }
+  }
+
+  /* 기병 — dir 'up' 이면 말 뒷모습(꼬리·엉덩이·기수 등), 'down' 이면 말 앞모습(얼굴·가슴·기수 얼굴) */
+  function drawCavalryVertical(c, r, pal, o, dir) {
+    var up = dir === 'up';
+    var walk = o.walk, moving = o.moving, sp = o.sp, t = o.t;
+    var liftA = moving ? Math.max(0, Math.cos(walk)) * 0.14 * r : 0;
+    var liftB = moving ? Math.max(0, -Math.cos(walk)) * 0.14 * r : 0;
+    var sway = Math.sin(walk * 0.8 + 0.6) * (moving ? 0.26 : 0.10) * r;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+
+    // 말 다리 (앞/뒤 좌우 두 다리)
+    c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(1.8, r * 0.26);
+    c.beginPath(); c.moveTo(-0.44 * r, -0.66 * r); c.lineTo(-0.44 * r, -0.05 * r - liftA); c.stroke();
+    c.beginPath(); c.moveTo(0.44 * r, -0.66 * r); c.lineTo(0.44 * r, -0.05 * r - liftB); c.stroke();
+    c.fillStyle = pal.dark;
+    c.beginPath(); c.ellipse(-0.44 * r, -0.03 * r - liftA, r * 0.16, r * 0.09, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0.44 * r, -0.03 * r - liftB, r * 0.16, r * 0.09, 0, 0, Math.PI * 2); c.fill();
+
+    // 말 몸통(엉덩이/가슴)
+    c.beginPath(); c.ellipse(0, -0.98 * r, 0.66 * r, 0.60 * r, 0, 0, Math.PI * 2);
+    c.fillStyle = pal.horse; c.fill();
+    c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(1.1, r * 0.10); c.stroke();
+
+    if (up) {
+      // 꼬리 (뒤통수 위로 흔들린다)
+      c.strokeStyle = pal.mane; c.lineWidth = Math.max(1.8, r * 0.24);
+      c.beginPath(); c.moveTo(0, -1.06 * r);
+      c.quadraticCurveTo(sway * 1.4, -0.70 * r, 0.10 * r + sway, -0.28 * r); c.stroke();
+      // 말 목·머리 (앞쪽 위로 살짝 보인다)
+      c.strokeStyle = pal.horse; c.lineWidth = Math.max(2.0, r * 0.38);
+      c.beginPath(); c.moveTo(0.10 * r, -1.44 * r); c.lineTo(0.10 * r, -1.84 * r); c.stroke();
+      c.fillStyle = pal.horse;
+      c.beginPath(); c.ellipse(0.10 * r, -2.02 * r, 0.25 * r, 0.30 * r, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(0.9, r * 0.08); c.stroke();
+      // 귀 두 개
+      c.fillStyle = pal.horse;
+      c.beginPath(); c.moveTo(-0.18 * r, -2.20 * r); c.lineTo(-0.26 * r, -2.46 * r); c.lineTo(-0.02 * r, -2.28 * r); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(0.38 * r, -2.20 * r); c.lineTo(0.46 * r, -2.46 * r); c.lineTo(0.22 * r, -2.28 * r); c.closePath(); c.fill();
+      // 갈기
+      c.strokeStyle = pal.mane; c.lineWidth = Math.max(1.4, r * 0.16);
+      c.beginPath(); c.moveTo(-0.04 * r, -1.92 * r); c.lineTo(0.24 * r, -1.92 * r); c.stroke();
+    } else {
+      // 말 얼굴 (정면 — 아래를 향해 내민 얼굴)
+      c.fillStyle = pal.horse;
+      roundRect(c, -0.30 * r, -1.34 * r, 0.60 * r, 0.86 * r, 0.26 * r); c.fill();
+      c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(1.0, r * 0.09); c.stroke();
+      // 콧등 하이라이트 + 콧구멍
+      c.fillStyle = pal.horseHi; c.globalAlpha *= 0.55;
+      roundRect(c, -0.12 * r, -1.28 * r, 0.24 * r, 0.40 * r, 0.12 * r); c.fill(); c.globalAlpha /= 0.55;
+      c.fillStyle = '#3a2418';
+      c.beginPath(); c.ellipse(-0.13 * r, -0.58 * r, 0.055 * r, 0.07 * r, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0.13 * r, -0.58 * r, 0.055 * r, 0.07 * r, 0, 0, Math.PI * 2); c.fill();
+      // 눈
+      c.fillStyle = '#2b2320';
+      c.beginPath(); c.ellipse(-0.19 * r, -1.02 * r, 0.055 * r, 0.07 * r, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0.19 * r, -1.02 * r, 0.055 * r, 0.07 * r, 0, 0, Math.PI * 2); c.fill();
+      // 귀 두 개
+      c.fillStyle = pal.horse;
+      c.beginPath(); c.moveTo(-0.24 * r, -1.32 * r); c.lineTo(-0.34 * r, -1.60 * r); c.lineTo(-0.06 * r, -1.38 * r); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(0.24 * r, -1.32 * r); c.lineTo(0.34 * r, -1.60 * r); c.lineTo(0.06 * r, -1.38 * r); c.closePath(); c.fill();
+      c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(0.8, r * 0.07);
+      c.beginPath(); c.moveTo(-0.24 * r, -1.32 * r); c.lineTo(-0.34 * r, -1.60 * r); c.stroke();
+      c.beginPath(); c.moveTo(0.24 * r, -1.32 * r); c.lineTo(0.34 * r, -1.60 * r); c.stroke();
+      // 갈기
+      c.strokeStyle = pal.mane; c.lineWidth = Math.max(1.6, r * 0.18);
+      c.beginPath(); c.moveTo(-0.22 * r, -1.44 * r); c.quadraticCurveTo(0, -1.62 * r, 0.22 * r, -1.44 * r); c.stroke();
+    }
+
+    // 안장 천 (그룹 색)
+    roundRect(c, -0.34 * r, -1.42 * r, 0.68 * r, 0.34 * r, 0.12 * r);
+    c.fillStyle = pal.main; c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.08); c.stroke();
+
+    // 기수
+    roundRect(c, -0.30 * r, -2.06 * r, 0.60 * r, 0.62 * r, 0.24 * r);
+    c.fillStyle = pal.main; c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(1.0, r * 0.09); c.stroke();
+    c.fillStyle = pal.trim; c.fillRect(-0.30 * r, -1.62 * r, 0.60 * r, 0.10 * r);
+    var hx = 0, hy = -2.38 * r, hr = 0.44 * r;
+    if (up) {
+      // 기수 뒷모습: 투구 뒤통수 (얼굴 없음)
+      c.fillStyle = SKIN; roundRect(c, -0.14 * r, hy + hr * 0.62, 0.28 * r, 0.16 * r, 0.06 * r); c.fill();
+      c.beginPath(); c.arc(hx, hy, hr, 0, Math.PI * 2);
+      c.fillStyle = pal.metal; c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.085); c.stroke();
+      c.fillStyle = pal.metalHi;
+      roundRect(c, -0.16 * r, hy - hr * 1.02, 0.32 * r, 0.10 * r, 0.05 * r); c.fill();
+      c.fillStyle = pal.trim;
+      c.beginPath(); c.ellipse(hx, hy - hr * 1.16, 0.075 * r, 0.10 * r, 0, 0, Math.PI * 2); c.fill();
+      // 망토
+      c.beginPath();
+      c.moveTo(-0.30 * r, -2.02 * r); c.quadraticCurveTo(-0.52 * r, -1.74 * r, -0.40 * r, -1.46 * r);
+      c.lineTo(0.40 * r, -1.46 * r); c.quadraticCurveTo(0.52 * r, -1.74 * r, 0.30 * r, -2.02 * r); c.closePath();
+      c.fillStyle = pal.dark; c.fill();
+    } else {
+      // 기수 앞모습: 얼굴 + 눈
+      c.beginPath(); c.arc(hx, hy, hr, 0, Math.PI * 2);
+      c.fillStyle = SKIN; c.fill();
+      c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(1.0, r * 0.09); c.stroke();
+      var eyeMode = o.dead ? 'happy' : (o.flash > 0.02 ? 'hit' : (o.happy ? 'happy' : 'normal'));
+      drawVerticalEye(c, -0.16 * r, hy - 0.01 * r, eyeMode, r * 0.82);
+      drawVerticalEye(c, 0.16 * r, hy - 0.01 * r, eyeMode, r * 0.82);
+      c.fillStyle = 'rgba(240,128,118,0.34)';
+      c.beginPath(); c.ellipse(-0.25 * r, hy + 0.14 * r, 0.075 * r, 0.045 * r, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0.25 * r, hy + 0.14 * r, 0.075 * r, 0.045 * r, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = pal.metal;
+      c.beginPath(); c.arc(hx, hy - 0.04 * r, hr * 1.08, Math.PI * 1.0, Math.PI * 2.0); c.closePath(); c.fill();
+      c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.085); c.stroke();
+      c.fillStyle = pal.metalHi;
+      roundRect(c, -hr * 1.06, hy - 0.22 * r, hr * 2.12, 0.11 * r, 0.05 * r); c.fill();
+      c.fillStyle = pal.trim;
+      c.beginPath(); c.ellipse(hx, hy - hr * 1.20, 0.075 * r, 0.10 * r, 0, 0, Math.PI * 2); c.fill();
+    }
+
+    // 기병 창 + 페넌트 — 위를 보면 위로, 아래를 보면 아래로
+    if (!o.dead) {
+      var ext = 0;
+      if (sp >= 0) {
+        if (sp < 0.22) ext = -0.42 * (sp / 0.22);
+        else if (sp < 0.5) ext = -0.42 + 1.5 * easeOutCubic((sp - 0.22) / 0.28);
+        else ext = 1.08 * (1 - easeOutCubic(Math.min(1, (sp - 0.5) / 0.5)));
+      }
+      var sx = 0.46 * r;
+      if (up) {
+        var y0 = -1.20 * r, y1 = (-2.72 - Math.max(0, ext) * 0.36) * r, tipY = y1 - 0.42 * r;
+        c.strokeStyle = '#7a5a34'; c.lineWidth = Math.max(1.5, r * 0.13); c.lineCap = 'round';
+        c.beginPath(); c.moveTo(sx, y0); c.lineTo(sx, y1); c.stroke();
+        c.fillStyle = '#f3ecd8'; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.06);
+        c.beginPath(); c.moveTo(sx, tipY); c.lineTo(sx - r * 0.19, y1); c.lineTo(sx + r * 0.19, y1); c.closePath(); c.fill(); c.stroke();
+        // 페넌트 깃발
+        var wv = Math.sin(t * 7 + o.id) * 0.10 * r;
+        c.fillStyle = pal.trim; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.05);
+        c.beginPath(); c.moveTo(sx - 0.04 * r, y1 + 0.06 * r); c.lineTo(sx - 0.62 * r, y1 + 0.30 * r + wv); c.lineTo(sx - 0.04 * r, y1 + 0.42 * r); c.closePath(); c.fill(); c.stroke();
+      } else {
+        var y2 = -1.72 * r, y3 = (-0.22 + Math.max(0, ext) * 0.36) * r, tipY2 = y3 + 0.40 * r;
+        c.strokeStyle = '#7a5a34'; c.lineWidth = Math.max(1.5, r * 0.13); c.lineCap = 'round';
+        c.beginPath(); c.moveTo(sx, y2); c.lineTo(sx, y3); c.stroke();
+        c.fillStyle = '#f3ecd8'; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.06);
+        c.beginPath(); c.moveTo(sx, tipY2); c.lineTo(sx - r * 0.19, y3); c.lineTo(sx + r * 0.19, y3); c.closePath(); c.fill(); c.stroke();
+      }
+      // 기수 손
+      c.fillStyle = SKIN;
+      c.beginPath(); c.arc(sx - 0.04 * r, up ? -1.42 * r : -1.48 * r, r * 0.13, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.065); c.stroke();
+    }
   }
 
   /* ── 기병 치비: 말(몸통·다리·목·머리·꼬리) + 기수(투구·창·페넌트) ── */
@@ -1417,14 +1824,14 @@
     menuScene = {
       terrain: terrain,
       units: [
-        mk(1, 'player', 'infantry', 3.9, 11.05, 0.05, 0, false),
-        mk(2, 'player', 'infantry', 3.6, 11.75, 0.0, 0, false),
-        mk(3, 'player', 'archer', 2.75, 10.7, 0.0, 0, false),
-        mk(4, 'player', 'archer', 2.85, 12.05, 0.0, 1, false),
-        mk(5, 'enemy', 'infantry', 8.3, 11.25, Math.PI, 0, true),
-        mk(6, 'enemy', 'archer', 9.5, 10.15, Math.PI, 0, false),
-        mk(7, 'player', 'cavalry', 5.15, 12.15, 0.0, 0, true),
-        mk(8, 'enemy', 'cavalry', 9.6, 11.95, Math.PI, 0, false)
+        mk(1, 'player', 'infantry', 3.9, 11.05, -Math.PI / 2, 0, false),
+        mk(2, 'player', 'infantry', 3.6, 11.75, -Math.PI / 2, 0, false),
+        mk(3, 'player', 'archer', 2.75, 10.7, -Math.PI / 2, 0, false),
+        mk(4, 'player', 'archer', 2.85, 12.05, -Math.PI / 2, 1, false),
+        mk(5, 'enemy', 'infantry', 8.3, 11.25, Math.PI / 2, 0, true),
+        mk(6, 'enemy', 'archer', 9.5, 10.15, Math.PI / 2, 0, false),
+        mk(7, 'player', 'cavalry', 5.15, 12.15, -Math.PI / 2, 0, true),
+        mk(8, 'enemy', 'cavalry', 9.6, 11.95, Math.PI / 2, 0, false)
       ],
       arrows: [],
       cycle: 0.35,     // 첫 발사까지 남은 시간
@@ -1533,6 +1940,10 @@
         nxt.style.animation = '';
       }
       afterShow(name);
+      // v8: 화면 전환 애니메이션이 끝난 뒤 한 번 더 크기·좌표계를 맞춘다
+      if (name === 'prep' || name === 'battle') {
+        setTimeout(function () { if (currentScreen === name) resizeField(); }, 340);
+      }
     }, 120);
   }
 
@@ -1773,13 +2184,96 @@
     btn.setAttribute('aria-label', '그룹 ' + (selGroup + 1) + ' 방침 ' + (isMove ? '무브' : '어택땅') + ' · 눌러서 바꾸기');
   }
 
-  /* ───────────────────────── v7: 준비 화면 배치 (세로 — 아래 그룹부터 위로 쌓고, 병사는 가로 줄) ─────────────────────────
-   *  · 그룹 1이 맨 아래, 그룹 2·3·4는 그 위 — 병사 상자(가로 최대 4명)가 서로 겹치지 않게 쌓는다.
-   *  · 번호 배지는 병사 상자 왼쪽 바깥(상자 왼쪽 끝에서 badgeDX 타일 떨어짐) — 병사 그림과 절대 겹치지 않는다.
-   *  · 상자 높이·패딩은 그리기 상수(스프라이트 머리 0.63칸·발끝 0.12칸·기병 꼬리 0.44칸)와 맞춰 두었다. */
+  /* ───────────────────────── v8: 준비 화면 배치 — 단일 원천 getPrepLayout() ─────────────────────────
+   *  · 가로 3열 격자: col = gi % 3, row = Math.floor(gi / 3)  →  1 2 3 / 4 5 6
+   *      그룹 1·2·3은 앞줄(위) 왼쪽·가운데·오른쪽, 그룹 4·5·6은 그 바로 밑(뒤줄).
+   *  · 월드 타일 자리(슬롯)는 engine.playerGroupLayout이 정한다 — 전투 시작 스폰과 같은 표.
+   *  · 그룹 번호 배지(원)는 각 그룹 상자 **윗부분 가운데** — 병사 머리·창끝 위로 떠서 절대 겹치지 않는다.
+   *  · 그리기(drawGroupZones·drawGroupBadges), 히트 판정(prepHit), 드롭 판정(prepGroupAt)이
+   *      모두 이 함수가 돌려주는 픽셀 좌표만 쓴다 — 화면에 그린 원과 눌리는 원이 항상 같다. */
+  var prepLay = null;
+  function badgeRadius() { return Math.max(12, view.scale * 0.5); }
+
+  function getPrepLayout() {
+    var lay = { cell: view.scale, ox: view.ox || 0, oy: view.oy || 0, r: spriteRadius(view), badgeR: badgeRadius(), groups: [] };
+    if (!scene) return lay;
+    var counts = Z.groupUnitTypes(save);
+    var grid = Z.playerGroupLayout(counts);
+    var cell = view.scale;
+    var rS = lay.r;
+    var bR = lay.badgeR;
+    var outer = bR * 1.14 + 4.5;                       // 선택 고리까지 포함한 최대 반지름
+    var gapRing = Math.max(3, Math.round(cell * 0.10)); // 선택 고리까지 포함한 배지와 병사 머리(창끝) 사이 틈(px)
+    var padSide = Math.max(6, Math.min(cell * 0.38, rS * 1.35));
+    var gCount = Math.min(save.groups, grid.length);
+    var byGroup = [];
+    for (var i = 0; i < gCount; i++) byGroup.push([]);
+    for (var k = 0; k < scene.units.length; k++) {
+      var u = scene.units[k];
+      if (u.team !== 'player') continue;
+      if (u.groupIndex >= 0 && u.groupIndex < gCount) byGroup[u.groupIndex].push(u);
+    }
+    for (var gi = 0; gi < gCount; gi++) {
+      var gg = grid[gi];
+      var list = byGroup[gi];
+      var slots = gg.slots;
+      for (var q = 0; q < list.length; q++) {
+        var sl = slots[q] || slots[slots.length - 1] || { x: gg.cx, y: gg.bottom };
+        list[q].x = sl.x; list[q].y = sl.y;
+        list[q].facing = -Math.PI / 2;   // 위(적 쪽)를 바라본다 — 뒷모습으로 그린다
+        list[q].slotX = sl.x; list[q].slotY = sl.y;
+      }
+      var px0 = PX(gg.cx);
+      var minTop = Infinity, maxBot = -Infinity;
+      var soldiers = [];
+      for (var s = 0; s < list.length; s++) {
+        var un = list[s];
+        var isCav = un.type === 'cavalry';
+        var topExt = isCav ? 3.15 : (un.type === 'archer' ? 2.42 : 2.56);   // drawChibi가 머리·창끝을 그리는 위쪽 최대 (r 배수)
+        var halfExt = isCav ? 1.5 : 1.2;
+        var fx = PX(un.x), fy = PY(un.y) + rS * 0.42;    // drawChibi와 같은 발끝 기준점
+        var sTop = fy - rS * topExt;
+        var sBot = fy + rS * 0.16;
+        if (sTop < minTop) minTop = sTop;
+        if (sBot > maxBot) maxBot = sBot;
+        soldiers.push({
+          uid: prepUid[un.id] == null ? null : prepUid[un.id],
+          unit: un, type: un.type,
+          wx: un.x, wy: un.y, x: fx, y: fy, r: rS,
+          top: sTop, bottom: sBot, left: fx - rS * halfExt, right: fx + rS * halfExt,
+          hit: {
+            x: fx, y: (sTop + sBot) / 2,
+            rx: Math.max(12.5, rS * (isCav ? 1.75 : 1.35)),
+            ry: Math.max(13.5, (sBot - sTop) / 2 + 2)
+          }
+        });
+      }
+      var boxHalf = (gg.cols - 1) * Z.PLAYER_GRID.spacingX * cell / 2 + padSide;
+      if (!list.length) boxHalf = Math.max(boxHalf, cell * 1.2);
+      var boxX0 = px0 - boxHalf, boxX1 = px0 + boxHalf;
+      var boxY0 = list.length ? minTop - 2 : PY(gg.top) + rS * 0.42 - rS * 2.55 - 2;
+      var boxY1 = list.length ? maxBot + 2 : PY(gg.bottom) + rS * 0.42 + rS * 0.16 + 2;
+      var badgeY = list.length ? (minTop - gapRing - outer) : (boxY0 - 4 - outer);   // 선택 고리까지 병사 머리 위로 — 절대 겹치지 않는다
+      lay.groups.push({
+        gi: gi, col: gg.col, row: gg.row,
+        wx: gg.cx, wy: (gg.top + gg.bottom) / 2,
+        x: px0, y: (PY(gg.top) + PY(gg.bottom)) / 2,
+        r: bR,
+        box: { x0: boxX0, y0: boxY0, x1: boxX1, y1: boxY1 },
+        badge: { x: px0, y: badgeY, r: bR },
+        badgeOuterR: outer,
+        hitR: Math.max(26, outer + 5),
+        empty: list.length === 0, cols: gg.cols, rows: gg.rows,
+        soldiers: soldiers
+      });
+    }
+    return lay;
+  }
+
   function prepLayout() {
-    prepAnchors = [];
     prepUid = {};
+    prepAnchors = [];
+    prepLay = null;
     if (!scene) return;
     var g = save.groups;
     var byGroup = [];
@@ -1802,46 +2296,31 @@
       var us = byGroup[gi2];
       for (var q = 0; q < us.length && q < idxs.length; q++) prepUid[us[q].id] = idxs[q];
     }
-    var SXW = 1.0, SYW = 0.92;                       // 병사 간격(타일) — 스프라이트가 서로 닿지 않는 칸
-    var cx = Z.WORLD.w / 2;                           // 그룹 가로 중심 = 전장 한가운데
-    var bRad = badgeRadius();
-    var selRing = 4.5;                                // 선택 고리(px) — 배지 최대 바깥 반지름에 포함
-    var bOutTiles = (bRad * 1.14 + selRing) / view.scale;
-    var spriteLeft = 0.44;                            // 유닛 그림이 앵커 왼쪽으로 튀어나오는 최대(기병 꼬리)
-    var gapX = 0.14;                                  // 배지와 병사 그림 사이 틈(타일)
-    var badgeDX = spriteLeft + gapX + bOutTiles;      // 상자 왼쪽 끝 → 배지 중심
-    var cursor = Z.WORLD.h - 2.5;                     // 맨 아래 그룹의 맨 아랫줄 앵커 y (하단 도크 위)
-    for (var g3 = 0; g3 < g; g3++) {
-      var units = byGroup[g3];
-      var n = units.length;
-      var cols = n <= 0 ? 1 : (n <= 4 ? n : 4);
-      var rows = Math.max(1, Math.ceil(Math.max(1, n) / cols));
-      var width = (cols - 1) * SXW;
-      var left = cx - width / 2, right = cx + width / 2;
-      var bottom = cursor;
-      var top = bottom - (rows - 1) * SYW;
-      for (var q2 = 0; q2 < n; q2++) {
-        var c = q2 % cols, r2 = Math.floor(q2 / cols);
-        var ux = left + c * SXW, uy = top + r2 * SYW;
-        units[q2].x = ux; units[q2].y = uy;
-        units[q2].facing = -Math.PI / 2;   // 위(적 쪽)를 바라본다
-        units[q2].slotX = ux; units[q2].slotY = uy;
-      }
+    prepLay = getPrepLayout();
+    // 바깥(E2E·디버그)에서 쓰던 월드 타일 기준 anchors — 같은 레이아웃에서 변환만 해 둔다
+    var cell = view.scale, ox = view.ox || 0, oy = view.oy || 0;
+    for (var a = 0; a < prepLay.groups.length; a++) {
+      var L = prepLay.groups[a];
       prepAnchors.push({
-        x: cx, y: (top + bottom) / 2,
-        left: left, right: right, top: top, bottom: bottom,
-        badgeX: left - badgeDX, badgeY: (top + bottom) / 2,
-        empty: n === 0, cols: cols, rows: rows
+        x: L.wx, y: L.wy,
+        left: (L.box.x0 - ox) / cell, right: (L.box.x1 - ox) / cell,
+        top: (L.box.y0 - oy) / cell, bottom: (L.box.y1 - oy) / cell,
+        badgeX: (L.badge.x - ox) / cell, badgeY: (L.badge.y - oy) / cell,
+        badgeR: L.badge.r, hitR: L.hitR, col: L.col, row: L.row, empty: L.empty
       });
-      // 다음 그룹(위)의 맨 아랫줄과 이 그룹 맨 윗줄 사이: 병사 머리(0.63칸) + 배지 지름(1.7칸)이 서로 닿지 않을 만큼
-      cursor = top - 1.78;
     }
   }
 
-  /* ───────────────────────── v7: 전장 직접 조작 — 좌표 변환 · 히트 판정 ───────────────────────── */
+  /* ───────────────────────── v8: 전장 직접 조작 — 좌표 변환 · 히트 판정 ─────────────────────────
+   *  canvasPoint: 화면의 캔버스 사각형(rect)이 view.w×view.h와 다를 때(CSS 변환·전환 애니메이션·
+   *  핀치줌·화면 회전)에도 rect 기준 비율로 정확히 view 좌표로 되돌린다. */
   function canvasPoint(ev) {
     var rect = cv.getBoundingClientRect();
-    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    var rw = rect.width || view.w, rh = rect.height || view.h;
+    return {
+      x: (ev.clientX - rect.left) * (view.w / rw),
+      y: (ev.clientY - rect.top) * (view.h / rh)
+    };
   }
   function pointToWorld(px, py) {
     var x = (px - (view.ox || 0)) / view.sx;
@@ -1855,11 +2334,11 @@
   function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
 
   function prepZoneDistance(px, py, gi) {
-    var a = prepAnchors[gi];
-    if (!a) return Infinity;
-    var z = prepZonePx(a);
-    var dx = Math.max(z.x0 - px, 0, px - z.x1);
-    var dy = Math.max(z.y0 - py, 0, py - z.y1);
+    var L = prepLay && prepLay.groups[gi];
+    if (!L) return Infinity;
+    var b = L.box;
+    var dx = Math.max(b.x0 - px, 0, px - b.x1);
+    var dy = Math.max(b.y0 - py, 0, py - b.y1);
     return Math.sqrt(dx * dx + dy * dy);
   }
   function prepGroupAt(px, py) {
@@ -1868,32 +2347,38 @@
       var d = prepZoneDistance(px, py, gi);
       if (d < bestD) { bestD = d; best = gi; }
     }
-    return bestD <= 26 ? best : -1;
+    var pad = Math.max(12, view.scale * 0.85);
+    return bestD <= pad ? best : -1;
   }
-  /* 손가락 위치 판정: ① 그룹 번호 배지(넉넉한 원형 히트) ② 병사 스프라이트 ③ 그룹 상자 안 빈 곳(탭 선택만)
-   *  → 배지를 끌면 경로, 병사를 끌면 그룹 이동, 빈 곳 끌기는 아무것도 하지 않는다 */
+  /* 손가락 위치 판정 — getPrepLayout()이 그린 그대로의 기하로만 판정한다.
+   *  ① 번호 배지(가장 가까운 배지 하나 — 겹치는 곳에서도 의도한 쪽이 이긴다)
+   *  ② 병사 스프라이트(그려진 그림 상자와 같은 타원, 가장 가까운 병사)
+   *  ③ 그룹 상자 안 빈 곳(탭 선택만) */
   function prepHit(px, py) {
-    if (!scene) return null;
-    var i;
-    var bHit = badgeRadius() * 1.14 + 6;
-    for (i = 0; i < save.groups; i++) {
-      var a = prepAnchors[i];
-      if (!a) continue;
-      if (dist2(px, py, PX(a.badgeX), PY(a.badgeY)) <= bHit * bHit) return { kind: 'group', group: i, onBadge: true };
+    if (!prepLay) return null;
+    var i, k;
+    var best = -1, bestD = Infinity;
+    for (i = 0; i < prepLay.groups.length; i++) {
+      var g = prepLay.groups[i];
+      var bd = dist2(px, py, g.badge.x, g.badge.y);
+      if (bd <= g.hitR * g.hitR && bd < bestD) { bestD = bd; best = i; }
     }
-    var r = spriteRadius(view);
-    var hitR = Math.max(15, r * 1.8);
-    var best = null, bestD = hitR * hitR;
-    for (i = 0; i < scene.units.length; i++) {
-      var u = scene.units[i];
-      if (u.team !== 'player' || !u.alive || u.dragging) continue;
-      var ux = PX(u.x), uy = PY(u.y) - r * 0.62;
-      var d = dist2(px, py, ux, uy);
-      if (d < bestD && prepUid[u.id] != null) { bestD = d; best = u; }
+    if (best >= 0) return { kind: 'group', group: best, onBadge: true };
+    var bestU = null, bestUD = Infinity;
+    for (i = 0; i < prepLay.groups.length; i++) {
+      var ss = prepLay.groups[i].soldiers;
+      for (k = 0; k < ss.length; k++) {
+        var s = ss[k];
+        if (s.uid == null) continue;
+        var nx = (px - s.hit.x) / s.hit.rx, ny = (py - s.hit.y) / s.hit.ry;
+        var dd = nx * nx + ny * ny;
+        if (dd <= 1 && dd < bestUD) { bestUD = dd; bestU = s; }
+      }
     }
-    if (best) return { kind: 'unit', uid: prepUid[best.id], fromGroup: best.groupIndex, unit: best };
-    for (i = 0; i < save.groups; i++) {
-      if (prepZoneDistance(px, py, i) <= 0) return { kind: 'zone', group: i };
+    if (bestU) return { kind: 'unit', uid: bestU.uid, fromGroup: bestU.unit.groupIndex, unit: bestU.unit };
+    for (i = 0; i < prepLay.groups.length; i++) {
+      var b = prepLay.groups[i].box;
+      if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1) return { kind: 'zone', group: i };
     }
     return null;
   }
@@ -1969,10 +2454,12 @@
     showToast('그룹 ' + (gi + 1) + ' 경로를 지웠어요');
   }
   function selectGroup(gi, quiet) {
-    if (gi < 0 || gi >= save.groups || gi === selGroup) return;
-    selGroup = gi;
-    if (!quiet) { tapSound('click'); }
-    updateOrderBtn();
+    if (gi < 0 || gi >= save.groups) return;
+    if (gi !== selGroup) {
+      selGroup = gi;
+      if (!quiet) { tapSound('click'); }
+    }
+    updateOrderBtn();   // 같은 그룹을 다시 눌러도 하단 버튼 표시를 항상 맞춘다
   }
 
   function onFieldDown(ev) {
@@ -2395,6 +2882,15 @@
     if (currentScreen === 'menu') resizeMenu();
     else if (currentScreen === 'prep' || currentScreen === 'battle') resizeField();
   });
+  /* v8: 주소창 숨김·핀치줌·회전으로 visualViewport가 변해도 캔버스 크기·좌표계를 다시 맞춘다 */
+  if (window.visualViewport) {
+    try { window.visualViewport.addEventListener('resize', function () {
+      if (currentScreen === 'prep' || currentScreen === 'battle') resizeField();
+    }); } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('orientationchange', function () {
+    setTimeout(function () { if (currentScreen === 'prep' || currentScreen === 'battle') resizeField(); }, 80);
+  });
   if (window.ResizeObserver) {
     try {
       var ro = new ResizeObserver(function () {
@@ -2503,11 +2999,25 @@
           battle: battle, scene: scene, view: view, speed: speed, paused: paused,
           pathDraw: pathDraw ? { group: pathDraw.group, raw: pathDraw.raw.length } : null, touch: touch ? touch.kind : null,
           pathBurst: !!pathBurst, anchors: prepAnchors, prepUid: prepUid, badgeR: badgeRadius(), glyphR: glyphR,
+          prepLayout: prepLay ? prepLay.groups.map(function (g) {
+            return {
+              gi: g.gi, col: g.col, row: g.row, x: g.x, y: g.y, r: g.r, wx: g.wx, wy: g.wy,
+              box: g.box, badge: g.badge, badgeOuterR: g.badgeOuterR, hitR: g.hitR, empty: g.empty,
+              soldiers: g.soldiers.map(function (s) {
+                return { uid: s.uid, type: s.type, x: s.x, y: s.y, wx: s.wx, wy: s.wy, top: s.top, bottom: s.bottom, left: s.left, right: s.right, hit: s.hit };
+              })
+            };
+          }) : null,
+          facings: scene ? scene.units.map(function (u) {
+            var fi = facingInfo(u.facing);
+            return { id: u.id, team: u.team, type: u.type, facing: u.facing, view: fi.view, side: fi.side };
+          }) : null,
           battleLog: battle && battle.__log ? battle.__log : null,
           sound: Snd.getSettings(), soundTrack: Snd.getTrack(), soundUnlocked: Snd.isUnlocked(),
           fxCount: fx.length
         };
       },
+      prepHitAt: function (x, y) { var h = prepHit(x, y); return h ? { kind: h.kind, group: h.group != null ? h.group : null, uid: h.uid != null ? h.uid : null, fromGroup: h.fromGroup != null ? h.fromGroup : null } : null; },
       selectGroup: function (gi) { selectGroup(gi, true); return selGroup; },
       clearPath: function (gi) { clearGroupPath(gi); return getPlans()[gi].waypoints.length; }
     };

@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v7 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v8 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
@@ -20,6 +20,9 @@
  *      적은 위(북쪽)에서 아래로 내려온다. 1:1 정사각 타일(화면의 cellSize 하나로만 확대).
  *      경로·지형·스폰·기본 계획을 세로 구도로 다시 설계하고, v6 이전 세로 아님 세이브의 경로는
  *      1회 비운다(v7Vertical 표시, 방침·병사·자금·스테이지 열림은 유지).
+ *  · v8: 플레이어 그룹을 가로 3열 격자(col = gi % 3, row = floor(gi / 3))로 배치한다 —
+ *      playerGroupLayout()이 준비 화면(prep)과 전투 시작 스폰(createBattle)의 공통 표.
+ *      그룹 1·2·3 = 앞줄(위) 왼쪽·가운데·오른쪽, 그룹 4·5·6 = 그 바로 밑. v7 세이브 경로는 v8Grid로 1회 비운다.
  *  · 경로: 자유 곡선(raw 포인터 좌표) → resamplePath()로 등간격·스무딩된 웨이포인트 배열
  *  · 편성: 모든 그룹이 같은 정원(sharedCap)을 쓴다 · 병사 랜덤 추가(보병·궁수·기병 1:1:1)
  *  · 진형: 앞줄 보병 · 가운데 기병 · 뒷줄 궁수 (computeSlots)
@@ -135,6 +138,72 @@
   var MAX_GROUPS = 4;
   var MAX_STAGES = 5;
 
+  /* ── v8: 플레이어 그룹 가로 3열 격자 (1 2 3 / 4 5 6) ─────────────
+   *   col = gi % 3, row = Math.floor(gi / 3)  — 그룹 4는 그룹 1 바로 밑, 5는 2 밑, 6은 3 밑.
+   *   월드 12칸을 3열(열당 4칸)로 나눈다: 열 중심 x = 2, 6, 10.
+   *   row 0(앞줄·위) = 그룹 1·2·3, row 1(뒷줄·아래) = 그룹 4·5·6.
+   *   준비 화면 배치(script.js getPrepLayout)와 전투 시작 스폰(createBattle)이 이 표를 함께 쓴다.
+   *   headroom + badgeZone: 병사 머리(창끝) 위로 번호 배지가 들어가는 높이(칸) — 앞줄 기준 y를 정할 때 쓴다. */
+  var PLAYER_GRID = {
+    cols: 3, colWidth: 4, perRow: 4,
+    spacingX: 1.0, spacingY: 0.92,
+    backBottom: 21.5,       // row 1(그룹 4·5·6) 맨 아랫줄 병사 기준 y
+    frontMaxBottom: 19.6,   // row 0(그룹 1·2·3) 맨 아랫줄 기준 y (뒷줄이 없거나 작을 때 — v7과 같은 시작 깊이)
+    rowGap: 0.36,           // 뒷줄 배지 꼭대기와 앞줄 발끝(기준점 아래 0.17칸)·상자 선 사이 여유
+    headroom: 0.80,         // 병사 그림이 기준점 위로 솟는 높이(기병 창끝 포함, 칸)
+    badgeZone: 1.53         // 번호 배지 지름(선택 고리 포함 2×22.2px) + 병사 머리와의 틈 — script.js badgeRadius·outer와 맞춘 값
+  };
+  function _gridCount(v) { return Array.isArray(v) ? v.length : Math.max(0, Math.floor(Number(v) || 0)); }
+  function _clampWorld(x, y) {
+    return {
+      x: round2(Math.max(0.5, Math.min(WORLD.w - 0.5, x))),
+      y: round2(Math.max(0.5, Math.min(WORLD.h - 0.5, y)))
+    };
+  }
+  /* 그룹별 3열 가로 격자 배치 — [{ gi, col, row, cx, cols, rows, top, bottom, x, y, slots:[{x,y}] }] */
+  function playerGroupLayout(counts) {
+    counts = counts || [];
+    var g = Math.max(1, counts.length);
+    var info = [];
+    for (var gi = 0; gi < g; gi++) {
+      var n = _gridCount(counts[gi]);
+      var cols = n <= 0 ? 1 : Math.min(n, PLAYER_GRID.perRow);
+      var rows = Math.max(1, Math.ceil(Math.max(1, n) / cols));
+      info.push({ gi: gi, col: gi % PLAYER_GRID.cols, row: Math.floor(gi / PLAYER_GRID.cols), n: n, cols: cols, rows: rows });
+    }
+    var backMaxRows = 0;
+    for (var b = 0; b < info.length; b++) if (info[b].row >= 1 && info[b].rows > backMaxRows) backMaxRows = info[b].rows;
+    var backTop = backMaxRows ? PLAYER_GRID.backBottom - (backMaxRows - 1) * PLAYER_GRID.spacingY : null;
+    var frontBottom = backTop == null ? PLAYER_GRID.frontMaxBottom
+      : Math.min(PLAYER_GRID.frontMaxBottom, backTop - (PLAYER_GRID.headroom + PLAYER_GRID.badgeZone + PLAYER_GRID.rowGap));
+    var out = [];
+    for (var i = 0; i < info.length; i++) {
+      var it = info[i];
+      var cx = it.col * PLAYER_GRID.colWidth + PLAYER_GRID.colWidth / 2;
+      var bottom = it.row === 0 ? frontBottom : PLAYER_GRID.backBottom;
+      var top = bottom - (it.rows - 1) * PLAYER_GRID.spacingY;
+      var slots = [];
+      for (var k = 0; k < it.n; k++) {
+        var c = k % it.cols, r = Math.floor(k / it.cols);
+        var x = cx + (c - (it.cols - 1) / 2) * PLAYER_GRID.spacingX;
+        var y = top + r * PLAYER_GRID.spacingY;
+        slots.push(_clampWorld(x, y));
+      }
+      out.push({
+        gi: it.gi, col: it.col, row: it.row, cx: cx, cols: it.cols, rows: it.rows,
+        top: round2(top), bottom: round2(bottom), x: cx, y: round2((top + bottom) / 2), slots: slots
+      });
+    }
+    return out;
+  }
+  /* 내장 스테이지의 기본 아군 스폰 표 — 4그룹 × 6명 기준의 3열 격자 좌표 (실제 스폰은 playerGroupLayout이 계산) */
+  function playerGridSpawns() {
+    var lay = playerGroupLayout([6, 6, 6, 6]);
+    var pts = [];
+    for (var i = 0; i < lay.length; i++) for (var k = 0; k < lay[i].slots.length; k++) pts.push([lay[i].slots[k].x, lay[i].slots[k].y]);
+    return pts;
+  }
+
   /* 점진적 비용 상승 */
   function unitCost(typeId, n) {
     var t = UNIT_TYPES[typeId] || UNIT_TYPES.infantry;
@@ -198,8 +267,9 @@
       name: '평지 3 vs 3',
       sub: '기본기 — 아래에서 출발해 위의 적을 향해 경로를 그리고 어택땅',
       hills: [], rivers: [],
+      playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.1, 19.4], [6.0, 19.4], [6.9, 19.4], [5.1, 20.2], [6.0, 20.2], [6.9, 20.2], [4.2, 19.4], [7.8, 19.4], [4.2, 20.2], [7.8, 20.2], [3.3, 19.4], [8.7, 19.4], [3.3, 20.2], [8.7, 20.2], [5.1, 21.0], [6.0, 21.0], [6.9, 21.0], [4.2, 21.0], [7.8, 21.0]],
-      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 3.6 }] },
+      defaultPlan: { order: 'attack', waypoints: [{ x: 2.0, y: 14.0 }, { x: 4.0, y: 8.0 }, { x: 6.0, y: 3.6 }] },
       enemies: [
         { name: '보초 부대', count: 3, spawns: [[5.1, 2.4], [6.0, 2.4], [6.9, 2.4], [5.1, 3.2], [6.0, 3.2], [6.9, 3.2], [4.2, 2.4], [7.8, 2.4]], order: 'attack', waypoints: [{ x: 6.0, y: 10.9 }, { x: 6.0, y: 18.9 }] }
       ],
@@ -211,6 +281,7 @@
       name: '중앙 언덕',
       sub: '가운데 능선을 먼저 차지 — 기병 첫 등장',
       hills: [{ x0: 1, x1: 11, y0: 11, y1: 13 }], rivers: [],
+      playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 16.4 }, { x: 6.0, y: 11.8 }] },
       enemies: [
@@ -225,6 +296,7 @@
       sub: '강을 건너 내려오는 적을 언덕에서 맞이하기',
       hills: [{ x0: 1, x1: 5, y0: 15, y1: 17 }],
       rivers: [{ x0: 0, x1: 12, y0: 8, y1: 10 }],
+      playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[3.0, 19.6], [3.6, 19.6], [4.2, 19.6], [3.0, 20.4], [3.6, 20.4], [4.2, 20.4], [2.4, 19.4], [4.8, 19.4], [3.3, 18.8], [3.9, 18.8]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.2, y: 17.4 }, { x: 3.0, y: 16.0 }] },
       enemies: [
@@ -239,6 +311,7 @@
       name: '적 언덕 매복',
       sub: '적이 위쪽 능선을 차지했다 — 병력을 키워 공략',
       hills: [{ x0: 1, x1: 11, y0: 6, y1: 8 }], rivers: [],
+      playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 7.0 }] },
       enemies: [
@@ -254,6 +327,7 @@
       sub: '강과 언덕을 등지고 수적 열세 막아 내기',
       hills: [{ x0: 2, x1: 6, y0: 12, y1: 14 }],
       rivers: [{ x0: 0, x1: 12, y0: 10, y1: 12 }],
+      playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[3.2, 19.6], [3.8, 19.6], [4.4, 19.6], [3.2, 20.4], [3.8, 20.4], [4.4, 20.4], [2.6, 19.4], [5.0, 19.4], [3.5, 18.8], [4.1, 18.8], [2.6, 20.6], [5.0, 20.6], [5.6, 19.8], [6.2, 20.6], [2.8, 21.2], [3.8, 21.2], [5.0, 21.2], [6.8, 19.8], [7.4, 20.6]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 16.0 }, { x: 4.0, y: 13.0 }] },
       enemies: [
@@ -272,6 +346,9 @@
     copy.hills = def.hills || [];
     copy.rivers = def.rivers || [];
     copy.terrain = buildTerrain(copy.hills, copy.rivers);
+    /* v8: 내장 스테이지(playerGrid)는 3열 가로 격자로 아군을 스폰한다 —
+     * playerSpawns 표도 같은 격자(최대 편성 기준)에서 만들어 둔다. */
+    if (def.playerGrid) copy.playerSpawns = playerGridSpawns();
     return copy;
   }
   var STAGES = STAGE_DEFS.map(buildStage);
@@ -385,7 +462,8 @@
       stage: 1,                      // 현재 보고 있는 스테이지
       plans: {},                     // { stageId: [{order, waypoints}] } — v3에는 hold 없음
       v6Plans: true,                  // v6: 경로는 처음에 아무것도 없게(예전 세이브의 자동 경로 1회 비우기 표시)
-      v7Vertical: true                // v7: 세로 전장 — v6 이전 가로 좌표 경로 1회 비우기 표시(방침은 유지)
+      v7Vertical: true,               // v7: 세로 전장 — v6 이전 가로 좌표 경로 1회 비우기 표시(방침은 유지)
+      v8Grid: true                    // v8: 3열 가로 그룹 격자 — 이전 배치 기준 경로 1회 비우기 표시(방침은 유지)
     };
   }
 
@@ -521,7 +599,7 @@
      * v6: 경로는 처음에 아무것도 없게 — v6 이전 세이브(v6Plans 표시 없음)의 경로는 1회 비운다(방침 order는 유지)
      * v7: 세로 전장 — 가로 좌표(v7Vertical 표시 없음) 경로는 화면 밖을 가리키므로 1회 비운다(방침·병사·자금·열림 유지) */
     out.plans = {};
-    var keepPaths = raw.v6Plans === true && raw.v7Vertical === true;
+    var keepPaths = raw.v6Plans === true && raw.v7Vertical === true && raw.v8Grid === true;
     var rawPlans = raw.plans;
     if (rawPlans && typeof rawPlans === 'object' && !Array.isArray(rawPlans)) {
       for (var pk in rawPlans) {
@@ -542,6 +620,7 @@
     }
     out.v6Plans = true;
     out.v7Vertical = true;
+    out.v8Grid = true;
     /* v6 시험 빌드: 기존 세이브의 적은 자금을 시험용 자금으로 채운다(loadSave에서 opts.testGold:true로 켠다) */
     if (opts && opts.testGold) applyTestGold(out);
     return out;
@@ -943,15 +1022,24 @@
       return g;
     }
 
-    /* 플레이어 부대: 그룹별 병과 목록만큼 스폰 */
+    /* 플레이어 부대: 그룹별 병과 목록만큼 스폰
+     *  v8: 내장 스테이지(stage.playerGrid)는 3열 가로 격자(col = gi % 3, row = floor(gi / 3))로
+     *      준비 화면과 같은 자리에 선다 — 그룹 1·2·3은 앞줄(위) 왼쪽·가운데·오른쪽,
+     *      그룹 4는 그룹 1 바로 밑(뒷줄). 커스텀 스테이지는 stage.playerSpawns를 순서대로 쓴다. */
     var spawnSlot = 0;
+    var gridLayout = stage.playerGrid ? playerGroupLayout(rawCounts) : null;
     for (var gi = 0; gi < rawCounts.length; gi++) {
       var plan = plans[gi] || { order: 'attack', waypoints: [] };
       var typeList = normalizeGroupTypes(rawCounts[gi]);
+      var gl = gridLayout ? (gridLayout[gi] || null) : null;
       var units = [];
       for (var k = 0; k < typeList.length; k++) {
-        var sp = stage.playerSpawns[Math.min(spawnSlot, stage.playerSpawns.length - 1)];
-        spawnSlot++;
+        var sp;
+        if (gl && gl.slots[k]) sp = [gl.slots[k].x, gl.slots[k].y];
+        else {
+          sp = stage.playerSpawns[Math.min(spawnSlot, stage.playerSpawns.length - 1)];
+          spawnSlot++;
+        }
         var u = addUnit('player', null, typeList[k], sp[0], sp[1]);
         u.groupIndex = gi;
         units.push(u);
@@ -1485,7 +1573,8 @@
 
   return {
     WORLD: WORLD, TERRAIN: TERRAIN, UNIT_TYPES: UNIT_TYPES, UNIT_TYPE_LIST: UNIT_TYPE_LIST,
-    STAGES: STAGES, MAX_STAGES: MAX_STAGES, MAX_GROUPS: MAX_GROUPS,
+    STAGES: STAGES, MAX_STAGES: MAX_STAGES, MAX_GROUPS: MAX_GROUPS, PLAYER_GRID: PLAYER_GRID,
+    playerGroupLayout: playerGroupLayout, playerGridSpawns: playerGridSpawns,
     START_GOLD: START_GOLD, BASE_START_GOLD: BASE_START_GOLD,
     TEST_BUILD_GOLD: TEST_BUILD_GOLD, TEST_GOLD_FLOOR: TEST_GOLD_FLOOR, applyTestGold: applyTestGold,
     START_UNITS: START_UNITS, START_TYPES: START_TYPES,
