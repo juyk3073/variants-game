@@ -1,4 +1,4 @@
-/* 제갈량(ZHUGE) v5 — 엔진 단위·시뮬레이션 테스트
+/* 제갈량(ZHUGE) v7 — 엔진 단위·시뮬레이션 테스트
  * 실행: node tests/zhuge-engine.test.js
  *
  *  v1: 지형(언덕 +10%) · 점진적 비용 · 어택땅/무브/홀드 → 자유 공격 · 교착 방지 · 5스테이지
@@ -14,6 +14,9 @@
  *      · 분리(Jacobi)로 미러전 공정화 · v1/v2/v3 세이브에 기병 필드 없어도 호환
  *  v6: 무브 엄격화(경로 위의 적을 무시하고 목적지까지 — 그룹 1~4 전부) · 경로 없는 무브는 제자리 대기
  *      · 경로는 처음에 아무것도 없게(initialPlans, 예전 자동 경로 1회 비움) · 시험 빌드 자금(TEST_BUILD_GOLD 9999)
+ *  v7: 세로 전장(WORLD 12×22, 가로 < 세로) — 아군 아래(남쪽)·적 위(북쪽)에서 서로 마주 본다
+ *      · 5스테이지 세로 재설계(1 평지 · 2 중앙 언덕 · 3 강가 우회 · 4 적 언덕 매복 · 5 강 건너 방어전)
+ *      · v6 이전 가로 좌표 경로는 v7Vertical 표시가 없으면 1회 비운다(방침·병사·자금·열림 유지)
  */
 'use strict';
 
@@ -113,6 +116,21 @@ function makeArmy(nInf, nArc) {
   eq(arc.baseCost, 15, '궁수 기본 비용 15');
   ok(Object.keys(Z.UNIT_TYPES).length >= 2, '병과 표 구조(향후 확장 가능)');
   eq(Z.STAGES.length, 5, '스테이지 5개 유지');
+  // v7: 세로 전장 — 가로 < 세로
+  ok(Z.WORLD.w < Z.WORLD.h, 'v7 세로 전장: 가로 < 세로 (' + Z.WORLD.w + '×' + Z.WORLD.h + ')');
+  eq(Z.WORLD.w, 12, 'v7 전장 가로 12칸');
+  eq(Z.WORLD.h, 22, 'v7 전장 세로 22칸');
+  ok(Z.WORLD.vertical === true, 'v7 전장 = vertical');
+  // v7: 플레이어는 아래(본진 y 큼), 적은 위(y 작음)에서 시작한다
+  for (var sv = 1; sv <= 5; sv++) {
+    var stv = Z.stageById(sv);
+    var pMin = 99, pMax = -99, eMin = 99, eMax = -99;
+    (stv.playerSpawns || []).forEach(function (sp) { pMin = Math.min(pMin, sp[1]); pMax = Math.max(pMax, sp[1]); });
+    (stv.enemies || []).forEach(function (eg) { (eg.spawns || []).forEach(function (sp) { eMin = Math.min(eMin, sp[1]); eMax = Math.max(eMax, sp[1]); }); });
+    ok(pMin > Z.WORLD.h * 0.6, sv + '스테이지 아군 스폰은 아래쪽 (y ' + pMin + '~' + pMax + ')');
+    ok(eMax < Z.WORLD.h * 0.4, sv + '스테이지 적 스폰은 위쪽 (y ' + eMin + '~' + eMax + ')');
+    ok(pMin - eMax > 8, sv + '스테이지 아군·적 사이 거리 > 8칸 (' + (pMin - eMax).toFixed(1) + ')');
+  }
   // v3: 홀드 기본 비활성
   eq(Z.HOLD_ENABLED, false, 'v3 홀드 기본 비활성');
   eq(Z.HOLD_SECONDS, 60, '홀드 상수는 추후 재도입용으로 보존');
@@ -345,7 +363,7 @@ function makeArmy(nInf, nArc) {
   savePlans.groups = 2;
   var pp = Z.plansForStage(savePlans, 5);
   eq(pp.length, 2, '두 그룹 기본 계획');
-  ok(pp[1].waypoints[0].x < pp[0].waypoints[0].x, '그룹 2 기본 목적지는 그룹 1보다 뒤');
+  ok(pp[1].waypoints[0].y > pp[0].waypoints[0].y, '그룹 2 기본 목적지는 그룹 1보다 뒤(아래쪽 · v7 세로)');
   ok(pp[0].order === 'attack' && !('hold' in pp[0]), '5스테이지 기본 계획은 어택땅(홀드 없음)');
   ok(pp[0].waypoints.length >= 2, '5스테이지 기본 계획은 능선으로 가는 곡선 경로');
   for (var pi = 0; pi < pp.length; pi++) ok(pp[pi].order === 'attack' || pp[pi].order === 'move', '계획 order는 attack/move 2종만');
@@ -354,10 +372,10 @@ function makeArmy(nInf, nArc) {
 /* ── 4. 지형 판정 (언덕·강·우선순위) ── */
 (function () {
   var st = Z.stageById(2);
-  eq(Z.terrainAtXY(st.terrain, 7.5, 4.5).id, 'hill', '2스테이지 능선 위 = 언덕');
-  eq(Z.terrainAtXY(st.terrain, 7.5, 7.0).id, 'flat', '2스테이지 능선 아래 = 바닥');
+  eq(Z.terrainAtXY(st.terrain, 7.5, 11.5).id, 'hill', '2스테이지 능선 위 = 언덕');
+  eq(Z.terrainAtXY(st.terrain, 7.5, 16.0).id, 'flat', '2스테이지 능선 아래 = 바닥');
   eq(Z.terrainAtXY(st.terrain, -5, 50).id, 'flat', '맵 밖 좌표는 바닥으로 보정');
-  for (var y = 0; y < 10; y++) for (var x = 0; x < 16; x++) {
+  for (var y = 0; y < Z.WORLD.h; y++) for (var x = 0; x < Z.WORLD.w; x++) {
     if (Z.terrainAtXY(Z.stageById(1).terrain, x + 0.5, y + 0.5).id !== 'flat') { ok(false, '1스테이지는 전부 평지'); return; }
   }
   ok(true, '1스테이지는 전부 평지');
@@ -372,10 +390,15 @@ function makeArmy(nInf, nArc) {
   for (var s = 1; s <= 5; s++) if (countTerrain(Z.stageById(s).terrain, 'river') > 0) riverStages.push(s);
   ok(riverStages.length >= 2, '강이 있는 스테이지 최소 2개 (' + riverStages.join(',') + ')');
   ok(riverStages.indexOf(3) >= 0 && riverStages.indexOf(5) >= 0, '3·5스테이지에 강');
-  eq(Z.terrainAtXY(Z.stageById(5).terrain, 8.5, 5.0).id, 'river', '5스테이지 중앙 강 = river');
-  eq(Z.terrainAtXY(Z.stageById(5).terrain, 5.5, 4.5).id, 'hill', '5스테이지 강둑 언덕 = hill');
-  eq(Z.terrainAtXY(Z.stageById(3).terrain, 7.5, 4.0).id, 'river', '3스테이지 강가 = river');
-  eq(Z.terrainAtXY(Z.stageById(3).terrain, 4.5, 4.5).id, 'hill', '3스테이지 왼쪽 언덕 = hill');
+  // v7 세로 지형: 2 중앙 언덕은 가로 띠(row 11~12), 3·5 강은 가로 띠, 언덕은 아군 쪽(아래)
+  eq(Z.terrainAtXY(Z.stageById(2).terrain, 7.5, 11.5).id, 'hill', '2스테이지 가운데 능선 = hill');
+  eq(Z.terrainAtXY(Z.stageById(2).terrain, 7.5, 16.0).id, 'flat', '2스테이지 능선 아래(아군 쪽) = 평지');
+  eq(Z.terrainAtXY(Z.stageById(2).terrain, 7.5, 6.0).id, 'flat', '2스테이지 능선 위(적 쪽) = 평지');
+  eq(Z.terrainAtXY(Z.stageById(5).terrain, 6.5, 10.5).id, 'river', '5스테이지 방어선 앞 강 = river');
+  eq(Z.terrainAtXY(Z.stageById(5).terrain, 4.5, 12.5).id, 'hill', '5스테이지 아군 쪽 강둑 언덕 = hill');
+  eq(Z.terrainAtXY(Z.stageById(3).terrain, 7.5, 8.5).id, 'river', '3스테이지 가운데 강 = river');
+  eq(Z.terrainAtXY(Z.stageById(3).terrain, 3.5, 15.5).id, 'hill', '3스테이지 아군 쪽 왼편 언덕 = hill');
+  eq(Z.terrainAtXY(Z.stageById(4).terrain, 6.5, 6.5).id, 'hill', '4스테이지 적 언덕 = hill');
   var terr = Z.buildTerrain([{ x0: 4, x1: 7, y0: 4, y1: 5 }], [{ x0: 5, x1: 9, y0: 4, y1: 6 }]);
   eq(terr[4].charAt(5), '^', '언덕·강 겹침 → 언덕 우선');
   eq(terr[4].charAt(7), '~', '언덕 밖 강 → 강');
@@ -581,7 +604,7 @@ function makeArmy(nInf, nArc) {
   var stM = Z.buildStage({
     id: 123, name: 'river-move', hills: [], rivers: [{ x0: 2, x1: 9, y0: 0, y1: 10 }],
     playerSpawns: [[2.0, 5.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[14.0, 9.0]], order: 'hold', hold: true, waypoints: [] }]
+    enemies: [{ name: 'e', count: 1, spawns: [[10.8, 9.2]], order: 'hold', hold: true, waypoints: [] }]
   });
   var bM = Z.createBattle({ stage: stM, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1, holdEnabled: true });
   for (var m = 0; m < 60; m++) Z.stepBattle(bM);
@@ -589,7 +612,7 @@ function makeArmy(nInf, nArc) {
   var stM2 = Z.buildStage({
     id: 124, name: 'flat-move', hills: [], rivers: [],
     playerSpawns: [[2.0, 5.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[14.0, 9.0]], order: 'hold', hold: true, waypoints: [] }]
+    enemies: [{ name: 'e', count: 1, spawns: [[10.8, 9.2]], order: 'hold', hold: true, waypoints: [] }]
   });
   var bM2 = Z.createBattle({ stage: stM2, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1, holdEnabled: true });
   for (var m2 = 0; m2 < 60; m2++) Z.stepBattle(bM2);
@@ -653,35 +676,35 @@ function makeArmy(nInf, nArc) {
     return Z.buildStage({
       id: 94, name: 'orders', hills: [],
       playerSpawns: [[1.5, 5.0]],
-      enemies: [{ name: 'e', count: 1, spawns: [[13.5, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+      enemies: [{ name: 'e', count: 1, spawns: [[9.3, 5.0]], order: 'hold', hold: true, waypoints: [] }]
     });
   }
   function farStage() {
     return Z.buildStage({
       id: 95, name: 'orders-far', hills: [],
       playerSpawns: [[1.5, 1.2]],
-      enemies: [{ name: 'e', count: 1, spawns: [[15.0, 9.3]], order: 'attack', waypoints: [] }]
+      enemies: [{ name: 'e', count: 1, spawns: [[10.5, 9.3]], order: 'attack', waypoints: [] }]
     });
   }
   // 8-1. 어택땅: 경로 중 적을 만나면 멈춰 싸운다
   // (정지한 적은 holdEnabled 옵션으로 만든다 — 플레이어 계획은 v3처럼 hold 없이 어택땅)
-  var b = Z.createBattle({ stage: flatStage(), counts: [1], plans: [v3plan('attack', [[15.4, 5.0]])], seed: 2, holdEnabled: true });
+  var b = Z.createBattle({ stage: flatStage(), counts: [1], plans: [v3plan('attack', [[11.4, 5.0]])], seed: 2, holdEnabled: true });
   var foughtEarly = false;
   for (var i = 0; i < 60 * 20; i++) {
     Z.stepBattle(b);
     if (b.events.some(function (e) { return e.type === 'hit'; })) { foughtEarly = true; break; }
   }
   ok(foughtEarly, '어택땅: 경로 도중 적과 교전');
-  ok(b.units[0].x < 13.4 && !b.groups[0].arrived, '어택땅: 목적지(15.4)에 닿기 전에 교전이 시작됨 (x=' + b.units[0].x.toFixed(1) + ')');
+  ok(b.units[0].x < 9.0 && !b.groups[0].arrived, '어택땅: 목적지(11.4)에 닿기 전에 교전이 시작됨 (x=' + b.units[0].x.toFixed(1) + ')');
   Z.runBattle(b, 30);
   eq(b.winner, 'player', '어택땅: 교전 승리');
 
   // 8-2. 무브: 적을 무시하고 목적지까지 → 도착 즉시 자유 공격 (60초 홀드 없음)
-  var b2 = Z.createBattle({ stage: flatStage(), counts: [1], plans: [v3plan('move', [[14.8, 5.0]])], seed: 2, holdEnabled: true });
+  var b2 = Z.createBattle({ stage: flatStage(), counts: [1], plans: [v3plan('move', [[10.9, 5.0]])], seed: 2, holdEnabled: true });
   var passedEnemy = false, hitDuringMove = false;
   for (var j = 0; j < 60 * 30 && !b2.groups[0].arrived; j++) {
     Z.stepBattle(b2);
-    if (b2.units[0].x > 13.6) passedEnemy = true;
+    if (b2.units[0].x > 9.5) passedEnemy = true;
     if (b2.events.some(function (e) { return e.type === 'hit' && e.id === 1; })) hitDuringMove = true;
   }
   ok(passedEnemy && b2.units[1].alive && b2.units[1].hp === 10 && !hitDuringMove, '무브: 싸우지 않고 적을 지나쳐 목적지로');
@@ -739,7 +762,7 @@ function makeArmy(nInf, nArc) {
   var st = Z.buildStage({
     id: 97, name: 'stalemate', hills: [],
     playerSpawns: [[4.0, 5.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[12.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+    enemies: [{ name: 'e', count: 1, spawns: [[10.5, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
   var b = Z.createBattle({ stage: st, counts: [1], plans: [plan('hold', true, [])], seed: 9, holdEnabled: true });
   var switched = [];
@@ -767,8 +790,8 @@ function makeArmy(nInf, nArc) {
 
 /* ── 10. 전투 중 개입 없음 — 같은 시드면 결과가 같다 ── */
 (function () {
-  var a = Z.createBattle({ stageId: 2, counts: [4], plans: [v3plan('attack', [[7.5, 4.5]])], seed: 4242 });
-  var c = Z.createBattle({ stageId: 2, counts: [4], plans: [v3plan('attack', [[7.5, 4.5]])], seed: 4242 });
+  var a = Z.createBattle({ stageId: 2, counts: [4], plans: [v3plan('attack', [[6.0, 10.9]])], seed: 4242 });
+  var c = Z.createBattle({ stageId: 2, counts: [4], plans: [v3plan('attack', [[6.0, 10.9]])], seed: 4242 });
   Z.runBattle(a); Z.runBattle(c);
   eq(a.winner, c.winner, '같은 시드 → 같은 승부');
   eq(a.time, c.time, '같은 시드 → 같은 종료 시각');
@@ -781,7 +804,7 @@ function makeArmy(nInf, nArc) {
   var st = Z.buildStage({
     id: 130, name: 'formation', hills: [], rivers: [],
     playerSpawns: [[2.0, 4.0], [2.0, 5.0], [2.0, 6.0]],
-    enemies: [{ name: 'e', count: 1, spawns: [[13.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+    enemies: [{ name: 'e', count: 1, spawns: [[10.6, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
   var b = Z.createBattle({ stage: st, counts: [['infantry', 'archer', 'infantry']], plans: [v3plan('attack', [[10.0, 5.0]])], seed: 1, holdEnabled: true });
   var infs = b.units.filter(function (u) { return u.team === 'player' && u.type === 'infantry'; });
@@ -800,7 +823,7 @@ function makeArmy(nInf, nArc) {
 
   var st2 = Z.buildStage({
     id: 131, name: 'formation-left', hills: [], rivers: [],
-    playerSpawns: [[14.0, 4.6], [14.0, 5.0]],
+    playerSpawns: [[10.0, 4.6], [10.0, 5.0]],
     enemies: [{ name: 'e', count: 1, spawns: [[3.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
   });
   var b2 = Z.createBattle({ stage: st2, counts: [['infantry', 'archer']], plans: [v3plan('attack', [[6.0, 5.0]])], seed: 1, holdEnabled: true });
@@ -829,8 +852,8 @@ function makeArmy(nInf, nArc) {
   ok(dc.slotX > da.slotX + 0.5, '기병+궁수만 있으면 기병이 앞, 궁수가 뒷줄');
   near(dc.slotX - da.slotX, Z.FORMATION_ROW, 0.05, '기병·궁수 간격 = FORMATION_ROW');
 
-  // v3 실제 전투(홀드 없음): 3스테이지 4보1궁 → 언덕으로 무브, 도착 즉시 자유 공격으로 승리
-  var b4 = Z.createBattle({ stageId: 3, counts: [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], plans: [v3plan('move', [[5.6, 4.5]])], seed: 21 });
+  // v3 실제 전투(홀드 없음): 3스테이지 4보1궁 → 아군 쪽 언덕으로 무브, 도착 즉시 자유 공격으로 승리
+  var b4 = Z.createBattle({ stageId: 3, counts: [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], plans: [v3plan('move', [[3.0, 15.8]])], seed: 21 });
   Z.runBattle(b4);
   eq(b4.winner, 'player', '3스테이지 4보1궁 무브 언덕(홀드 없음) 승리');
 })();
@@ -864,9 +887,17 @@ function makeArmy(nInf, nArc) {
   eq(m.plans['1'][0].waypoints.length, 0, 'v6: 예전 세이브의 자동 경로는 비운다(경로는 처음에 아무것도 없게)');
   ok(!('hold' in m.plans['1'][0]), 'v1 계획의 hold 필드 제거');
   eq(m.v6Plans, true, 'v6Plans 표시 — 다음 로드부터는 경로 보존');
-  var mKeep = Z.migrateSave({ v: 1, gold: 77, purchased: 1, groupCaps: [4], assign: [0, 0, 0, 0], unlocked: 3, cleared: [true, true, false, false, false], stage: 2, v6Plans: true, plans: { '1': [{ order: 'attack', waypoints: [{ x: 12.6, y: 5.0 }] }] } });
-  eq(mKeep.plans['1'][0].waypoints.length, 1, 'v6Plans 표시가 있는 세이브의 경로는 보존');
-  eq(mKeep.plans['1'][0].waypoints[0].x, 12.6, 'v6Plans 경로 좌표 보존');
+  eq(m.v7Vertical, true, 'v7Vertical 표시 — 세로 전장 기준으로 경로를 다시 그린다');
+  // v6의 가로 전장(16×10) 시절 세이브: v7Vertical 표시가 없으면 경로를 1회 비운다(방침·병사·자금·열림 유지)
+  var mKeep = Z.migrateSave({ v: 1, gold: 77, purchased: 1, groupCaps: [4], assign: [0, 0, 0, 0], unlocked: 3, cleared: [true, true, false, false, false], stage: 2, v6Plans: true, plans: { '1': [{ order: 'move', waypoints: [{ x: 12.6, y: 5.0 }] }] } });
+  eq(mKeep.plans['1'][0].waypoints.length, 0, 'v7: v6 가로 전장 세이브의 예전 경로는 1회 비운다');
+  eq(mKeep.plans['1'][0].order, 'move', 'v7: 경로를 비워도 방침(order)은 유지');
+  eq(mKeep.gold, 77, 'v7: 자금 유지');
+  eq(mKeep.unlocked, 3, 'v7: 열린 스테이지 유지');
+  eq(mKeep.v7Vertical, true, 'v7Vertical 표시 — 다음 로드부터는 경로 보존');
+  var mKeep7 = Z.migrateSave({ v: 3, gold: 77, types: ['infantry', 'infantry', 'infantry'], groups: 1, sharedCap: 3, assign: [0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, v6Plans: true, v7Vertical: true, plans: { '2': [{ order: 'attack', waypoints: [{ x: 6.0, y: 10.9 }] }] } });
+  eq(mKeep7.plans['2'][0].waypoints.length, 1, 'v7: v7Vertical 표시가 있는 세로 세이브의 경로는 보존');
+  eq(mKeep7.plans['2'][0].waypoints[0].y, 10.9, 'v7: 세로 경로 좌표 보존');
   m.gold += 200;
   ok(Z.buyCap(m).ok, '마이그레이션 세이브로 정원 추가');
   eq(m.sharedCap, 5, '정원 추가 → 5');
@@ -896,6 +927,7 @@ function makeArmy(nInf, nArc) {
   eq(m2.soldierBought, 2, 'v2 구매 수(보1+궁1) → soldierBought 2');
   eq(m2.groupCaps, undefined, 'v3에는 groupCaps 없음');
   eq(m2.plans['1'][0].order, 'move', 'v2 무브 계획 유지');
+  eq(m2.plans['1'][0].waypoints.length, 0, 'v6/v7: v2 예전 경로는 비운다(방침은 유지)');
   ok(!('hold' in m2.plans['1'][0]), 'v2 hold:true 필드 무시/제거');
   eq(m2.plans['1'][0].waypoints.length, 0, 'v6: v2 예전 경로는 비운다(방침은 유지)');
   eq(m2.plans['2'][0].order, 'attack', 'v2 어택땅 계획 유지');
@@ -935,6 +967,8 @@ function makeArmy(nInf, nArc) {
   eq(round.groupUps, s.groupUps, 'v3 왕복 groupUps');
   eq(round.plans['2'][0].order, 'move', 'v3 왕복 계획 order');
   eq(round.plans['2'][0].waypoints.length, s.plans['2'][0].waypoints.length, 'v3 왕복 곡선 웨이포인트 수');
+  ok(round.plans['2'][0].waypoints.length > 0, 'v7: v7Vertical 세이브의 경로는 왕복해도 그대로');
+  eq(round.v7Vertical, true, 'v7 왕복 v7Vertical 표시');
   ok(!('hold' in round.plans['2'][0]), 'v3 왕복 계획에 hold 없음');
   eq(Z.unitCount(round), Z.unitCount(s), 'v3 왕복 병사 수');
 
@@ -1045,7 +1079,7 @@ function makeArmy(nInf, nArc) {
   var stCurve = Z.buildStage({
     id: 140, name: 'curve-walk', hills: [], rivers: [],
     playerSpawns: [[1.9, 5.0], [1.9, 5.3], [1.9, 5.6]],
-    enemies: [{ name: 'e', count: 1, spawns: [[15.0, 8.8]], order: 'hold', hold: true, waypoints: [] }]
+    enemies: [{ name: 'e', count: 1, spawns: [[10.8, 9.6]], order: 'hold', hold: true, waypoints: [] }]
   });
   var b = Z.createBattle({ stage: stCurve, counts: [makeArmy(3, 0)], plans: [v3plan('move', curve.map(function (p) { return [p.x, p.y]; }))], seed: 3, holdEnabled: true });
   eq(b.groups[0].waypoints.length, curve.length, '전투 그룹이 곡선 웨이포인트를 그대로 받는다');
@@ -1096,12 +1130,13 @@ function makeArmy(nInf, nArc) {
   function curved(order, pts) {
     return { order: order, waypoints: Z.resamplePath(pts.map(function (pt) { return { x: pt[0], y: pt[1] }; })) };
   }
+  /* v7 세로 전장: 아래(아군)에서 위(적)로 향하는 곡선 경로 */
   var tactics = {
-    1: curved('attack', [[2.0, 5.0], [6.0, 4.2], [10.0, 5.4], [12.6, 5.0]]),
-    2: curved('attack', [[2.0, 7.8], [4.2, 6.2], [7.5, 4.5]]),
-    3: curved('attack', [[2.0, 8.2], [3.8, 6.4], [5.6, 4.5]]),
-    4: curved('attack', [[1.9, 4.8], [4.2, 2.8], [9.2, 3.5]]),
-    5: curved('attack', [[2.0, 7.6], [3.6, 6.2], [6.0, 4.5]])
+    1: curved('attack', [[6.0, 18.6], [6.0, 14.0], [6.0, 10.9], [6.0, 3.6]]),
+    2: curved('attack', [[6.0, 18.6], [6.0, 16.4], [6.0, 11.8]]),
+    3: curved('attack', [[3.4, 19.0], [3.2, 17.4], [3.0, 16.0]]),
+    4: curved('attack', [[6.0, 18.6], [6.0, 15.0], [6.0, 7.0]]),
+    5: curved('attack', [[3.8, 19.0], [3.8, 16.0], [4.0, 13.0]])
   };
   function plansFor(lines, sid) {
     var t = tactics[sid];
@@ -1110,8 +1145,9 @@ function makeArmy(nInf, nArc) {
       out.push({
         order: t.order,
         waypoints: t.waypoints.map(function (w, wi) {
+          // 2번째 그룹부터는 목적지를 살짝 뒤(아군 쪽 = +y)로 물려 같은 자리에서 겹치지 않게
           var back = gi > 0 ? 0.8 * gi * (wi / Math.max(1, t.waypoints.length - 1)) : 0;
-          return { x: Math.max(0.6, w.x - back), y: w.y };
+          return { x: w.x, y: Math.min(Z.WORLD.h - 0.6, w.y + back) };
         })
       });
     }
@@ -1155,7 +1191,7 @@ function makeArmy(nInf, nArc) {
   ok(rates[1] < rates[0] && rates[4] < rates[0], '난이도가 1스테이지보다 뒤에서 완만하게 올라간다 (1:' + Math.round(rates[0] * 100) + '% → 5:' + Math.round(rates[4] * 100) + '%)');
 
   // 14-2. 1스테이지: 시작 편성(보병 3) + 기본 직선 경로 · 곡선 경로
-  var s1 = runStage(1, [rep(3, 0, 0)], [v3plan('attack', [[12.6, 5.0]])], 7, 60);
+  var s1 = runStage(1, [rep(3, 0, 0)], [v3plan('attack', [[6.0, 3.6]])], 7, 60);
   ok(s1 >= 0.95, '1스테이지 시작 보병 3명 기본 경로 ≥ 95% (' + Math.round(s1 * 100) + '%)');
   var s1c = runStage(1, [rep(3, 0, 0)], [tactics[1]], 7, 60);
   ok(s1c >= 0.95, '1스테이지 곡선 경로도 ≥ 95% (' + Math.round(s1c * 100) + '%)');
@@ -1309,29 +1345,30 @@ function makeArmy(nInf, nArc) {
   var hIA = firstPlayerHit('infantry', 'archer');
   ok(!!hIA && hIA.dmg === 0.77 && hIA.counter === 'dis', '보병→궁수 근접 피해 1 × 0.77 = 0.77 (dis)');
 
-  /* ── 15-4. 같은 수 · 평지 · 어택땅 시뮬레이션 (180° 대칭 스폰) ── */
+  /* ── 15-4. 같은 수 · 평지 · 어택땅 시뮬레이션 (180° 대칭 스폰 · v7 세로 전장) ── */
   function flatStage(pList, eList) {
     function spawns(n, mirror) {
       var out = [];
       for (var k = 0; k < n; k++) {
         var r = Math.floor(k / 2), s = k % 2 ? 1 : -1;
-        var y = 5.0 + s * (0.38 + r * 0.52);
-        var x = 1.9 + Math.floor(r / 4) * 0.55;
-        y = Math.max(0.8, Math.min(9.2, y));
-        out.push(mirror ? [16 - x, 10 - y] : [x, y]);
+        var x = 6.0 + s * (0.38 + r * 0.52);
+        var y = 19.2 - Math.floor(r / 4) * 0.55;
+        x = Math.max(0.8, Math.min(Z.WORLD.w - 0.8, x));
+        y = Math.max(0.8, Math.min(Z.WORLD.h - 0.8, y));
+        out.push(mirror ? [Z.WORLD.w - x, Z.WORLD.h - y] : [x, y]);
       }
       return out;
     }
     var st = Z.buildStage({
       id: 99, name: 'sim-flat', hills: [], rivers: [],
       playerSpawns: spawns(pList.length, false),
-      enemies: [{ name: 'sim', units: eList, spawns: spawns(eList.length, true), order: 'attack', waypoints: [{ x: 8.0, y: 5.0 }, { x: 2.4, y: 5.0 }] }]
+      enemies: [{ name: 'sim', units: eList, spawns: spawns(eList.length, true), order: 'attack', waypoints: [{ x: 6.0, y: 11.0 }, { x: 6.0, y: 5.4 }] }]
     });
     return st;
   }
   function simFlat(pList, eList, seeds) {
     var st = flatStage(pList, eList);
-    var plans = [{ order: 'attack', waypoints: [{ x: 8.0, y: 5.0 }, { x: 13.6, y: 5.0 }] }];
+    var plans = [{ order: 'attack', waypoints: [{ x: 6.0, y: 11.0 }, { x: 6.0, y: 16.6 }] }];
     var score = 0, wins = 0, draws = 0, tos = 0, maxT = 0, hpFrac = 0;
     var initHP = 0;
     for (var q = 0; q < pList.length; q++) initHP += Z.UNIT_TYPES[pList[q]].hp;
@@ -1385,8 +1422,8 @@ function makeArmy(nInf, nArc) {
 
   // 언덕·강 지형에서도 상성 삼각형이 유지되고 교착이 없다
   function terrainStage(pList, eList, terrain) {
-    var hills = terrain === 'hill' ? [{ x0: 5, x1: 11, y0: 1, y1: 9 }] : [];
-    var rivers = terrain === 'river' ? [{ x0: 5, x1: 11, y0: 0, y1: 10 }] : [];
+    var hills = terrain === 'hill' ? [{ x0: 1, x1: 11, y0: 5, y1: 14 }] : [];
+    var rivers = terrain === 'river' ? [{ x0: 0, x1: 12, y0: 5, y1: 15 }] : [];
     var st = flatStage(pList, eList);
     var copy = {};
     for (var k in st) copy[k] = st[k];
@@ -1395,7 +1432,7 @@ function makeArmy(nInf, nArc) {
   }
   function simTerrain(a, b, terrain, seeds) {
     var st = terrainStage(rep(a, 5), rep(b, 5), terrain);
-    var plans = [{ order: 'attack', waypoints: [{ x: 8.0, y: 5.0 }, { x: 13.6, y: 5.0 }] }];
+    var plans = [{ order: 'attack', waypoints: [{ x: 6.0, y: 11.0 }, { x: 6.0, y: 16.6 }] }];
     var w = 0, to = 0, maxT = 0;
     for (var s = 0; s < seeds; s++) {
       var bt = Z.createBattle({ stage: st, counts: [rep(a, 5)], plans: plans, seed: 100 + s * 7919 });
@@ -1416,16 +1453,16 @@ function makeArmy(nInf, nArc) {
   }
 })();
 
-/* ── 19. v6: 무브는 경로 위의 적을 무시한다 (그룹 1·2·3·4 전부) ── */
+/* ── 19. v6/v7: 무브는 경로 위의 적을 무시한다 (그룹 1·2·3·4 전부 · 세로 전장) ── */
 (function () {
   function laneStage() {
     return Z.buildStage({
       id: 201, name: 'move-strict', hills: [], rivers: [],
-      playerSpawns: [[1.2, 5.0], [1.2, 5.6], [1.4, 4.6], [1.4, 6.0], [1.2, 4.0], [1.2, 6.6], [1.4, 3.6], [1.4, 7.0], [1.2, 3.0], [1.2, 7.6], [1.4, 2.6], [1.4, 8.0]],
-      enemies: [{ name: '길목 수비', units: ['infantry'], spawns: [[7.6, 5.3], [7.6, 5.9]], order: 'hold', hold: true, waypoints: [] }]
+      playerSpawns: [[5.0, 19.2], [5.6, 19.2], [4.6, 19.4], [6.0, 19.4], [4.0, 19.2], [6.6, 19.2], [3.6, 19.4], [7.0, 19.4], [3.0, 19.2], [7.6, 19.2], [2.6, 19.4], [8.0, 19.4]],
+      enemies: [{ name: '길목 수비', units: ['infantry'], spawns: [[5.3, 11.6], [5.9, 11.6]], order: 'hold', hold: true, waypoints: [] }]
     });
   }
-  var PATH = [{ x: 2.6, y: 5.3 }, { x: 7.0, y: 5.3 }, { x: 11.4, y: 5.3 }];
+  var PATH = [{ x: 5.3, y: 18.4 }, { x: 5.3, y: 14.0 }, { x: 5.3, y: 9.6 }];
   for (var gi = 0; gi < 4; gi++) {
     var counts = [];
     for (var k = 0; k < 4; k++) counts.push(k === gi ? ['infantry', 'infantry', 'infantry'] : []);
@@ -1447,7 +1484,7 @@ function makeArmy(nInf, nArc) {
         if (!g.arrived) early = true; else attackedAfter = true;
       }
       if (!passed) {
-        for (var q = 0; q < g.units.length; q++) if (g.units[q].alive && g.units[q].x > 9.2) passed = true;
+        for (var q = 0; q < g.units.length; q++) if (g.units[q].alive && g.units[q].y < 11.2) passed = true;
       }
       if (arrivedAt === null && g.arrived) arrivedAt = b.time;
       b.events.length = 0;
@@ -1474,7 +1511,7 @@ function makeArmy(nInf, nArc) {
       ba.events.length = 0;
       if (foughtEarly) break;
     }
-    for (var q2 = 0; q2 < ga.units.length; q2++) if (ga.units[q2].alive && ga.units[q2].x > 9.2) farBefore = true;
+    for (var q2 = 0; q2 < ga.units.length; q2++) if (ga.units[q2].alive && ga.units[q2].y < 11.2) farBefore = true;
     ok(foughtEarly, '그룹 ' + (gi + 1) + ' 어택땅: 경로 도중 적과 먼저 교전');
     ok(!farBefore && !ga.arrived, '그룹 ' + (gi + 1) + ' 어택땅: 목적지에 닿기 전에 교전이 시작된다');
   }
@@ -1539,8 +1576,43 @@ function makeArmy(nInf, nArc) {
   eq(Z.migrateSave({ v: 3, gold: 12345, types: ['infantry'], groups: 1, sharedCap: 3, assign: [0] }, { testGold: true }).gold, 12345, 'migrateSave testGold: 많은 자금은 보존');
 })();
 
+/* ── 21. v7: 세로 전장 — 아래에서 출발해 위의 적을 향한다 ── */
+(function () {
+  for (var sid = 1; sid <= 5; sid++) {
+    var st = Z.stageById(sid);
+    eq(st.terrain.length, Z.WORLD.h, sid + '스테이지 지형 행 수 = WORLD.h');
+    ok(st.terrain.every(function (row) { return row.length === Z.WORLD.w; }), sid + '스테이지 지형 열 수 = WORLD.w');
+    var b = Z.createBattle({ stageId: sid, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 3 });
+    var pu = b.units.filter(function (u) { return u.team === 'player'; });
+    var eu = b.units.filter(function (u) { return u.team === 'enemy'; });
+    ok(pu.every(function (u) { return u.y > Z.WORLD.h * 0.6; }), sid + '스테이지 플레이어는 아래(남쪽)에서 스폰');
+    ok(eu.every(function (u) { return u.y < Z.WORLD.h * 0.4; }), sid + '스테이지 적은 위(북쪽)에서 스폰');
+    near(pu[0].facing, -Math.PI / 2, 1e-9, sid + '스테이지 플레이어는 위(-y)를 바라본다');
+    near(eu[0].facing, Math.PI / 2, 1e-9, sid + '스테이지 적은 아래(+y)를 바라본다');
+    // 기본 계획: 플레이어는 위로, 적은 아래로 진행
+    var pp = Z.plansForStage(Z.newSave(), sid)[0];
+    ok(pp.waypoints[pp.waypoints.length - 1].y < pu[0].y, sid + '스테이지 플레이어 기본 경로는 위로 향한다');
+    (st.enemies || []).forEach(function (eg) {
+      var last = eg.waypoints[eg.waypoints.length - 1];
+      ok(!last || last.y >= (eg.spawns ? eg.spawns[0][1] : 0), sid + '스테이지 적 경로는 위로 올라가지 않는다 (' + eg.name + ')');
+    });
+  }
+  // 스폰·경로·지형 좌표가 모두 월드 안에 있다
+  for (var s2 = 1; s2 <= 5; s2++) {
+    var st2 = Z.stageById(s2);
+    var pts2 = [];
+    (st2.playerSpawns || []).forEach(function (p) { pts2.push(p); });
+    (st2.enemies || []).forEach(function (eg) {
+      (eg.spawns || []).forEach(function (p) { pts2.push(p); });
+      (eg.waypoints || []).forEach(function (w) { pts2.push([w.x, w.y]); });
+    });
+    (st2.defaultPlan.waypoints || []).forEach(function (w) { pts2.push([w.x, w.y]); });
+    ok(pts2.every(function (p) { return p[0] > 0 && p[0] < Z.WORLD.w && p[1] > 0 && p[1] < Z.WORLD.h; }), s2 + '스테이지 모든 좌표가 세로 월드 안(0<' + 'x<' + Z.WORLD.w + ', 0<y<' + Z.WORLD.h + ')');
+  }
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v6 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v7 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);

@@ -1,9 +1,10 @@
-/* 제갈량 · ZHUGE v6 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 전장 직접 조작 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v7 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 전장 직접 조작 · 소리 UI · 세이브
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
- *  · v6: 전장 그래픽이 세로 전체 화면(100dvh) — 위엔 최소 상단 바, 아래엔 컴팩트한 플로팅 독만
- *  · 그룹 표식(번호 배지)을 누른 채 끌면 그 그룹의 곡선 경로 그리기 · 톡 누르면 선택 · 두 번 톡 누르면 경로 지우기
- *  · 병사 캐릭터를 끌면 다른 그룹 영역에 놓아 그룹 이동(드래그 앤 드롭)
+ *  · v7: 세로 전장(12×22)을 1:1 정사각 타일(cellSize 하나)로만 그린다 — 가로·세로 배율이 항상 같다
+ *  · 아군은 아래, 적은 위 — 준비 화면의 그룹은 아래에서부터 위로 쌓이고 병사는 가로 줄로 앉는다
+ *  · 그룹 번호 배지는 병사 무리 왼쪽 바깥에 따로 떠 있다 — 배지를 끌면 경로, 병사를 끌면 그룹 이동
+ *  · 배지 톡 = 그룹 선택 · 두 번 톡 = 경로 지우기 · 병사 사이 빈 곳을 끌면 경로도 병사 이동도 일어나지 않는다
  *  · 경로는 처음엔 비어 있음 · 무브는 도착 전까지 적과 싸우지 않음 · 전투 속도(1/2/4×)는 저장되어 유지
  */
 (function () {
@@ -54,8 +55,9 @@
   var lastSplashT = -10;
   var lastHoofT = -10;
   var lastHitSoundT = -10;
-  var view = { w: 360, h: 600, dpr: 1, sx: 22.5, sy: 45, scale: 22.5, padTop: 0, padBottom: 0, terrain: null };
-  var menuView = { w: 360, h: 225, dpr: 1, sx: 22.5, sy: 22.5, scale: 22.5, padTop: 0 };
+  var view = { w: 360, h: 600, dpr: 1, sx: 22.5, sy: 22.5, scale: 22.5, cell: 22.5, ox: 0, oy: 0, padTop: 0, padBottom: 0, terrain: null };
+  var menuView = { w: 360, h: 225, dpr: 1, sx: 22.5, sy: 22.5, scale: 22.5, cell: 22.5, ox: 0, oy: 0, padTop: 0 };
+  var badgeR = 13, glyphR = 8;   // drawGroupBadges가 갱신 — 레이아웃·히트 판정과 같은 값
   var grain = null;
   var lastHudKey = '';
   var menuScene = null;
@@ -164,21 +166,33 @@
     var pads = measurePads(currentScreen === 'battle' ? 'battle' : 'prep');
     view.w = cssW; view.h = cssH; view.dpr = dpr;
     view.padTop = pads.top; view.padBottom = pads.bottom;
-    view.sx = cssW / Z.WORLD.w;                              // 가로: 세계 16칸
-    view.sy = Math.max(10, (cssH - pads.top - pads.bottom) / Z.WORLD.h); // 세로: 상·하단 바 사이 전체 높이
-    view.scale = view.sx;                                    // 스프라이트 크기 기준(정사각 1:1 유지)
+    /* v7: 세로 전장을 1:1 정사각 타일 하나(cell)로만 확대한다.
+     *   cell = min(가로에 12칸이 들어가는 폭, 상·하단 바 사이에 22칸이 들어가는 높이)
+     *   → 타일 픽셀 비율은 언제나 1.000 (가로·세로를 따로 늘리지 않는다) */
+    var availW = cssW - 8;
+    var availH = Math.max(100, cssH - pads.top - pads.bottom);
+    var cell = Math.max(8, Math.floor(Math.min(availW / Z.WORLD.w, availH / Z.WORLD.h)));
+    view.cell = cell; view.scale = cell; view.sx = cell; view.sy = cell;
+    view.ox = Math.round((cssW - cell * Z.WORLD.w) / 2);
+    view.oy = Math.round(pads.top + (availH - cell * Z.WORLD.h) / 2);
+    view.worldW = cell * Z.WORLD.w;
+    view.worldH = cell * Z.WORLD.h;
   }
   function resizeMenu() {
-    var rect = menuCanvas.parentNode.getBoundingClientRect();
+    var wrap = menuCanvas.parentNode;
+    var rect = wrap.getBoundingClientRect();
     if (rect.width < 20) return;
-    var cssW = Math.max(200, Math.round(rect.width));
-    var cssH = Math.round(cssW * (Z.WORLD.h / Z.WORLD.w));
+    var availH = Math.max(150, Math.min(300, Math.round(window.innerHeight * 0.34)));
     var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    var cell = Math.max(8, Math.floor(Math.min((rect.width - 6) / Z.WORLD.w, availH / Z.WORLD.h)));
+    var cssW = cell * Z.WORLD.w, cssH = cell * Z.WORLD.h;
+    menuCanvas.style.width = cssW + 'px';
     menuCanvas.style.height = cssH + 'px';
     menuCanvas.width = Math.round(cssW * dpr);
     menuCanvas.height = Math.round(cssH * dpr);
     menuView.w = cssW; menuView.h = cssH; menuView.dpr = dpr;
-    menuView.sx = cssW / Z.WORLD.w; menuView.sy = cssH / Z.WORLD.h; menuView.scale = menuView.sx; menuView.padTop = 0;
+    menuView.cell = cell; menuView.sx = cell; menuView.sy = cell; menuView.scale = cell;
+    menuView.ox = 0; menuView.oy = 0; menuView.padTop = 0;
   }
   function makeGrain() {
     var g = document.createElement('canvas');
@@ -194,12 +208,12 @@
   }
 
   /* ───────────────────────── 그리기: 지형 ─────────────────────────
-   * v6 좌표계: 가로·세로를 따로 사상한다(세로 전체 화면).
-   *   PX(x) = x × sx · PY(y) = padTop + y × sy — 위치용
-   *   S(v)  = v × scale — 크기용(스프라이트는 가로 기준 정사각 1:1 유지) */
+   * v7 좌표계: 1:1 정사각 타일 — sx === sy === scale === cell, 위치는 ox·oy에서 시작.
+   *   PX(x) = ox + x × cell · PY(y) = oy + y × cell — 위치용
+   *   S(v)  = v × cell — 크기용 */
   function S(v) { return v * view.scale; }
-  function PX(x) { return x * view.sx; }
-  function PY(y) { return (view.padTop || 0) + y * view.sy; }
+  function PX(x) { return (view.ox || 0) + x * view.sx; }
+  function PY(y) { return (view.oy != null ? view.oy : (view.padTop || 0)) + y * view.sy; }
   function hexA(hex, a) {
     var h = String(hex).replace('#', '');
     if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
@@ -225,7 +239,8 @@
 
   function drawTerrain(c, V, terrain, t) {
     var w = V.w, h = V.h;
-    var sx = V.sx || V.scale, sy = V.sy || V.scale, oy = V.padTop || 0;
+    var sx = V.sx || V.scale, sy = V.sy || V.scale;
+    var ox = V.ox || 0, oy = V.oy != null ? V.oy : (V.padTop || 0);
     var g = c.createLinearGradient(0, 0, w * 0.4, h);
     g.addColorStop(0, '#f0e9d9');
     g.addColorStop(0.55, '#eae2cf');
@@ -236,12 +251,12 @@
 
     var mw = Z.WORLD.w * sx, mh = Z.WORLD.h * sy;
 
-    // 얇은 모눈
+    // 얇은 모눈 (정사각 칸)
     c.strokeStyle = 'rgba(96,82,58,0.07)';
     c.lineWidth = 1;
     c.beginPath();
-    for (var col = 1; col < Z.WORLD.w; col++) { c.moveTo(col * sx + 0.5, oy); c.lineTo(col * sx + 0.5, oy + mh); }
-    for (var row = 1; row < Z.WORLD.h; row++) { c.moveTo(0, oy + row * sy + 0.5); c.lineTo(mw, oy + row * sy + 0.5); }
+    for (var col = 1; col < Z.WORLD.w; col++) { c.moveTo(ox + col * sx + 0.5, oy); c.lineTo(ox + col * sx + 0.5, oy + mh); }
+    for (var row = 1; row < Z.WORLD.h; row++) { c.moveTo(ox, oy + row * sy + 0.5); c.lineTo(ox + mw, oy + row * sy + 0.5); }
     c.stroke();
 
     drawRivers(c, V, terrain, t);
@@ -249,17 +264,51 @@
 
     c.strokeStyle = 'rgba(96,80,52,0.28)';
     c.lineWidth = 1.5;
-    c.strokeRect(0.75, oy + 0.75, mw - 1.5, mh - 1.5);
+    c.strokeRect(ox + 0.75, oy + 0.75, mw - 1.5, mh - 1.5);
+  }
+
+  /* 지형 이름표를 패치 가장자리 바깥에 작은 알약 배경으로 — 병사 머리와 겹치지 않는다 */
+  function drawTerrainLabel(c, V, text, color, bg, patch) {
+    var sc = V.scale;
+    var tx = V.sx || sc, ty = V.sy || sc;
+    var ox = V.ox || 0, oy = V.oy != null ? V.oy : (V.padTop || 0);
+    c.save();
+    c.font = '700 ' + Math.max(9, Math.round(sc * 0.36)) + 'px system-ui, sans-serif';
+    c.textBaseline = 'middle';
+    c.textAlign = 'left';
+    var tw = c.measureText(text).width;
+    var padX = Math.max(3, sc * 0.14), hh = Math.max(13, sc * 0.54);
+    var bw = tw + padX * 2;
+    // 패치 오른쪽 아래 가장자리 바깥 (그룹 배지가 왼쪽에 서 있으므로 오른쪽이 덜 가린다)
+    var x0 = ox + (patch.maxC + 1) * tx - bw - sc * 0.10;
+    var yTop = oy + patch.minR * ty;            // 패치 맨 윗줄 윗변
+    var yBot = oy + (patch.maxR + 1) * ty;      // 패치 맨 아랫줄 아랫변
+    if (x0 > ox + Z.WORLD.w * tx - bw - 2) x0 = ox + Z.WORLD.w * tx - bw - 2;
+    if (x0 < ox + 2) x0 = ox + 2;
+    // 기본: 패치 바로 아래 왼쪽 가장자리 밖. 아래 공간이 없으면 패치 위 바깥.
+    var yIn, yMid;
+    if (yBot + hh * 0.5 + 2 <= oy + Z.WORLD.h * ty) { yMid = yBot + hh * 0.5 + 1; yIn = yBot + 1; }
+    else { yMid = Math.max(oy + hh * 0.5 + 1, yTop - hh * 0.5 - 1); yIn = yTop - hh; }
+    roundRect(c, x0, yIn, bw, hh, hh / 2);
+    c.fillStyle = bg; c.fill();
+    c.strokeStyle = hexA(color, 0.28); c.lineWidth = 1; c.stroke();
+    c.fillStyle = color;
+    c.fillText(text, x0 + padX, yMid + 0.5);
+    c.restore();
   }
 
   /* ── 강: 맑은 파란 물길 · 양옆 모래 강둑 · 흘러가는 물결 ── */
   function drawRivers(c, V, terrain, t) {
-    var tx = V.sx || V.scale, ty = V.sy || V.scale, oy = V.padTop || 0, sc = V.scale;
+    var tx = V.sx || V.scale, ty = V.sy || V.scale, sc = V.scale;
+    var ox = V.ox || 0, oy0 = V.oy != null ? V.oy : (V.padTop || 0);
     var tiles = [];
     for (var r = 0; r < Z.WORLD.h; r++) for (var k = 0; k < Z.WORLD.w; k++) {
       if (cellGlyph(terrain, k, r) === '~') tiles.push([k, r]);
     }
     if (!tiles.length) return;
+    c.save();
+    c.translate(ox, oy0);           // 월드 원점으로 이동 — 아래 계산은 모두 월드 기준
+    var oy = 0;
     var i;
     // 물 바탕
     for (i = 0; i < tiles.length; i++) {
@@ -319,25 +368,28 @@
       }
       c.restore();
     }
-    // '강' 캡션은 물 타일 맨 윗줄의 왼쪽에
-    var minC = 99, topR = 99;
-    for (i = 0; i < tiles.length; i++) if (tiles[i][0] < minC) minC = tiles[i][0];
-    for (i = 0; i < tiles.length; i++) if (tiles[i][0] === minC && tiles[i][1] < topR) topR = tiles[i][1];
-    c.save();
-    c.font = '700 ' + Math.max(9, Math.round(sc * 0.40)) + 'px system-ui, sans-serif';
-    c.fillStyle = 'rgba(24,72,104,0.78)';
-    c.textBaseline = 'middle';
-    c.fillText('▼ 강 -10%', minC * tx + sc * 0.12, oy + topR * ty + sc * 0.5);
     c.restore();
+    // '강' 이름표 — 물 패치 바로 아래 왼쪽 가장자리 바깥(공간이 없으면 위) — 병사 머리와 겹치지 않는다
+    var minC = 99, maxC = -1, minR = 99, maxR = -1;
+    for (i = 0; i < tiles.length; i++) {
+      var tc = tiles[i][0], tr = tiles[i][1];
+      if (tc < minC) minC = tc; if (tc > maxC) maxC = tc;
+      if (tr < minR) minR = tr; if (tr > maxR) maxR = tr;
+    }
+    drawTerrainLabel(c, V, '▼ 강 -10%', '#1c5878', 'rgba(228,242,250,0.92)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR });
   }
 
   function isHillGlyph(terrain, k, r) { return cellGlyph(terrain, k, r) === '^'; }
 
   function drawHills(c, V, terrain) {
-    var tx = V.sx || V.scale, ty = V.sy || V.scale, sc = V.scale, oy = V.padTop || 0;
+    var tx = V.sx || V.scale, ty = V.sy || V.scale, sc = V.scale;
+    var ox = V.ox || 0, oy0 = V.oy != null ? V.oy : (V.padTop || 0);
     var tiles = [];
     for (var r = 0; r < Z.WORLD.h; r++) for (var k = 0; k < Z.WORLD.w; k++) if (isHillGlyph(terrain, k, r)) tiles.push([k, r]);
     if (!tiles.length) return;
+    c.save();
+    c.translate(ox, oy0);           // 월드 원점으로 이동
+    var oy = 0;
 
     c.save();
     c.shadowColor = 'rgba(70, 54, 28, 0.34)';
@@ -392,15 +444,13 @@
     }
     c.restore();
 
-    var minC = 99, topR = 99;
-    for (var q = 0; q < tiles.length; q++) if (tiles[q][0] < minC) minC = tiles[q][0];
-    for (var q2 = 0; q2 < tiles.length; q2++) if (tiles[q2][0] === minC && tiles[q2][1] < topR) topR = tiles[q2][1];
-    c.save();
-    c.font = '700 ' + Math.max(9, Math.round(sc * 0.40)) + 'px system-ui, sans-serif';
-    c.fillStyle = 'rgba(92,78,44,0.75)';
-    c.textBaseline = 'middle';
-    c.fillText('▲ 언덕 +10%', minC * tx + sc * 0.14, oy + topR * ty + sc * 0.55);
-    c.restore();
+    var minC = 99, maxC = -1, minR = 99, maxR = -1;
+    for (var q = 0; q < tiles.length; q++) {
+      var qc = tiles[q][0], qr = tiles[q][1];
+      if (qc < minC) minC = qc; if (qc > maxC) maxC = qc;
+      if (qr < minR) minR = qr; if (qr > maxR) maxR = qr;
+    }
+    drawTerrainLabel(c, V, '▲ 언덕 +10%', '#5c4e2c', 'rgba(246,238,214,0.92)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR });
   }
 
   /* ───────────────────────── 그리기: 경로 (자유 곡선 점선 화살표) ───────────────────────── */
@@ -530,12 +580,11 @@
   }
 
   /* ───────────────────────── 그리기: 준비 화면 그룹 영역 · 표식 배지 ───────────────────────── */
-  function badgeRadius() { return Math.max(13, view.scale * 0.68); }
+  function badgeRadius() { return Math.max(13, view.scale * 0.66); }
+  /* v7: 그룹 영역은 병사 상자만 (번호 배지는 그 왼쪽 바깥 — 떨어뜨리기 목표에서는 뺀다) */
   function prepZonePx(a) {
     var x0 = PX(a.left) - PX(0.46), x1 = PX(a.right) + PX(0.46);
-    var y0 = PY(a.top - 0.26), y1 = PY(a.bottom + 0.32);
-    var bx = PX(a.badgeX), by = PY(a.badgeY), br = badgeRadius() + 4;
-    x0 = Math.min(x0, bx - br); y0 = Math.min(y0, by - br);
+    var y0 = PY(a.top - 0.70), y1 = PY(a.bottom + 0.22);
     return { x0: x0, y0: y0, x1: x1, y1: y1 };
   }
   function drawGroupZones() {
@@ -619,6 +668,7 @@
   function drawGroupBadges() {
     if (!scene) return;
     var bR = badgeRadius();
+    badgeR = bR;
     var plans = getPlans();
     for (var gi = 0; gi < save.groups; gi++) {
       var a = prepAnchors[gi];
@@ -643,11 +693,12 @@
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(gi + 1), bx, by + 0.5);
       ctx.restore();
-      // 모드 글리프(⚔ 어택땅 / → 무브) — 배지 오른쪽 아래에
-      drawModeGlyph(bx + rr * 0.86, by + rr * 0.86, Math.max(8, rr * 0.56), isMove, isMove ? '#2e7a6e' : '#3b4f86');
+      // 모드 글리프(⚔ 어택땅 / → 무브) — 병사 무리 반대쪽(배지 왼쪽 아래 모서리)에 붙인다
+      glyphR = Math.max(8, rr * 0.56);
+      drawModeGlyph(bx - rr * 0.80, by + rr * 0.80, glyphR, isMove, isMove ? '#2e7a6e' : '#3b4f86');
     }
   }
-  /* 전투 중 그룹 번호 배지(살아 있는 병사 무게중심 위) + 모드 글리프 */
+  /* 전투 중 그룹 번호 배지(살아 있는 병사 무리 위쪽 — 적 쪽) + 모드 글리프 */
   function drawBattleBadges() {
     if (!battle || !battle.groups) return;
     var bR = Math.max(9, view.scale * 0.44);
@@ -662,7 +713,7 @@
         if (u.y < topY) topY = u.y;
       }
       if (!c) continue;
-      var ax = sx / c, ay = Math.max(0.25, Math.min(sy / c, topY) - 0.42);
+      var ax = sx / c, ay = Math.max(0.3, Math.min(sy / c, topY) - 0.92);
       var bx = PX(ax), by = PY(ay);
       var col = GROUP_COLORS[g.index % GROUP_COLORS.length];
       ctx.save();
@@ -675,7 +726,7 @@
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(g.index + 1), bx, by + 0.5);
       ctx.restore();
-      drawModeGlyph(bx + bR * 0.95, by + bR * 0.75, Math.max(6.5, bR * 0.62), g.order === 'move', g.order === 'move' ? '#2e7a6e' : (g.order === 'free' ? '#a2483a' : '#3b4f86'));
+      drawModeGlyph(bx - bR * 0.92, by + bR * 0.62, Math.max(6.5, bR * 0.62), g.order === 'move', g.order === 'move' ? '#2e7a6e' : (g.order === 'free' ? '#a2483a' : '#3b4f86'));
     }
   }
 
@@ -702,8 +753,8 @@
     var isArch = u.type === 'archer';
     var isCav = u.type === 'cavalry';
 
-    var px = u.x * (V.sx != null ? V.sx : sc);
-    var py = (V.padTop || 0) + u.y * (V.sy != null ? V.sy : sc) + r * 0.42;
+    var px = (V.ox || 0) + u.x * (V.sx != null ? V.sx : sc);
+    var py = (V.oy != null ? V.oy : (V.padTop || 0)) + u.y * (V.sy != null ? V.sy : sc) + r * 0.42;
     var fade = 1, rot = 0, scale = 1;
     if (isDead) {
       var dp = Math.min(1, u.deathT / 0.6);
@@ -1156,7 +1207,8 @@
     dead.sort(function (a, b) { return a.y - b.y; });
     alive.sort(function (a, b) { return a.y - b.y || a.id - b.id; });
     for (var d = 0; d < dead.length; d++) drawChibi(ctx, view, dead[d], t, true, scene.terrain, { badges: false });
-    for (var a = 0; a < alive.length; a++) drawChibi(ctx, view, alive[a], t, false, scene.terrain, { badges: true, dim: !!alive[a].dragging });
+    var prepMode = currentScreen === 'prep';
+    for (var a = 0; a < alive.length; a++) drawChibi(ctx, view, alive[a], t, false, scene.terrain, { badges: !prepMode, hp: !prepMode, dim: !!alive[a].dragging });
   }
 
   /* ───────────────────────── 그리기: 화살 투사체 ───────────────────────── */
@@ -1356,23 +1408,23 @@
     drawFx(clock);
   }
 
-  /* ───────────────────────── 메뉴 미리보기 씬 ───────────────────────── */
+  /* ───────────────────────── 메뉴 미리보기 씬 (v7 세로 12×22) ───────────────────────── */
   function buildMenuScene() {
-    var terrain = Z.buildTerrain([{ x0: 1, x1: 5, y0: 6, y1: 8 }], [{ x0: 11, x1: 13, y0: 0, y1: 10 }]);
+    var terrain = Z.buildTerrain([{ x0: 0, x1: 3, y0: 13, y1: 16 }], [{ x0: 10, x1: 12, y0: 0, y1: 22 }]);
     function mk(id, team, type, x, y, facing, gi, moving) {
       return { id: id, team: team, type: type, x: x, y: y, hx: x, facing: facing, groupIndex: gi, moving: !!moving, swing: -1, flash: 0, kick: 0, hp: 10, maxHp: 10, alive: true, deathT: 0 };
     }
     menuScene = {
       terrain: terrain,
       units: [
-        mk(1, 'player', 'infantry', 4.5, 5.05, 0.05, 0, false),
-        mk(2, 'player', 'infantry', 4.2, 5.75, 0.0, 0, false),
-        mk(3, 'player', 'archer', 3.35, 4.7, 0.0, 0, false),
-        mk(4, 'player', 'archer', 3.45, 6.05, 0.0, 1, false),
-        mk(5, 'enemy', 'infantry', 8.9, 5.25, Math.PI, 0, true),
-        mk(6, 'enemy', 'archer', 10.1, 4.15, Math.PI, 0, false),
-        mk(7, 'player', 'cavalry', 5.75, 6.15, 0.0, 0, true),
-        mk(8, 'enemy', 'cavalry', 10.85, 5.95, Math.PI, 0, false)
+        mk(1, 'player', 'infantry', 3.9, 11.05, 0.05, 0, false),
+        mk(2, 'player', 'infantry', 3.6, 11.75, 0.0, 0, false),
+        mk(3, 'player', 'archer', 2.75, 10.7, 0.0, 0, false),
+        mk(4, 'player', 'archer', 2.85, 12.05, 0.0, 1, false),
+        mk(5, 'enemy', 'infantry', 8.3, 11.25, Math.PI, 0, true),
+        mk(6, 'enemy', 'archer', 9.5, 10.15, Math.PI, 0, false),
+        mk(7, 'player', 'cavalry', 5.15, 12.15, 0.0, 0, true),
+        mk(8, 'enemy', 'cavalry', 9.6, 11.95, Math.PI, 0, false)
       ],
       arrows: [],
       cycle: 0.35,     // 첫 발사까지 남은 시간
@@ -1385,7 +1437,7 @@
     var archer = ms.units[2];
     var target = ms.units[4];
     // 적 보병이 천천히 앞뒤로 오간다
-    target.x = 8.9 + Math.sin(clock * 0.5) * 0.55;
+    target.x = 8.3 + Math.sin(clock * 0.5) * 0.55;
     ms.cycle -= dt;
     if (ms.cycle <= 0) {
       ms.cycle = 2.3;
@@ -1396,7 +1448,7 @@
       archer.swing += dt;
       if (ms.pendingShot && archer.swing >= 0.22) {
         ms.pendingShot = false;
-        var sx = 0.32 * 0 + 3.35 + 0.9, sy = 4.7 - 0.35;
+        var sx = 2.75 + 0.9, sy = 10.7 - 0.35;
         ms.arrows.push({ x: sx, y: sy, tx: target.x - 0.15, ty: target.y - 0.15, t: 0, dur: 0.55, sx: sx, sy: sy });
       }
       if (archer.swing > Z.SWING_TIME) archer.swing = -1;
@@ -1721,7 +1773,10 @@
     btn.setAttribute('aria-label', '그룹 ' + (selGroup + 1) + ' 방침 ' + (isMove ? '무브' : '어택땅') + ' · 눌러서 바꾸기');
   }
 
-  /* ───────────────────────── v6: 준비 화면 배치 (그룹별 병사 무리 + 표식 배지) ───────────────────────── */
+  /* ───────────────────────── v7: 준비 화면 배치 (세로 — 아래 그룹부터 위로 쌓고, 병사는 가로 줄) ─────────────────────────
+   *  · 그룹 1이 맨 아래, 그룹 2·3·4는 그 위 — 병사 상자(가로 최대 4명)가 서로 겹치지 않게 쌓는다.
+   *  · 번호 배지는 병사 상자 왼쪽 바깥(상자 왼쪽 끝에서 badgeDX 타일 떨어짐) — 병사 그림과 절대 겹치지 않는다.
+   *  · 상자 높이·패딩은 그리기 상수(스프라이트 머리 0.63칸·발끝 0.12칸·기병 꼬리 0.44칸)와 맞춰 두었다. */
   function prepLayout() {
     prepAnchors = [];
     prepUid = {};
@@ -1747,46 +1802,50 @@
       var us = byGroup[gi2];
       for (var q = 0; q < us.length && q < idxs.length; q++) prepUid[us[q].id] = idxs[q];
     }
-    var bandH = Z.WORLD.h / g;
-    var SXW = 0.68, SYW = g >= 4 ? 0.40 : 0.46;
-    var anchorX = 2.25;
+    var SXW = 1.0, SYW = 0.92;                       // 병사 간격(타일) — 스프라이트가 서로 닿지 않는 칸
+    var cx = Z.WORLD.w / 2;                           // 그룹 가로 중심 = 전장 한가운데
+    var bRad = badgeRadius();
+    var selRing = 4.5;                                // 선택 고리(px) — 배지 최대 바깥 반지름에 포함
+    var bOutTiles = (bRad * 1.14 + selRing) / view.scale;
+    var spriteLeft = 0.44;                            // 유닛 그림이 앵커 왼쪽으로 튀어나오는 최대(기병 꼬리)
+    var gapX = 0.14;                                  // 배지와 병사 그림 사이 틈(타일)
+    var badgeDX = spriteLeft + gapX + bOutTiles;      // 상자 왼쪽 끝 → 배지 중심
+    var cursor = Z.WORLD.h - 2.5;                     // 맨 아래 그룹의 맨 아랫줄 앵커 y (하단 도크 위)
     for (var g3 = 0; g3 < g; g3++) {
       var units = byGroup[g3];
       var n = units.length;
-      var ay = bandH * (g3 + 0.5);
-      ay = Math.max(0.80, Math.min(Z.WORLD.h - 0.80, ay));
-      var cols = n <= 3 ? 1 : (n <= 6 ? 2 : 3);
-      var rows = Math.max(1, Math.ceil(n / cols));
-      var left = anchorX - (cols - 1) * SXW / 2;
-      var top = ay - (rows - 1) * SYW / 2;
-      var badgeY = top - 0.56;
-      if (badgeY < 0.16) { var shift = 0.16 - badgeY; top += shift; badgeY = 0.16; }
+      var cols = n <= 0 ? 1 : (n <= 4 ? n : 4);
+      var rows = Math.max(1, Math.ceil(Math.max(1, n) / cols));
+      var width = (cols - 1) * SXW;
+      var left = cx - width / 2, right = cx + width / 2;
+      var bottom = cursor;
+      var top = bottom - (rows - 1) * SYW;
       for (var q2 = 0; q2 < n; q2++) {
         var c = q2 % cols, r2 = Math.floor(q2 / cols);
         var ux = left + c * SXW, uy = top + r2 * SYW;
         units[q2].x = ux; units[q2].y = uy;
-        units[q2].facing = 0;
+        units[q2].facing = -Math.PI / 2;   // 위(적 쪽)를 바라본다
         units[q2].slotX = ux; units[q2].slotY = uy;
       }
       prepAnchors.push({
-        x: anchorX, y: ay,
-        left: left, right: left + (cols - 1) * SXW,
-        top: top, bottom: top + (rows - 1) * SYW,
-        badgeX: Math.max(0.42, left - 0.30),
-        badgeY: badgeY,
+        x: cx, y: (top + bottom) / 2,
+        left: left, right: right, top: top, bottom: bottom,
+        badgeX: left - badgeDX, badgeY: (top + bottom) / 2,
         empty: n === 0, cols: cols, rows: rows
       });
+      // 다음 그룹(위)의 맨 아랫줄과 이 그룹 맨 윗줄 사이: 병사 머리(0.63칸) + 배지 지름(1.7칸)이 서로 닿지 않을 만큼
+      cursor = top - 1.78;
     }
   }
 
-  /* ───────────────────────── v6: 전장 직접 조작 — 좌표 변환 · 히트 판정 ───────────────────────── */
+  /* ───────────────────────── v7: 전장 직접 조작 — 좌표 변환 · 히트 판정 ───────────────────────── */
   function canvasPoint(ev) {
     var rect = cv.getBoundingClientRect();
     return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
   }
   function pointToWorld(px, py) {
-    var x = px / view.sx;
-    var y = (py - (view.padTop || 0)) / view.sy;
+    var x = (px - (view.ox || 0)) / view.sx;
+    var y = (py - (view.oy != null ? view.oy : (view.padTop || 0))) / view.sy;
     return {
       x: Math.max(0.45, Math.min(Z.WORLD.w - 0.45, x)),
       y: Math.max(0.45, Math.min(Z.WORLD.h - 0.45, y))
@@ -1811,29 +1870,30 @@
     }
     return bestD <= 26 ? best : -1;
   }
-  /* 손가락 위치 판정: ① 그룹 배지 ② 병사 캐릭터 ③ 그룹 영역(고리 안 빈 곳) */
+  /* 손가락 위치 판정: ① 그룹 번호 배지(넉넉한 원형 히트) ② 병사 스프라이트 ③ 그룹 상자 안 빈 곳(탭 선택만)
+   *  → 배지를 끌면 경로, 병사를 끌면 그룹 이동, 빈 곳 끌기는 아무것도 하지 않는다 */
   function prepHit(px, py) {
     if (!scene) return null;
     var i;
-    var bR = badgeRadius() + 4;
+    var bHit = badgeRadius() * 1.14 + 6;
     for (i = 0; i < save.groups; i++) {
       var a = prepAnchors[i];
       if (!a) continue;
-      if (dist2(px, py, PX(a.badgeX), PY(a.badgeY)) <= bR * bR) return { kind: 'group', group: i, onBadge: true };
+      if (dist2(px, py, PX(a.badgeX), PY(a.badgeY)) <= bHit * bHit) return { kind: 'group', group: i, onBadge: true };
     }
     var r = spriteRadius(view);
-    var hitR = Math.max(16, r * 2.0);
+    var hitR = Math.max(15, r * 1.8);
     var best = null, bestD = hitR * hitR;
     for (i = 0; i < scene.units.length; i++) {
       var u = scene.units[i];
       if (u.team !== 'player' || !u.alive || u.dragging) continue;
-      var ux = PX(u.x), uy = PY(u.y) - r * 0.55;
+      var ux = PX(u.x), uy = PY(u.y) - r * 0.62;
       var d = dist2(px, py, ux, uy);
       if (d < bestD && prepUid[u.id] != null) { bestD = d; best = u; }
     }
     if (best) return { kind: 'unit', uid: prepUid[best.id], fromGroup: best.groupIndex, unit: best };
     for (i = 0; i < save.groups; i++) {
-      if (prepZoneDistance(px, py, i) <= 0) return { kind: 'group', group: i, onBadge: false };
+      if (prepZoneDistance(px, py, i) <= 0) return { kind: 'zone', group: i };
     }
     return null;
   }
@@ -1929,9 +1989,15 @@
         kind: 'unit', pointerId: ev.pointerId, uid: hit.uid, fromGroup: hit.fromGroup, unit: hit.unit,
         sx: pt.x, sy: pt.y, x: pt.x, y: pt.y, sxClient: ev.clientX, active: false, ghost: null, hover: -1
       };
-    } else {
+    } else if (hit.kind === 'zone') {
+      // 병사 상자 안 빈 곳: 탭 선택만 — 경로 그리기·병사 이동 어느 쪽도 가로채지 않는다
       selectGroup(hit.group);
-      touch = { kind: 'path', pointerId: ev.pointerId, group: hit.group, sx: pt.x, sy: pt.y, raw: [pointToWorld(pt.x, pt.y)], moved: false, onBadge: !!hit.onBadge };
+      touch = { kind: 'zone', pointerId: ev.pointerId, group: hit.group, sx: pt.x, sy: pt.y };
+      pathDraw = null;
+    } else {
+      // 그룹 번호 배지: 끌면 그 그룹의 경로 그리기 · 톡 = 선택 · 두 번 톡 = 경로 지우기
+      selectGroup(hit.group);
+      touch = { kind: 'path', pointerId: ev.pointerId, group: hit.group, sx: pt.x, sy: pt.y, raw: [pointToWorld(pt.x, pt.y)], moved: false, onBadge: true };
       pathDraw = touch;
     }
     try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
@@ -1940,6 +2006,7 @@
   function onFieldMove(ev) {
     if (!touch || ev.pointerId !== touch.pointerId) return;
     var pt = canvasPoint(ev);
+    if (touch.kind === 'zone') return; // 빈 곳 끌기 — 아무 일도 하지 않는다
     if (touch.kind === 'unit') {
       touch.x = pt.x; touch.y = pt.y;
       if (!touch.active) {
@@ -1966,17 +2033,18 @@
     touch = null;
     if (t.kind === 'path' && pathDraw === t) pathDraw = null;
     try { cv.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    if (t.kind === 'zone') return;      // 빈 곳 탭 — 선택은 이미 done
     if (t.kind === 'unit') {
       if (t.active) { endUnitDrag(t); return; }
       // 병사를 톡 — 그 병사의 그룹 선택
       selectGroup(t.fromGroup);
       return;
     }
-    // 경로 그리기 / 탭
+    // 경로 그리기 / 배지 탭
     var total = pathLength(t.raw);
     if (!t.moved || t.raw.length < 2 || total < 0.35) {
       var now = (window.performance && performance.now) ? performance.now() : Date.now();
-      if (lastBadgeTap.group === t.group && now - lastBadgeTap.t < 420) {
+      if (lastBadgeTap.group === t.group && now - lastBadgeTap.t < 400) {
         clearGroupPath(t.group);
         lastBadgeTap = { group: -1, t: 0 };
       } else {
@@ -2434,7 +2502,7 @@
           screen: currentScreen, save: save, settings: settings, curStage: curStage, selGroup: selGroup,
           battle: battle, scene: scene, view: view, speed: speed, paused: paused,
           pathDraw: pathDraw ? { group: pathDraw.group, raw: pathDraw.raw.length } : null, touch: touch ? touch.kind : null,
-          pathBurst: !!pathBurst, anchors: prepAnchors, prepUid: prepUid,
+          pathBurst: !!pathBurst, anchors: prepAnchors, prepUid: prepUid, badgeR: badgeRadius(), glyphR: glyphR,
           battleLog: battle && battle.__log ? battle.__log : null,
           sound: Snd.getSettings(), soundTrack: Snd.getTrack(), soundUnlocked: Snd.isUnlocked(),
           fxCount: fx.length

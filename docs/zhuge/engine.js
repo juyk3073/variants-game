@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v6 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v7 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
@@ -16,6 +16,10 @@
  *      (행군할 곳이 없으니 사거리 안의 적만 응전, 추격 없음).
  *      경로는 처음에 비어 있다 — initialPlans(save) = [{order:'attack', waypoints: []}] × 그룹 수.
  *  · v6 시험 빌드 자금: TEST_BUILD_GOLD(9999) · TEST_GOLD_FLOOR(5000) — 되돌리려면 TEST_BUILD_GOLD = 0
+ *  · v7: 세로 전장 — WORLD 12×22 (가로 < 세로). 아군은 아래(남쪽)에서 위(북쪽)를 향해,
+ *      적은 위(북쪽)에서 아래로 내려온다. 1:1 정사각 타일(화면의 cellSize 하나로만 확대).
+ *      경로·지형·스폰·기본 계획을 세로 구도로 다시 설계하고, v6 이전 세로 아님 세이브의 경로는
+ *      1회 비운다(v7Vertical 표시, 방침·병사·자금·스테이지 열림은 유지).
  *  · 경로: 자유 곡선(raw 포인터 좌표) → resamplePath()로 등간격·스무딩된 웨이포인트 배열
  *  · 편성: 모든 그룹이 같은 정원(sharedCap)을 쓴다 · 병사 랜덤 추가(보병·궁수·기병 1:1:1)
  *  · 진형: 앞줄 보병 · 가운데 기병 · 뒷줄 궁수 (computeSlots)
@@ -27,7 +31,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var WORLD = { w: 16, h: 10 };
+  /* v7 세로 전장 — 가로 12칸 < 세로 22칸. 화면에서는 이 격자를 1:1 정사각 타일로만 그린다. */
+  var WORLD = { w: 12, h: 22, vertical: true };
 
   /* ── 지형 표 ─────────────────────────────────────────────
    * 새 지형(숲·늪·다리·성벽)은 여기에 한 줄 추가하면 된다.
@@ -154,7 +159,7 @@
     };
   }
 
-  /* ── 지형 만들기: 언덕·강 사각형 목록 → 16×10 글자 지도 ──
+  /* ── 지형 만들기: 언덕·강 사각형 목록 → 12×22 글자 지도 ──
    * 겹침 우선순위: hill > river > flat
    */
   function inRects(rects, c, r) {
@@ -179,9 +184,10 @@
   }
 
   /* ═════════════════════════════════════════════════════════
-   *  스테이지 5개 (v5 — 기병 등장 + 상성 삼각형)
+   *  스테이지 5개 (v7 — 세로 전장: 아군 아래, 적 위)
    *   1 평지 입문 · 2 중앙 언덕 · 3 강가 우회 · 4 적 언덕 매복 · 5 강 건너 방어전
-   *   3·5스테이지에 강 — 강을 건너는 적은 모든 능력 -10%, 받는 피해 +10%
+   *   플레이어는 아래쪽(남쪽)에서 위(북쪽)를 향해, 적은 위쪽(북쪽)에서 아래로 내려온다.
+   *   3·5스테이지에 강(가로 띠) — 강을 건너는 적은 모든 능력 -10%, 받는 피해 +10%
    *   2스테이지부터 적 기병이 섞여 들어와 세 병과를 모두 만난다. 적 구성은
    *   '같은 수·평지' 상성(보 > 기 > 궁 > 보)과 자연 편성(보병3 + 랜덤 1:1:1) 시뮬레이션으로 정했다
    *   v3: 홀드 제거 — 적도 홀드 없이 어택땅/무브로만 움직인다
@@ -190,72 +196,72 @@
     {
       id: 1,
       name: '평지 3 vs 3',
-      sub: '기본기 — 경로를 그리고 어택땅',
+      sub: '기본기 — 아래에서 출발해 위의 적을 향해 경로를 그리고 어택땅',
       hills: [], rivers: [],
-      playerSpawns: [[1.9, 4.4], [1.9, 5.0], [1.9, 5.6], [1.9, 3.8], [1.9, 6.2], [1.9, 3.2], [1.9, 6.8], [1.9, 2.6], [1.9, 7.4], [1.9, 8.0]],
-      defaultPlan: { order: 'attack', waypoints: [{ x: 12.6, y: 5.0 }] },
+      playerSpawns: [[5.1, 19.4], [6.0, 19.4], [6.9, 19.4], [5.1, 20.2], [6.0, 20.2], [6.9, 20.2], [4.2, 19.4], [7.8, 19.4], [4.2, 20.2], [7.8, 20.2], [3.3, 19.4], [8.7, 19.4], [3.3, 20.2], [8.7, 20.2], [5.1, 21.0], [6.0, 21.0], [6.9, 21.0], [4.2, 21.0], [7.8, 21.0]],
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 3.6 }] },
       enemies: [
-        { name: '보초 부대', count: 3, spawns: [[13.2, 4.4], [13.2, 5.0], [13.2, 5.6], [13.2, 3.8], [13.2, 6.2], [13.2, 3.2], [13.2, 6.8], [13.2, 2.6]], order: 'attack', waypoints: [{ x: 7.5, y: 5.0 }, { x: 2.4, y: 5.0 }] }
+        { name: '보초 부대', count: 3, spawns: [[5.1, 2.4], [6.0, 2.4], [6.9, 2.4], [5.1, 3.2], [6.0, 3.2], [6.9, 3.2], [4.2, 2.4], [7.8, 2.4]], order: 'attack', waypoints: [{ x: 6.0, y: 10.9 }, { x: 6.0, y: 18.9 }] }
       ],
       reward: 40, repeat: 10,
-      hint: '지도에 손가락으로 경로를 그린 뒤 [어택땅]으로 [전투 시작]. 상성은 보병 ▶ 기병 ▶ 궁수 ▶ 보병 — 같은 수로 붙으면 유리한 병과가 앞서요. 시작 보병 3명은 적 보병과 동등해요.'
+      hint: '아래쪽에 아군, 위쪽에 적이 있어요. 지도에 손가락으로 위쪽을 향하는 경로를 그린 뒤 [어택땅]으로 출격하세요. 상성은 보병 ▶ 기병 ▶ 궁수 ▶ 보병 — 같은 수로 붙으면 유리한 병과가 앞서요. 시작 보병 3명은 적 보병과 동등해요.'
     },
     {
       id: 2,
       name: '중앙 언덕',
-      sub: '능선을 먼저 차지 — 기병 첫 등장',
-      hills: [{ x0: 3, x1: 13, y0: 4, y1: 5 }], rivers: [],
-      playerSpawns: [[1.8, 7.2], [1.8, 7.8], [1.8, 8.4], [1.8, 6.6], [1.8, 9.0], [1.8, 6.0], [1.8, 9.4], [2.4, 7.5], [2.4, 8.7], [1.8, 5.4]],
-      defaultPlan: { order: 'attack', waypoints: [{ x: 4.2, y: 6.2 }, { x: 7.5, y: 4.5 }] },
+      sub: '가운데 능선을 먼저 차지 — 기병 첫 등장',
+      hills: [{ x0: 1, x1: 11, y0: 11, y1: 13 }], rivers: [],
+      playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 16.4 }, { x: 6.0, y: 11.8 }] },
       enemies: [
-        { name: '적 본대', units: ['infantry', 'infantry', 'infantry', 'cavalry'], spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', waypoints: [{ x: 2.2, y: 7.8 }] }
+        { name: '적 본대', units: ['infantry', 'infantry', 'infantry', 'cavalry'], spawns: [[5.1, 2.7], [6.0, 2.7], [6.9, 2.7], [6.0, 3.9], [4.2, 2.7], [7.8, 2.7], [4.2, 3.9], [7.8, 3.9]], order: 'attack', waypoints: [{ x: 6.0, y: 19.0 }] }
       ],
       reward: 55, repeat: 10,
-      hint: '적 기병은 빠르게 달려오지만 우리 보병이 기병에게 강해요. 적은 평지로 다가와요 — 능선 한가운데로 경로를 그려 먼저 올라가 받아 치면 유리해요.'
+      hint: '적 기병은 빠르게 내려오지만 우리 보병이 기병에게 강해요. 적은 평지로 내려와요 — 가운데 능선으로 경로를 그려 먼저 올라가 받아 치면 유리해요.'
     },
     {
       id: 3,
       name: '강가 우회',
-      sub: '강을 건너오는 적을 언덕에서 맞이하기',
-      hills: [{ x0: 3, x1: 7, y0: 4, y1: 5 }],
-      rivers: [{ x0: 7, x1: 9, y0: 1, y1: 9 }],
-      playerSpawns: [[1.8, 7.8], [1.8, 8.4], [1.8, 9.0], [1.8, 7.2], [1.8, 9.6], [1.8, 6.6], [2.4, 8.1], [2.4, 8.7], [1.8, 6.0], [2.6, 9.2]],
-      defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 6.4 }, { x: 5.6, y: 4.5 }] },
+      sub: '강을 건너 내려오는 적을 언덕에서 맞이하기',
+      hills: [{ x0: 1, x1: 5, y0: 15, y1: 17 }],
+      rivers: [{ x0: 0, x1: 12, y0: 8, y1: 10 }],
+      playerSpawns: [[3.0, 19.6], [3.6, 19.6], [4.2, 19.6], [3.0, 20.4], [3.6, 20.4], [4.2, 20.4], [2.4, 19.4], [4.8, 19.4], [3.3, 18.8], [3.9, 18.8]],
+      defaultPlan: { order: 'attack', waypoints: [{ x: 3.2, y: 17.4 }, { x: 3.0, y: 16.0 }] },
       enemies: [
-        { name: '적 추격대', units: ['infantry', 'infantry', 'cavalry', 'cavalry'], spawns: [[13.8, 7.6], [13.8, 8.2], [13.8, 8.8], [13.8, 9.4], [13.8, 7.0], [13.8, 9.7], [14.4, 8.2], [14.4, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] },
-        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[14.6, 8.2], [14.6, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] }
+        { name: '적 추격대', units: ['infantry', 'infantry', 'cavalry', 'cavalry'], spawns: [[7.8, 2.8], [8.7, 2.8], [9.6, 2.8], [8.7, 4.0], [7.8, 4.0], [9.6, 4.0], [6.9, 2.8], [10.5, 2.8]], order: 'attack', waypoints: [{ x: 8.8, y: 7.4 }, { x: 8.8, y: 12.8 }, { x: 3.4, y: 17.2 }] },
+        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[9.6, 1.7], [8.7, 1.7]], order: 'attack', waypoints: [{ x: 8.8, y: 7.4 }, { x: 8.8, y: 12.8 }, { x: 3.4, y: 17.2 }] }
       ],
       reward: 65, repeat: 10,
-      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 적 기병은 우리 궁수를 노리고, 적 궁수는 우리 보병을 노려요 — 궁수와 보병으로 받아 치고, 언덕(왼쪽 위)으로 경로를 그려 먼저 자리 잡으세요.'
+      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 적은 강을 오른편으로 건너 내려와요 — 궁수와 보병으로 받아 치고, 왼쪽 언덕으로 경로를 그려 먼저 자리 잡으세요.'
     },
     {
       id: 4,
       name: '적 언덕 매복',
-      sub: '적이 능선을 차지했다 — 병력을 키워 공략',
-      hills: [{ x0: 6, x1: 13, y0: 3, y1: 4 }], rivers: [],
-      playerSpawns: [[1.7, 4.8], [1.7, 5.4], [1.7, 6.0], [1.7, 4.2], [1.7, 6.6], [1.7, 3.6], [1.7, 7.2], [1.7, 3.0], [2.3, 5.1], [1.7, 7.8]],
-      defaultPlan: { order: 'attack', waypoints: [{ x: 9.2, y: 3.5 }] },
+      sub: '적이 위쪽 능선을 차지했다 — 병력을 키워 공략',
+      hills: [{ x0: 1, x1: 11, y0: 6, y1: 8 }], rivers: [],
+      playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 7.0 }] },
       enemies: [
-        { name: '언덕 수비대', units: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'cavalry', 'cavalry'], spawns: [[6.85, 3.5], [7.4, 3.5], [7.95, 3.5], [8.5, 3.5], [9.05, 3.5], [9.6, 3.5], [10.15, 3.5], [10.7, 3.5], [11.25, 3.5], [11.8, 3.5], [12.35, 3.5]], order: 'attack', waypoints: [{ x: 10.2, y: 3.5 }] },
-        { name: '언덕 궁수', count: 1, unit: 'archer', spawns: [[11.4, 3.5], [12.0, 3.5], [12.5, 3.5]], order: 'attack', waypoints: [{ x: 11.1, y: 3.5 }] }
+        { name: '언덕 수비대', units: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'cavalry', 'cavalry'], spawns: [[1.4, 7.2], [2.36, 7.2], [3.32, 7.2], [4.28, 7.2], [5.24, 7.2], [6.2, 7.2], [7.16, 7.2], [8.12, 7.2], [9.08, 7.2], [10.04, 7.2], [11.0, 7.2]], order: 'attack', waypoints: [{ x: 6.0, y: 7.2 }] },
+        { name: '언덕 궁수', count: 1, unit: 'archer', spawns: [[8.2, 6.5], [9.2, 6.5], [10.2, 6.5]], order: 'attack', waypoints: [{ x: 8.2, y: 6.5 }] }
       ],
       reward: 80, repeat: 10,
-      hint: '능선 위 적은 강해요. 기병은 궁수를, 궁수는 보병을, 보병은 기병을 이겨요. 병사를 더 뽑고, 기병으로 적 궁수를 끊고 궁수로 적 보병을 깎으면 능선도 넘을 수 있어요.'
+      hint: '위쪽 능선 위 적은 강해요. 기병은 궁수를, 궁수는 보병을, 보병은 기병을 이겨요. 병사를 더 뽑고, 기병으로 적 궁수를 끊고 궁수로 적 보병을 깎으면 능선도 넘을 수 있어요.'
     },
     {
       id: 5,
       name: '강 건너 방어전',
       sub: '강과 언덕을 등지고 수적 열세 막아 내기',
-      hills: [{ x0: 4, x1: 8, y0: 4, y1: 6 }],
-      rivers: [{ x0: 8, x1: 10, y0: 0, y1: 10 }],
-      playerSpawns: [[1.6, 7.0], [1.6, 7.6], [1.6, 8.2], [1.6, 6.4], [1.6, 8.8], [1.6, 5.8], [1.6, 9.4], [2.2, 7.3], [2.2, 8.5], [1.6, 9.9]],
-      defaultPlan: { order: 'attack', waypoints: [{ x: 3.6, y: 6.2 }, { x: 6.0, y: 4.5 }] },
+      hills: [{ x0: 2, x1: 6, y0: 12, y1: 14 }],
+      rivers: [{ x0: 0, x1: 12, y0: 10, y1: 12 }],
+      playerSpawns: [[3.2, 19.6], [3.8, 19.6], [4.4, 19.6], [3.2, 20.4], [3.8, 20.4], [4.4, 20.4], [2.6, 19.4], [5.0, 19.4], [3.5, 18.8], [4.1, 18.8], [2.6, 20.6], [5.0, 20.6], [5.6, 19.8], [6.2, 20.6], [2.8, 21.2], [3.8, 21.2], [5.0, 21.2], [6.8, 19.8], [7.4, 20.6]],
+      defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 16.0 }, { x: 4.0, y: 13.0 }] },
       enemies: [
-        { name: '적 대군', units: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'cavalry', 'cavalry', 'cavalry'], spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9], [14.8, 7.2]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] },
-        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[14.6, 4.6], [14.6, 5.2]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] }
+        { name: '적 대군', units: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'cavalry', 'cavalry', 'cavalry'], spawns: [[5.1, 2.8], [6.0, 2.8], [6.9, 2.8], [5.1, 3.9], [6.0, 3.9], [6.9, 3.9], [5.1, 4.9], [6.0, 4.9], [6.9, 4.9]], order: 'attack', waypoints: [{ x: 6.4, y: 9.0 }, { x: 5.4, y: 12.5 }] },
+        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[5.1, 1.8], [6.9, 1.8]], order: 'attack', waypoints: [{ x: 6.4, y: 9.0 }, { x: 5.4, y: 12.5 }] }
       ],
       reward: 100, repeat: 10,
-      hint: '강둑 언덕으로 가는 경로를 [어택땅]으로 그리세요. 가는 길에 가까운 적과는 싸우면서 나아가고, 적은 강을 건너느라 10% 약해져요. 보병으로 적 기병을 막고, 궁수로 적 보병을 쓰러뜨리세요.'
+      hint: '강을 지나 아래쪽 강둑 언덕으로 가는 경로를 [어택땅]으로 그리세요. 가는 길에 가까운 적과는 싸우면서 나아가고, 적은 위쪽 강을 건너느라 10% 약해져요. 보병으로 적 기병을 막고, 궁수로 적 보병을 쓰러뜨리세요.'
     }
   ];
 
@@ -378,7 +384,8 @@
       cleared: [false, false, false, false, false],
       stage: 1,                      // 현재 보고 있는 스테이지
       plans: {},                     // { stageId: [{order, waypoints}] } — v3에는 hold 없음
-      v6Plans: true                  // v6: 경로는 처음에 아무것도 없게(예전 세이브의 자동 경로 1회 비우기 표시)
+      v6Plans: true,                  // v6: 경로는 처음에 아무것도 없게(예전 세이브의 자동 경로 1회 비우기 표시)
+      v7Vertical: true                // v7: 세로 전장 — v6 이전 가로 좌표 경로 1회 비우기 표시(방침은 유지)
     };
   }
 
@@ -511,9 +518,10 @@
     out.stage = Math.max(1, Math.min(unlocked, int(raw.stage, 1)));
 
     /* 작전 계획: hold는 버리고 {order, waypoints}만 남긴다
-     * v6: 경로는 처음에 아무것도 없게 — v6 이전 세이브(v6Plans 표시 없음)의 경로는 1회 비운다(방침 order는 유지) */
+     * v6: 경로는 처음에 아무것도 없게 — v6 이전 세이브(v6Plans 표시 없음)의 경로는 1회 비운다(방침 order는 유지)
+     * v7: 세로 전장 — 가로 좌표(v7Vertical 표시 없음) 경로는 화면 밖을 가리키므로 1회 비운다(방침·병사·자금·열림 유지) */
     out.plans = {};
-    var keepPaths = raw.v6Plans === true;
+    var keepPaths = raw.v6Plans === true && raw.v7Vertical === true;
     var rawPlans = raw.plans;
     if (rawPlans && typeof rawPlans === 'object' && !Array.isArray(rawPlans)) {
       for (var pk in rawPlans) {
@@ -525,12 +533,15 @@
         for (var pi = 0; pi < arr.length && pi < MAX_GROUPS; pi++) {
           var sp = sanitizePlan(arr[pi]);
           if (!keepPaths) sp.waypoints = [];
+          /* v7 세로: 이전 가로 경로 좌표가 그대로 남아도 세로 월드 안(12×22)으로 들어온다.
+           * 그래도 경로는 비웠으니 화면 밖을 가리키는 일이 없다. */
           clean.push(sp);
         }
         out.plans[pk] = clean;
       }
     }
     out.v6Plans = true;
+    out.v7Vertical = true;
     /* v6 시험 빌드: 기존 세이브의 적은 자금을 시험용 자금으로 채운다(loadSave에서 opts.testGold:true로 켠다) */
     if (opts && opts.testGold) applyTestGold(out);
     return out;
@@ -714,11 +725,12 @@
       } else {
         // 모든 그룹이 스테이지 기본 계획으로 시작한다(그룹이 늘어도 함께 움직이게)
         // 2번째 그룹부터는 기본 목적지를 살짝 뒤로 물려 같은 자리에서 겹치지 않게 한다
+        // v7 세로 전장: 적은 위(+x 아님 -y)에 있으므로 '뒤' = +y 방향
         var stagger = gi === 0 ? 0 : 0.8 * gi;
         out.push({
           order: st.defaultPlan.order === 'move' ? 'move' : 'attack',
           waypoints: st.defaultPlan.waypoints.map(function (w) {
-            return { x: Math.max(0.6, Math.min(WORLD.w - 0.6, w.x - stagger)), y: w.y };
+            return { x: Math.max(0.6, Math.min(WORLD.w - 0.6, w.x)), y: Math.max(0.6, Math.min(WORLD.h - 0.6, w.y + stagger)) };
           })
         });
       }
@@ -894,7 +906,7 @@
         atk: t.atk, range: t.range, moveSpeed: t.moveSpeed, attackSpeed: t.attackSpeed,
         aggro: t.aggro, radius: t.radius, ranged: !!t.ranged,
         alive: true, deathT: 0,
-        facing: team === 'player' ? 0 : Math.PI,
+        facing: team === 'player' ? -Math.PI / 2 : Math.PI / 2, // v7: 아군은 위(-y)를, 적은 아래(+y)를 본다
         wpIndex: 0,
         targetId: null,
         cooldown: 0,
