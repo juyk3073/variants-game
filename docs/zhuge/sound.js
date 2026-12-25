@@ -1,7 +1,7 @@
 /* 제갈량 v2 — sound.js · Web Audio API 프로시저럴 BGM + 효과음
  * 외부 음원 파일 없이 오실레이터·노이즈로 직접 합성한다(오프라인·CORS 문제 없음).
  *  · BGM 2곡: menu(잔잔한 동양풍 5음계 전략 음악) / battle(템포가 오른 경쾌한 전장 음악)
- *  · SFX: click·back·buy·place·battleStart·swordHit·bowShoot·arrowHit·evade·splash·death·victory·defeat
+ *  · SFX: click·back·buy·place·battleStart·swordHit·lanceHit·hoofBeat·bowShoot·arrowHit·evade·splash·death·victory·defeat
  *  · 브라우저 자동재생 정책: 첫 사용자 입력(pointerdown/keydown)에서 AudioContext를 연다.
  *  · 설정(BGM/SFX ON·OFF, 볼륨)은 localStorage 'zhuge.settings.v2'에 저장.
  */
@@ -270,6 +270,19 @@
       case 'swordHit':
         noise(b, t, 0.07, 0.32, 'bandpass', 1500, 1.2);
         tone(b, 'sine', 190, 90, t, 0.1, 0.34, { lowpass: 700 });
+        break;
+      case 'lanceHit':
+        // 기병 창 돌격: 묵직한 목소리 + 짧은 금속 마찰
+        noise(b, t, 0.09, 0.36, 'lowpass', 900, 1.0);
+        tone(b, 'triangle', 150, 62, t, 0.14, 0.4, { lowpass: 520 });
+        noise(b, t + 0.01, 0.04, 0.12, 'bandpass', 2400, 1.6);
+        break;
+      case 'hoofBeat':
+        // 말발굽 단발/두발 소리(달리는 기병 근처에서 가끔)
+        tone(b, 'sine', 150, 85, t, 0.06, 0.16, { lowpass: 480 });
+        noise(b, t, 0.045, 0.15, 'bandpass', 620, 1.4);
+        tone(b, 'sine', 132, 76, t + 0.085, 0.05, 0.12, { lowpass: 460 });
+        noise(b, t + 0.085, 0.04, 0.11, 'bandpass', 560, 1.4);
         break;
       case 'bowShoot':
         tone(b, 'sawtooth', 520, 170, t, 0.14, 0.16, { lowpass: 1400 });

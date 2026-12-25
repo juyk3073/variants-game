@@ -1,16 +1,19 @@
-/* 제갈량 · ZHUGE v3 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v5 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
  *  · 지형 표(TERRAIN): flat(평지) · hill(언덕: 피해 +10% · 회피 +10% · 사거리 +10%)
  *                      · river(강: 모든 능력 -10% — 피해·이속·공속·사거리 ×0.9, 받는 피해 ×1.1)
- *  · 병사 표(UNIT_TYPES): infantry(보병) · archer(궁수 — 원거리, 화살 투사체)
+ *  · 병사 표(UNIT_TYPES): infantry(보병) · archer(궁수 — 원거리, 화살 투사체) · cavalry(기병 — 빠른 근접)
+ *  · 상성 삼각형(COUNTER_RING): 보병 > 기병 > 궁수 > 보병
+ *      유리한 공격은 피해 ×COUNTER_MUL.adv, 불리한 공격은 ×COUNTER_MUL.dis (counterFactor)
+ *      같은 수·평지 기준으로 유리한 쪽이 확실히 이기도록 스탯과 배율을 함께 맞췄다
  *  · 그룹 명령: 어택땅(attack) · 무브(move → 마지막 지점 도착 즉시 자유 공격) · 자유 공격(free)
  *      홀드(hold)는 v3에서 UI·기본 동작에서 제거했다. 내부 구현과 HOLD_SECONDS는 남겨 두고
  *      HOLD_ENABLED(기본 false)로 다시 켤 수 있다(createBattle opts.holdEnabled).
  *  · 경로: 자유 곡선(raw 포인터 좌표) → resamplePath()로 등간격·스무딩된 웨이포인트 배열
- *  · 편성: 모든 그룹이 같은 정원(sharedCap)을 쓴다 · 병사 랜덤 추가(보병·궁수 50:50)
- *  · 진형: 앞줄 보병 · 뒷줄 궁수 (computeSlots)
+ *  · 편성: 모든 그룹이 같은 정원(sharedCap)을 쓴다 · 병사 랜덤 추가(보병·궁수·기병 1:1:1)
+ *  · 진형: 앞줄 보병 · 가운데 기병 · 뒷줄 궁수 (computeSlots)
  *  · 전투 중 개입 없음 — 한 번 step()을 돌리면 규칙만으로 끝까지 진행된다.
  */
 (function (root, factory) {
@@ -54,9 +57,33 @@
       hp: 6, atk: 1.4, moveSpeed: 1, attackSpeed: 1.0, range: 3.5,
       aggro: 4.2, radius: 0.27, baseCost: 15, ranged: true,
       desc: '체력 6 · 공격 1.4 · 이속 1 · 공속 1.0 · 사거리 3.5'
+    },
+    cavalry: {
+      id: 'cavalry', name: '기병', glyph: '기', role: '돌격 · 가운데',
+      hp: 9, atk: 1.15, moveSpeed: 1.7, attackSpeed: 1.05, range: 1,
+      aggro: 2.4, radius: 0.28, baseCost: 18, ranged: false,
+      desc: '체력 9 · 공격 1.15 · 이속 1.7 · 공속 1.05 · 사거리 1'
     }
   };
   var UNIT_TYPE_LIST = Object.keys(UNIT_TYPES).map(function (k) { return UNIT_TYPES[k]; });
+
+  /* ── 상성 삼각형 (같은 수·평지 기준) ─────────────────────
+   *   보병 > 기병 > 궁수 > 보병  (COUNTER_RING[공격자] = 공격자가 이기는 상대)
+   *   유리한 상대를 칠 때 ×adv, 불리한 상대를 칠 때 ×dis.
+   *   배율은 공격자·대상 병과만 보고 정한다(같은 병과·관계없음 = 1).
+   */
+  var COUNTER_RING = { infantry: 'cavalry', cavalry: 'archer', archer: 'infantry' };
+  var COUNTER_MUL = { adv: 1.3, dis: 0.77 };
+  function counterFactor(attackerType, defenderType) {
+    if (!attackerType || !defenderType || attackerType === defenderType) return 1;
+    if (COUNTER_RING[attackerType] === defenderType) return COUNTER_MUL.adv;
+    if (COUNTER_RING[defenderType] === attackerType) return COUNTER_MUL.dis;
+    return 1;
+  }
+  function counterKind(attackerType, defenderType) {
+    var f = counterFactor(attackerType, defenderType);
+    return f > 1 ? 'adv' : (f < 1 ? 'dis' : 'even');
+  }
 
   /* ── 시간·규칙 상수 ── */
   var DT = 1 / 60;
@@ -95,7 +122,7 @@
   }
   function soldierCost(n) { return unitCost('infantry', n); } // (v2 호환) 10 → 13 → 17 → 22 ...
   function archerCost(n) { return unitCost('archer', n); }    // (v2 호환) 15 → 20 → 25 → 33 ...
-  /* v3 병사 랜덤 추가(보병·궁수 50:50) 비용: 12 → 16 → 20 → 26 → 34 → 45 ... */
+  /* 병사 랜덤 추가(보병·궁수·기병 1:1:1) 비용: 12 → 16 → 20 → 26 → 34 → 45 ... */
   function randomUnitCost(n) { return Math.round(12 * Math.pow(1.3, n)); }
   function capCost(n) { return Math.round(20 * Math.pow(1.6, n)); }     // 20 → 32 → 51 → 82 → 131 ...
   function groupCost(n) { return Math.round(50 * Math.pow(1.6, n)); }   // 50 → 80 → 128 ...
@@ -137,9 +164,11 @@
   }
 
   /* ═════════════════════════════════════════════════════════
-   *  스테이지 5개
+   *  스테이지 5개 (v5 — 기병 등장 + 상성 삼각형)
    *   1 평지 입문 · 2 중앙 언덕 · 3 강가 우회 · 4 적 언덕 매복 · 5 강 건너 방어전
    *   3·5스테이지에 강 — 강을 건너는 적은 모든 능력 -10%, 받는 피해 +10%
+   *   2스테이지부터 적 기병이 섞여 들어와 세 병과를 모두 만난다. 적 구성은
+   *   '같은 수·평지' 상성(보 > 기 > 궁 > 보)과 자연 편성(보병3 + 랜덤 1:1:1) 시뮬레이션으로 정했다
    *   v3: 홀드 제거 — 적도 홀드 없이 어택땅/무브로만 움직인다
    * ═════════════════════════════════════════════════════════ */
   var STAGE_DEFS = [
@@ -154,20 +183,20 @@
         { name: '보초 부대', count: 3, spawns: [[13.2, 4.4], [13.2, 5.0], [13.2, 5.6], [13.2, 3.8], [13.2, 6.2], [13.2, 3.2], [13.2, 6.8], [13.2, 2.6]], order: 'attack', waypoints: [{ x: 7.5, y: 5.0 }, { x: 2.4, y: 5.0 }] }
       ],
       reward: 40, repeat: 10,
-      hint: '지도에 손가락으로 경로를 그린 뒤 [어택땅]으로 [전투 시작]. 보병이 앞줄, 궁수가 뒷줄을 지켜요.'
+      hint: '지도에 손가락으로 경로를 그린 뒤 [어택땅]으로 [전투 시작]. 상성은 보병 ▶ 기병 ▶ 궁수 ▶ 보병 — 같은 수로 붙으면 유리한 병과가 앞서요. 시작 보병 3명은 적 보병과 동등해요.'
     },
     {
       id: 2,
       name: '중앙 언덕',
-      sub: '능선을 먼저 차지',
+      sub: '능선을 먼저 차지 — 기병 첫 등장',
       hills: [{ x0: 3, x1: 13, y0: 4, y1: 5 }], rivers: [],
       playerSpawns: [[1.8, 7.2], [1.8, 7.8], [1.8, 8.4], [1.8, 6.6], [1.8, 9.0], [1.8, 6.0], [1.8, 9.4], [2.4, 7.5], [2.4, 8.7], [1.8, 5.4]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 4.2, y: 6.2 }, { x: 7.5, y: 4.5 }] },
       enemies: [
-        { name: '적 본대', count: 4, spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', waypoints: [{ x: 2.2, y: 7.8 }] }
+        { name: '적 본대', units: ['infantry', 'infantry', 'infantry', 'cavalry'], spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', waypoints: [{ x: 2.2, y: 7.8 }] }
       ],
       reward: 55, repeat: 10,
-      hint: '적은 평지로 다가와요. 능선 한가운데로 경로를 그려 먼저 올라가 받아 치면 유리해요. 도착하면 곧바로 자유 공격.'
+      hint: '적 기병은 빠르게 달려오지만 우리 보병이 기병에게 강해요. 적은 평지로 다가와요 — 능선 한가운데로 경로를 그려 먼저 올라가 받아 치면 유리해요.'
     },
     {
       id: 3,
@@ -178,11 +207,11 @@
       playerSpawns: [[1.8, 7.8], [1.8, 8.4], [1.8, 9.0], [1.8, 7.2], [1.8, 9.6], [1.8, 6.6], [2.4, 8.1], [2.4, 8.7], [1.8, 6.0], [2.6, 9.2]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 6.4 }, { x: 5.6, y: 4.5 }] },
       enemies: [
-        { name: '적 추격대', count: 4, spawns: [[13.8, 7.6], [13.8, 8.2], [13.8, 8.8], [13.8, 9.4], [13.8, 7.0], [13.8, 9.7], [14.4, 8.2], [14.4, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] },
+        { name: '적 추격대', units: ['infantry', 'infantry', 'cavalry', 'cavalry'], spawns: [[13.8, 7.6], [13.8, 8.2], [13.8, 8.8], [13.8, 9.4], [13.8, 7.0], [13.8, 9.7], [14.4, 8.2], [14.4, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] },
         { name: '적 궁수', count: 1, unit: 'archer', spawns: [[14.6, 8.2], [14.6, 8.8]], order: 'attack', waypoints: [{ x: 10.8, y: 5.6 }, { x: 2.6, y: 6.2 }] }
       ],
       reward: 65, repeat: 10,
-      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 언덕(왼쪽 위)으로 경로를 그려 먼저 자리 잡으면 강을 건너는 적을 궁수로 유리하게 쏠 수 있어요.'
+      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 적 기병은 우리 궁수를 노리고, 적 궁수는 우리 보병을 노려요 — 궁수와 보병으로 받아 치고, 언덕(왼쪽 위)으로 경로를 그려 먼저 자리 잡으세요.'
     },
     {
       id: 4,
@@ -192,11 +221,11 @@
       playerSpawns: [[1.7, 4.8], [1.7, 5.4], [1.7, 6.0], [1.7, 4.2], [1.7, 6.6], [1.7, 3.6], [1.7, 7.2], [1.7, 3.0], [2.3, 5.1], [1.7, 7.8]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 9.2, y: 3.5 }] },
       enemies: [
-        { name: '언덕 수비대', count: 6, spawns: [[6.85, 3.5], [7.4, 3.5], [7.95, 3.5], [8.5, 3.5], [9.05, 3.5], [9.6, 3.5], [10.15, 3.5], [10.7, 3.5], [11.25, 3.5], [11.8, 3.5], [12.35, 3.5]], order: 'attack', waypoints: [{ x: 10.2, y: 3.5 }] },
+        { name: '언덕 수비대', units: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'cavalry', 'cavalry'], spawns: [[6.85, 3.5], [7.4, 3.5], [7.95, 3.5], [8.5, 3.5], [9.05, 3.5], [9.6, 3.5], [10.15, 3.5], [10.7, 3.5], [11.25, 3.5], [11.8, 3.5], [12.35, 3.5]], order: 'attack', waypoints: [{ x: 10.2, y: 3.5 }] },
         { name: '언덕 궁수', count: 1, unit: 'archer', spawns: [[11.4, 3.5], [12.0, 3.5], [12.5, 3.5]], order: 'attack', waypoints: [{ x: 11.1, y: 3.5 }] }
       ],
       reward: 80, repeat: 10,
-      hint: '능선 위 적은 강해요. 병사를 더 뽑고, 정면 대신 옆으로 돌거나 궁수를 뒤에 두면 능선 위 적을 먼저 깎을 수 있어요.'
+      hint: '능선 위 적은 강해요. 기병은 궁수를, 궁수는 보병을, 보병은 기병을 이겨요. 병사를 더 뽑고, 기병으로 적 궁수를 끊고 궁수로 적 보병을 깎으면 능선도 넘을 수 있어요.'
     },
     {
       id: 5,
@@ -207,11 +236,11 @@
       playerSpawns: [[1.6, 7.0], [1.6, 7.6], [1.6, 8.2], [1.6, 6.4], [1.6, 8.8], [1.6, 5.8], [1.6, 9.4], [2.2, 7.3], [2.2, 8.5], [1.6, 9.9]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.6, y: 6.2 }, { x: 6.0, y: 4.5 }] },
       enemies: [
-        { name: '적 대군', count: 8, spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] },
-        { name: '적 궁수', count: 2, unit: 'archer', spawns: [[14.6, 4.6], [14.6, 5.2]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] }
+        { name: '적 대군', units: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'cavalry', 'cavalry', 'cavalry'], spawns: [[14.2, 6.9], [14.2, 7.5], [14.2, 8.1], [14.2, 8.7], [14.2, 6.3], [14.2, 9.3], [14.2, 5.7], [14.2, 9.9], [14.8, 7.2]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] },
+        { name: '적 궁수', count: 1, unit: 'archer', spawns: [[14.6, 4.6], [14.6, 5.2]], order: 'attack', waypoints: [{ x: 11.2, y: 5.4 }, { x: 2.0, y: 7.6 }] }
       ],
       reward: 100, repeat: 10,
-      hint: '강둑 언덕으로 가는 경로를 [어택땅]으로 그리세요. 가는 길에 가까운 적과는 싸우면서 나아가고, 적은 강을 건너느라 10% 약해져요. 언덕 위 우리 궁수는 사거리가 길어 강 위의 적을 일방적으로 쏠 수 있어요.'
+      hint: '강둑 언덕으로 가는 경로를 [어택땅]으로 그리세요. 가는 길에 가까운 적과는 싸우면서 나아가고, 적은 강을 건너느라 10% 약해져요. 보병으로 적 기병을 막고, 궁수로 적 보병을 쓰러뜨리세요.'
     }
   ];
 
@@ -322,7 +351,7 @@
     return {
       v: 3,
       gold: START_GOLD,
-      bought: { infantry: 0, archer: 0 },
+      bought: { infantry: 0, archer: 0, cavalry: 0 },
       soldierBought: 0,              // 병사 랜덤 추가 구매 횟수
       types: START_TYPES.slice(),
       capUps: 0,                     // 공통 정원 +1 업그레이드 누적 횟수
@@ -380,7 +409,7 @@
       var purchasedV1 = Math.max(0, int(raw.purchased, 0));
       out.types = [];
       for (var i = 0; i < START_UNITS + purchasedV1; i++) out.types.push('infantry');
-      out.bought = { infantry: purchasedV1, archer: 0 };
+      out.bought = { infantry: purchasedV1, archer: 0, cavalry: 0 };
     } else {
       var types = [];
       if (Array.isArray(raw.types)) {
@@ -388,13 +417,14 @@
       }
       if (!types.length) types = START_TYPES.slice();
       out.types = types;
-      out.bought = { infantry: 0, archer: 0 };
+      out.bought = { infantry: 0, archer: 0, cavalry: 0 };
       var b = raw.bought && typeof raw.bought === 'object' ? raw.bought : {};
       for (var key in UNIT_TYPES) {
         if (Object.prototype.hasOwnProperty.call(UNIT_TYPES, key)) out.bought[key] = Math.max(0, int(b[key], 0));
       }
       // 구매 수가 병과별 보유 수(시작 지급분 제외)보다 작으면 끌어올린다
-      var owned = { infantry: 0, archer: 0 };
+      var owned = {};
+      for (var ok0 in UNIT_TYPES) if (Object.prototype.hasOwnProperty.call(UNIT_TYPES, ok0)) owned[ok0] = 0;
       for (var oi = 0; oi < out.types.length; oi++) owned[out.types[oi]] = (owned[out.types[oi]] || 0) + 1;
       for (var key2 in owned) {
         var giftCount = 0;
@@ -432,7 +462,7 @@
     out.groupUps = groups - 1;
 
     /* 병사 랜덤 추가 구매 횟수 */
-    var boughtSum = (out.bought.infantry || 0) + (out.bought.archer || 0);
+    var boughtSum = (out.bought.infantry || 0) + (out.bought.archer || 0) + (out.bought.cavalry || 0);
     var ownedMin = Math.max(0, out.types.length - START_UNITS);
     if (raw.v === 3) out.soldierBought = Math.max(0, int(raw.soldierBought, Math.max(boughtSum, ownedMin)));
     else out.soldierBought = Math.max(0, int(raw.soldierBought, Math.max(boughtSum, ownedMin)));
@@ -512,7 +542,7 @@
     return out;
   }
   /* 그룹별 병과 목록(전투 생성용): [['infantry','archer'], ...]
-   *  병과별로 정렬한다 — 근접(보병) 먼저, 원거리(궁수) 나중.
+   *  병과별로 정렬한다 — 근접(보병 → 기병) 먼저, 원거리(궁수) 나중.
    *  랜덤 고용 순서에 따라 스폰·차선 순서가 달라져 같은 편성도 결과가 흔들리는 일을 막는다. */
   function groupUnitTypes(save) {
     var out = [];
@@ -521,10 +551,11 @@
       var g = save.assign[j];
       if (g >= 0 && g < out.length) out[g].push(isTypeId(save.types[j]) ? save.types[j] : 'infantry');
     }
+    var rankOf = { infantry: 0, cavalry: 1, archer: 2 };
     for (var gi = 0; gi < out.length; gi++) {
       out[gi].sort(function (a, b) {
-        var ra = (UNIT_TYPES[a] || UNIT_TYPES.infantry).ranged ? 1 : 0;
-        var rb = (UNIT_TYPES[b] || UNIT_TYPES.infantry).ranged ? 1 : 0;
+        var ra = rankOf[a] == null ? 0 : rankOf[a];
+        var rb = rankOf[b] == null ? 0 : rankOf[b];
         return ra - rb;
       });
     }
@@ -535,7 +566,8 @@
     return (save.bought && save.bought[typeId]) || 0;
   }
 
-  /* ── 병사 랜덤 추가 (v3) — 보병·궁수 50:50, 비용 12×1.3^n ── */
+  /* ── 병사 랜덤 추가 (v5) — 보병·궁수·기병 1:1:1, 비용 12×1.3^n ── */
+  var RECRUIT_POOL = ['infantry', 'archer', 'cavalry'];
   function recruitCost(save) { return randomUnitCost(save.soldierBought || 0); }
   function canRecruit(save) {
     return save.gold >= recruitCost(save) && unitCount(save) < totalCapacity(save);
@@ -545,11 +577,13 @@
     if (save.gold < cost) return { ok: false, reason: 'gold' };
     if (unitCount(save) >= totalCapacity(save)) return { ok: false, reason: 'cap' };
     var roll = typeof rand === 'function' ? Number(rand()) : Math.random();
-    if (!isFinite(roll)) roll = 0.5;
-    var typeId = roll < 0.5 ? 'infantry' : 'archer';
+    if (!isFinite(roll) || roll < 0) roll = 0;
+    if (roll >= 1) roll = 0.999999;
+    var typeId = RECRUIT_POOL[Math.floor(roll * 3)];
     save.gold -= cost;
     save.soldierBought = (save.soldierBought || 0) + 1;
-    if (!save.bought) save.bought = { infantry: 0, archer: 0 };
+    if (!save.bought) save.bought = { infantry: 0, archer: 0, cavalry: 0 };
+    if (save.bought.cavalry == null) save.bought.cavalry = 0;
     save.bought[typeId] = boughtOf(save, typeId) + 1;
     // 지정 그룹에 자리가 있으면 그곳에, 아니면 빈자리가 있는 첫 그룹에 배치
     var counts = groupCounts(save);
@@ -714,18 +748,25 @@
     var fwdX = dx / d, fwdY = dy / d;   // 적을 향하는 방향
     var px = -fwdY, py = fwdX;          // 그 수직(횡대 방향)
 
-    // 층 나누기: 0 = 앞줄(근접) · 1 = 뒷줄(원거리)
-    var layers = [[], []];
+    // 층 나누기: 보병(앞) → 기병(가운데) → 궁수(뒤) 순서로 있는 병과만 [0, FORMATION_ROW] 범위에 배치
+    var LAYER_OF = { infantry: 0, cavalry: 1, archer: 2 };
+    var layers = [[], [], []];
+    var minL = 2, maxL = 0, any = false;
     for (var u = 0; u < n; u++) {
       var td = UNIT_TYPES[units[u].type] || UNIT_TYPES.infantry;
-      layers[td.ranged ? 1 : 0].push(u);
+      var li = LAYER_OF[td.id] == null ? 0 : LAYER_OF[td.id];
+      layers[li].push(u);
+      if (li < minL) minL = li;
+      if (li > maxL) maxL = li;
+      any = true;
     }
+    if (!any) return;
+    var span = maxL - minL;
     for (var layer = 0; layer < layers.length; layer++) {
-      // 뒷줄만 있으면 앞줄 자리(목적지)에 세운다
       var L = layers[layer];
       var m = L.length;
       if (!m) continue;
-      var back = (layer === 1 && layers[0].length > 0) ? FORMATION_ROW : 0;
+      var back = span > 0 ? ((layer - minL) / span) * FORMATION_ROW : 0;
       // 출발 위치의 좌우 순서를 지켜야 서로 엇갈리거나 꼬이지 않는다
       var order = [];
       for (var q = 0; q < m; q++) {
@@ -974,14 +1015,14 @@
   }
 
   /* ── 피해 적용 공통 ── */
-  function applyDamage(battle, sourceId, tgt, dmg, fromX, fromY, kind) {
+  function applyDamage(battle, sourceId, tgt, dmg, fromX, fromY, kind, counter) {
     tgt.hp = Math.round((tgt.hp - dmg) * 100) / 100;
     tgt.flash = 0.16;
     var ang = Math.atan2(tgt.y - fromY, tgt.x - fromX);
     tgt.kick = 1; tgt.kickX = Math.cos(ang); tgt.kickY = Math.sin(ang);
     battle.events.push({
       type: 'hit', id: sourceId, targetId: tgt.id, dmg: dmg, x: tgt.x, y: tgt.y,
-      hp: Math.max(0, tgt.hp), kind: kind || 'melee', t: battle.time
+      hp: Math.max(0, tgt.hp), kind: kind || 'melee', counter: counter || 'even', t: battle.time
     });
     if (tgt.hp <= 0) {
       tgt.hp = 0; tgt.alive = false; tgt.deathT = 0; tgt.pending = null;
@@ -1003,9 +1044,10 @@
       battle.events.push({ type: 'miss', id: u.id, targetId: tgt.id, x: tgt.x, y: tgt.y, kind: 'melee', t: battle.time });
       return;
     }
-    // 주는 피해 × 지형 배율(강 -10%) × 대상이 받는 피해 배율(강 +10%)
-    var dmg = Math.round(u.atk * uTerr.dmgMul * tTerr.vuln * 100) / 100;
-    applyDamage(battle, u.id, tgt, dmg, u.x, u.y, 'melee');
+    // 주는 피해 × 지형 배율(강 -10%) × 대상이 받는 피해 배율(강 +10%) × 상성 배율(보>기>궁>보)
+    var cf = counterFactor(u.type, tgt.type);
+    var dmg = Math.round(u.atk * uTerr.dmgMul * tTerr.vuln * cf * 100) / 100;
+    applyDamage(battle, u.id, tgt, dmg, u.x, u.y, 'melee', counterKind(u.type, tgt.type));
   }
 
   /* ── 궁수: 활시위를 놓아 화살 투사체를 쏜다 ── */
@@ -1019,6 +1061,7 @@
     if (d > range + 0.6) return;
     battle.projectiles.push({
       id: battle._nextProjId++, ownerId: u.id, team: u.team, targetId: tgt.id,
+      attackerType: u.type, targetType: tgt.type,
       x: u.x, y: u.y, sx: u.x, sy: u.y,
       atk: u.atk * uTerr.dmgMul,
       speed: ARROW_SPEED, life: 0
@@ -1032,8 +1075,10 @@
       battle.events.push({ type: 'miss', id: p.ownerId, targetId: tgt.id, x: tgt.x, y: tgt.y, kind: 'arrow', t: battle.time });
       return;
     }
-    var dmg = Math.round(p.atk * tTerr.vuln * 100) / 100;
-    applyDamage(battle, p.ownerId, tgt, dmg, p.sx, p.sy, 'arrow');
+    var atkType = p.attackerType || (function () { var o = unitById(battle, p.ownerId); return o ? o.type : null; })();
+    var cf = counterFactor(atkType, tgt.type);
+    var dmg = Math.round(p.atk * tTerr.vuln * cf * 100) / 100;
+    applyDamage(battle, p.ownerId, tgt, dmg, p.sx, p.sy, 'arrow', counterKind(atkType, tgt.type));
   }
 
   function updateProjectiles(battle) {
@@ -1119,7 +1164,8 @@
         u.cooldown = 1 / (u.attackSpeed * terr.atkSpeedMul);
         u.swing = 0; u.swingTx = target.x; u.swingTy = target.y; u.swingTargetId = target.id;
         // 같은 순간에 걸친 일격도 미세한 템포 차이로 갈린다(동시 타격 편향 방지)
-        var windup = WINDUP + battle.rng() * 0.05;
+        // v5: 폭을 넓혀 같은 틱에 격돌하는 '락스텝'을 줄이고 미러전을 공정하게
+        var windup = WINDUP + battle.rng() * 0.12;
         if (u.ranged) windup += 0.08; // 활을 당기는 여유
         u.pending = { t: windup, targetId: target.id, ranged: !!u.ranged };
         battle.events.push({ type: 'swing', id: u.id, targetId: target.id, x: u.x, y: u.y, tx: target.x, ty: target.y, ranged: !!u.ranged, t: battle.time });
@@ -1187,15 +1233,19 @@
 
   function separate(battle) {
     var us = battle.units, dt = DT;
-    for (var i = 0; i < us.length; i++) {
+    var n = us.length;
+    var ax = new Array(n), ay = new Array(n);
+    for (var k0 = 0; k0 < n; k0++) { ax[k0] = 0; ay[k0] = 0; }
+    for (var i = 0; i < n; i++) {
       var a = us[i];
       if (!a.alive) continue;
-      for (var j = i + 1; j < us.length; j++) {
+      for (var j = i + 1; j < n; j++) {
         var b = us[j];
         if (!b.alive) continue;
         var dx = b.x - a.x, dy = b.y - a.y;
         var d2 = dx * dx + dy * dy;
-        var minD = SEPARATION_MIN;
+        // 유닛 반지름 합(기병은 조금 큼)을 최소 간격으로 — 기본은 SEPARATION_MIN
+        var minD = Math.max(SEPARATION_MIN, (a.radius || 0.27) + (b.radius || 0.27));
         if (d2 >= minD * minD) continue;
         var d = Math.sqrt(d2);
         var nx, ny;
@@ -1208,13 +1258,16 @@
         var wb = b.group && b.group.order === 'hold' ? 0.35 : 1;
         var total = wa + wb;
         var push = overlap * 0.55;
-        a.x -= nx * push * (wa / total) * 2; a.y -= ny * push * (wa / total) * 2;
-        b.x += nx * push * (wb / total) * 2; b.y += ny * push * (wb / total) * 2;
+        // 계산 순서가 결과를 가름지 않게(Jacobi): 밀림을 모았다가 한 번에 적용
+        // → 좌우 대칭 편성이면 미러전도 정확히 대칭으로 진행된다
+        ax[i] -= nx * push * (wa / total) * 2; ay[i] -= ny * push * (wa / total) * 2;
+        ax[j] += nx * push * (wb / total) * 2; ay[j] += ny * push * (wb / total) * 2;
       }
     }
-    for (var k = 0; k < us.length; k++) {
+    for (var k = 0; k < n; k++) {
       var u = us[k];
       if (!u.alive) continue;
+      u.x += ax[k]; u.y += ay[k];
       if (u.x < 0.3) u.x = 0.3; else if (u.x > WORLD.w - 0.3) u.x = WORLD.w - 0.3;
       if (u.y < 0.3) u.y = 0.3; else if (u.y > WORLD.h - 0.3) u.y = WORLD.h - 0.3;
       if (u.targetId === 0) u.targetId = null;
@@ -1379,6 +1432,8 @@
     SUDDEN_DEATH_SECONDS: SUDDEN_DEATH_SECONDS, MAX_BATTLE_SECONDS: MAX_BATTLE_SECONDS,
     DT: DT, WINDUP: WINDUP, SWING_TIME: SWING_TIME, SEPARATION_MIN: SEPARATION_MIN,
     FORMATION_SPACING: FORMATION_SPACING, FORMATION_ROW: FORMATION_ROW, ARROW_SPEED: ARROW_SPEED,
+    RECRUIT_POOL: RECRUIT_POOL, COUNTER_RING: COUNTER_RING, COUNTER_MUL: COUNTER_MUL,
+    counterFactor: counterFactor, counterKind: counterKind,
     PATH_SPACING: PATH_SPACING, PATH_MAX_POINTS: PATH_MAX_POINTS, LANE_SPACING: LANE_SPACING,
     unitCost: unitCost, soldierCost: soldierCost, archerCost: archerCost,
     randomUnitCost: randomUnitCost, capCost: capCost, groupCost: groupCost,

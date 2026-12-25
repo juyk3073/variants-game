@@ -155,6 +155,21 @@ h1, h2, h3, p { margin: 0; }
 .legend .lg b { font-weight: 800; }
 .legend .hill { color: #6b5316; }
 .legend .river { color: #255f86; }
+.counter-legend {
+  position: absolute; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 2px;
+  padding: 2px 6px 2px 7px; border-radius: 999px; background: rgba(251, 247, 236, 0.9);
+  border: 1px solid var(--line); pointer-events: none; backdrop-filter: blur(2px);
+  font-size: 10px; font-weight: 700; color: var(--ink-2); white-space: nowrap;
+}
+.counter-legend .cl-tag { font-size: 9.5px; font-weight: 800; color: var(--ink-3); margin-right: 2px; }
+.counter-legend .cl {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 800; line-height: 1;
+}
+.counter-legend .u-inf { background: #3b4f86; }
+.counter-legend .u-cav { background: #7a4f8c; }
+.counter-legend .u-arc { background: #3f9a7a; }
+.counter-legend i { font-style: normal; font-size: 7px; color: #9a8f77; line-height: 1; }
 .draw-hint {
   position: absolute; right: 6px; top: 6px; pointer-events: none;
   font-size: 10.5px; font-weight: 700; color: #6d6453;
@@ -253,6 +268,7 @@ h1, h2, h3, p { margin: 0; }
 .recruit-btn .rb-ico { height: 34px; width: 100%; display: flex; align-items: center; justify-content: center; position: relative; }
 .recruit-btn .rb-chibi { width: 30px; height: 30px; display: block; }
 .recruit-btn .rb-offset { margin-left: -11px; }
+.recruit-btn .rb-offset2 { margin-left: -12px; }
 .recruit-btn .rb-name { font-size: 12.5px; font-weight: 800; color: var(--ink); line-height: 1.22; letter-spacing: -0.01em; }
 .recruit-btn .rb-sub { font-size: 9.5px; font-weight: 600; color: var(--ink-3); line-height: 1.25; }
 .recruit-btn .rb-cost { font-size: 12px; font-weight: 800; color: var(--navy); font-variant-numeric: tabular-nums; margin-top: 1px; }

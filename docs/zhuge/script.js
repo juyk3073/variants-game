@@ -1,8 +1,8 @@
-/* 제갈량 · ZHUGE v3 — 화면 전환 · 치비 캐릭터 렌더러 · 자유 곡선 경로 그리기 · 드래그 편성 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v5 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 자유 곡선 경로 그리기 · 드래그 편성 · 소리 UI · 세이브
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
  *  · 출격 준비: 지도를 드래그해 자유 곡선 경로 그리기 + 그룹 카드 사이 병사 드래그 앤 드롭
- *  · 하단 3버튼: 병사 랜덤 추가(보병·궁수 50:50) · 정원 추가(모든 그룹 +1) · 그룹 추가
+ *  · 하단 3버튼: 병사 랜덤 추가(보병·궁수·기병 1:1:1) · 정원 추가(모든 그룹 +1) · 그룹 추가
  */
 (function () {
   'use strict';
@@ -47,6 +47,7 @@
   var fx = [];
   var resultPending = false, resultDelay = 0;
   var lastSplashT = -10;
+  var lastHoofT = -10;
   var lastHitSoundT = -10;
   var view = { w: 360, h: 225, dpr: 1, scale: 22.5, terrain: null };
   var menuView = { w: 360, h: 225, dpr: 1, scale: 22.5 };
@@ -480,9 +481,11 @@
   function chibiPalette(u) {
     var gi = (u.groupIndex || 0) % GROUP_COLORS.length;
     if (u.team === 'enemy') {
+      if (u.type === 'cavalry') return { main: '#a2483a', dark: '#68281f', hi: '#d08a7a', metal: '#8a3a2e', metalHi: '#c47a6a', pants: '#4e211a', trim: '#d9b06a', sash: '#7e3328', horse: '#8f5a44', horseDark: '#5c3527', horseHi: '#c08a6a', mane: '#3a2418' };
       if (u.type === 'archer') return { main: '#9a5a2e', dark: '#5a3116', hi: '#d9a066', metal: '#8a5a36', metalHi: '#c7966a', pants: '#4a2e1c', trim: '#e0b06a', sash: '#7a4420' };
       return { main: '#a2483a', dark: '#68281f', hi: '#d08a7a', metal: '#8a3a2e', metalHi: '#c47a6a', pants: '#4e211a', trim: '#d9b06a', sash: '#7e3328' };
     }
+    if (u.type === 'cavalry') return { main: GROUP_COLORS[gi], dark: '#20283f', hi: GROUP_SOFT[gi], metal: GROUP_COLORS[gi], metalHi: GROUP_SOFT[gi], pants: '#2c3350', trim: '#e6c36a', sash: GROUP_COLORS[gi], horse: '#b07a45', horseDark: '#6d4726', horseHi: '#e0b07a', mane: '#4a2f1a' };
     if (u.type === 'archer') return { main: '#3f9a7a', dark: '#1f5a45', hi: '#8fe0c0', metal: '#2f7d63', metalHi: '#7fd0b2', pants: '#25503f', trim: '#e8d59a', sash: GROUP_COLORS[gi] };
     return { main: GROUP_COLORS[gi], dark: '#20283f', hi: GROUP_SOFT[gi], metal: GROUP_COLORS[gi], metalHi: GROUP_SOFT[gi], pants: '#2c3350', trim: '#e6c36a', sash: GROUP_COLORS[gi] };
   }
@@ -495,6 +498,7 @@
     var r = Math.max(5.9, sc * 0.29);
     var pal = chibiPalette(u);
     var isArch = u.type === 'archer';
+    var isCav = u.type === 'cavalry';
 
     var px = u.x * sc;
     var py = u.y * sc + r * 0.42;
@@ -543,8 +547,12 @@
 
     // 발밑 그림자
     c.fillStyle = 'rgba(56,42,22,0.20)';
-    c.beginPath(); c.ellipse(0, 0, r * 0.82, r * 0.25, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0, isCav ? -0.04 * r : 0, isCav ? r * 1.02 : r * 0.82, r * 0.25, 0, 0, Math.PI * 2); c.fill();
 
+    if (isCav) {
+      // ── 기병: 치비 말 + 기수 (전용 렌더러) ──
+      drawCavalryBody(c, r, pal, { t: t, walk: walk, moving: moving, sp: sp, id: u.id || 1, flash: flash, dead: isDead, happy: !!opts.happy });
+    } else {
     // 걷는 다리 (교차)
     var sw = Math.sin(walk) * (moving ? 0.34 : 0.04) * r;
     var lift1 = moving ? Math.max(0, Math.cos(walk)) * 0.11 * r : 0;
@@ -721,36 +729,199 @@
     }
 
     // 피격 백색 섬광
+    }
     if (!isDead && flash > 0) {
       c.save();
       c.fillStyle = 'rgba(255,253,245,' + (0.72 * flash).toFixed(3) + ')';
-      c.beginPath(); c.ellipse(0.02 * r, -1.34 * r, r * 0.86, r * 1.34, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath();
+      if (isCav) c.ellipse(0.05 * r, -1.5 * r, r * 1.15, r * 1.35, 0, 0, Math.PI * 2);
+      else c.ellipse(0.02 * r, -1.34 * r, r * 0.86, r * 1.34, 0, 0, Math.PI * 2);
+      c.fill();
       c.restore();
     }
     c.restore();
 
     if (isDead || opts.hp === false) {
-      if (!isDead && opts.badges && terr) drawTerrainBadge(c, px, py, r, terr);
+      if (!isDead && opts.badges && terr) drawTerrainBadge(c, px, py, r, terr, isCav);
       return;
     }
 
     // 체력 바
     var bw = Math.max(12, sc * 0.56), bh = Math.max(2.4, sc * 0.095);
-    var bx2 = px - bw / 2, by2 = py - r * 2.55 - bh - 3;
+    var bx2 = px - bw / 2, by2 = py - r * (isCav ? 2.95 : 2.55) - bh - 3;
     roundRect(c, bx2 - 0.5, by2 - 0.5, bw + 1, bh + 1, bh / 2 + 0.5);
     c.fillStyle = 'rgba(46,36,22,0.5)'; c.fill();
     var ratio = Math.max(0, Math.min(1, u.hp / u.maxHp));
     if (ratio > 0) {
       roundRect(c, bx2, by2, Math.max(1, bw * ratio), bh, bh / 2);
-      c.fillStyle = u.team === 'player' ? (u.type === 'archer' ? '#4aa88a' : '#5f7fc4') : '#c7614f';
+      c.fillStyle = u.team === 'player' ? (u.type === 'archer' ? '#4aa88a' : (u.type === 'cavalry' ? '#9a74c2' : '#5f7fc4')) : '#c7614f';
       c.fill();
     }
-    if (opts.badges && terr) drawTerrainBadge(c, px, py, r, terr);
+    if (opts.badges && terr) drawTerrainBadge(c, px, py, r, terr, isCav);
   }
 
-  function drawTerrainBadge(c, px, py, r, terr) {
+  /* ── 기병 치비: 말(몸통·다리·목·머리·꼬리) + 기수(투구·창·페넌트) ── */
+  function drawCavalryBody(c, r, pal, o) {
+    var walk = o.walk, moving = o.moving, sp = o.sp, t = o.t;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+
+    // 꼬리 (달릴수록 크게 흔들린다)
+    var sway = Math.sin(walk * 0.8 + 0.6) * (moving ? 0.30 : 0.10) * r;
+    c.strokeStyle = pal.mane; c.lineWidth = Math.max(1.6, r * 0.20);
+    c.beginPath();
+    c.moveTo(-0.86 * r, -1.04 * r);
+    c.quadraticCurveTo(-1.42 * r, -1.02 * r, -1.50 * r + sway * 0.4, -0.50 * r + sway);
+    c.stroke();
+
+    // 속보(트로트) 다리: 대각선 쌍이 번갈아
+    var amp = moving ? 0.30 : 0.04;
+    var sA = Math.sin(walk) * amp * r, sB = -sA;
+    var lA = moving ? Math.max(0, Math.cos(walk)) * 0.12 * r : 0;
+    var lB = moving ? Math.max(0, -Math.cos(walk)) * 0.12 * r : 0;
+
+    // 먼 쪽 다리 (어둡게)
+    c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(1.7, r * 0.24);
+    c.beginPath(); c.moveTo(-0.58 * r, -0.70 * r); c.lineTo(-0.60 * r + sA, -0.05 * r - lA); c.stroke();
+    c.beginPath(); c.moveTo(0.50 * r, -0.70 * r); c.lineTo(0.52 * r + sB, -0.05 * r - lB); c.stroke();
+    c.fillStyle = pal.horseDark;
+    c.beginPath(); c.ellipse(-0.60 * r + sA, -0.03 * r - lA, r * 0.14, r * 0.08, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0.52 * r + sB, -0.03 * r - lB, r * 0.14, r * 0.08, 0, 0, Math.PI * 2); c.fill();
+
+    // 말 몸통
+    roundRect(c, -0.95 * r, -1.26 * r, 1.70 * r, 0.64 * r, 0.30 * r);
+    c.fillStyle = pal.horse; c.fill();
+    c.lineWidth = Math.max(1.1, r * 0.10); c.strokeStyle = pal.horseDark; c.stroke();
+    // 밝은 배
+    roundRect(c, -0.66 * r, -0.82 * r, 1.05 * r, 0.14 * r, 0.07 * r);
+    c.fillStyle = pal.horseHi; c.globalAlpha *= 0.55; c.fill(); c.globalAlpha /= 0.55;
+
+    // 가까운 쪽 다리 (밝게) + 말굽
+    c.strokeStyle = pal.horse; c.lineWidth = Math.max(2.0, r * 0.27);
+    c.beginPath(); c.moveTo(-0.72 * r, -0.68 * r); c.lineTo(-0.74 * r + sB, -0.05 * r - lB); c.stroke();
+    c.beginPath(); c.moveTo(0.64 * r, -0.68 * r); c.lineTo(0.66 * r + sA, -0.05 * r - lA); c.stroke();
+    c.fillStyle = pal.dark;
+    c.beginPath(); c.ellipse(-0.74 * r + sB, -0.03 * r - lB, r * 0.15, r * 0.085, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0.66 * r + sA, -0.03 * r - lA, r * 0.15, r * 0.085, 0, 0, Math.PI * 2); c.fill();
+
+    // 안장 천 (그룹 색) — 등 위에 드리운다
+    roundRect(c, -0.32 * r, -1.31 * r, 0.74 * r, 0.46 * r, 0.12 * r);
+    c.fillStyle = pal.main; c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.075); c.stroke();
+    c.fillStyle = pal.trim;
+    c.fillRect(-0.32 * r, -0.92 * r, 0.74 * r, 0.07 * r);
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.6, r * 0.045);
+    c.strokeRect(-0.32 * r, -0.92 * r, 0.74 * r, 0.07 * r);
+
+    // 목 + 갈기
+    c.strokeStyle = pal.horse; c.lineWidth = Math.max(2.2, r * 0.42);
+    c.beginPath(); c.moveTo(0.48 * r, -1.12 * r); c.lineTo(0.86 * r, -1.62 * r); c.stroke();
+    c.strokeStyle = pal.mane; c.lineWidth = Math.max(1.4, r * 0.16);
+    c.beginPath(); c.moveTo(0.34 * r, -1.24 * r); c.quadraticCurveTo(0.60 * r, -1.56 * r, 0.76 * r, -1.86 * r); c.stroke();
+    c.beginPath(); c.moveTo(0.50 * r, -1.42 * r); c.lineTo(0.30 * r, -1.46 * r); c.stroke();
+    c.beginPath(); c.moveTo(0.64 * r, -1.66 * r); c.lineTo(0.44 * r, -1.72 * r); c.stroke();
+
+    // 머리통 (앞으로 살짝 숙인 각도)
+    c.save();
+    c.translate(1.00 * r, -1.70 * r);
+    c.rotate(0.42);
+    roundRect(c, -0.34 * r, -0.22 * r, 0.80 * r, 0.44 * r, 0.20 * r);
+    c.fillStyle = pal.horse; c.fill();
+    c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(1.0, r * 0.09); c.stroke();
+    roundRect(c, 0.18 * r, 0.02 * r, 0.24 * r, 0.16 * r, 0.08 * r);
+    c.fillStyle = pal.horseHi; c.globalAlpha *= 0.6; c.fill(); c.globalAlpha /= 0.6;
+    c.fillStyle = '#2b2320';
+    c.beginPath(); c.ellipse(-0.10 * r, -0.04 * r, 0.065 * r, 0.085 * r, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(0.36 * r, 0.05 * r, 0.04 * r, 0.05 * r, 0, 0, Math.PI * 2); c.fill();
+    // 귀
+    c.fillStyle = pal.horse;
+    c.beginPath(); c.moveTo(-0.24 * r, -0.20 * r); c.lineTo(-0.34 * r, -0.46 * r); c.lineTo(-0.08 * r, -0.26 * r); c.closePath(); c.fill();
+    c.strokeStyle = pal.horseDark; c.lineWidth = Math.max(0.8, r * 0.07); c.stroke();
+    // 고삐
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.06);
+    c.beginPath(); c.moveTo(-0.28 * r, -0.10 * r); c.lineTo(0.34 * r, 0.0 * r); c.stroke();
+    c.restore();
+
+    // 기수 몸통
+    roundRect(c, -0.30 * r, -1.92 * r, 0.62 * r, 0.66 * r, 0.24 * r);
+    c.fillStyle = pal.main; c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(1.0, r * 0.09); c.stroke();
+    roundRect(c, -0.18 * r, -1.82 * r, 0.30 * r, 0.20 * r, 0.09 * r);
+    c.fillStyle = pal.hi; c.globalAlpha *= 0.65; c.fill(); c.globalAlpha /= 0.65;
+    c.fillStyle = pal.trim;
+    c.fillRect(-0.30 * r, -1.46 * r, 0.62 * r, 0.10 * r);
+
+    // 기수 머리
+    var hx = 0.06 * r, hy = -2.26 * r, hr = 0.46 * r;
+    c.beginPath(); c.arc(hx, hy, hr, 0, Math.PI * 2);
+    c.fillStyle = SKIN; c.fill();
+    c.lineWidth = Math.max(1.0, r * 0.09); c.strokeStyle = SKIN_LINE; c.stroke();
+    c.fillStyle = 'rgba(240,128,118,0.34)';
+    c.beginPath(); c.ellipse(hx - 0.02 * r, hy + 0.13 * r, 0.085 * r, 0.05 * r, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(hx + 0.34 * r, hy + 0.13 * r, 0.085 * r, 0.05 * r, 0, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.06);
+    c.beginPath(); c.arc(hx + 0.18 * r, hy + 0.16 * r, 0.06 * r, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+    // 기수 눈
+    var hitEye = o.flash > 0.02;
+    var eyeXs = [hx + 0.085 * r, hx + 0.315 * r];
+    for (var ei = 0; ei < 2; ei++) {
+      var ex = eyeXs[ei];
+      if (hitEye) {
+        c.strokeStyle = '#2b2320'; c.lineWidth = Math.max(1.1, r * 0.085);
+        var ea = 0.085 * r;
+        c.beginPath(); c.moveTo(ex - ea, hy - ea); c.lineTo(ex + ea, hy + ea); c.moveTo(ex + ea, hy - ea); c.lineTo(ex - ea, hy + ea); c.stroke();
+      } else if (o.happy) {
+        c.strokeStyle = '#2b2320'; c.lineWidth = Math.max(1.1, r * 0.09);
+        c.beginPath(); c.arc(ex, hy + 0.04 * r, 0.10 * r, Math.PI * 1.10, Math.PI * 1.90); c.stroke();
+      } else {
+        c.fillStyle = '#2b2320';
+        c.beginPath(); c.ellipse(ex, hy, 0.07 * r, 0.10 * r, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(255,255,255,0.95)';
+        c.beginPath(); c.arc(ex + 0.025 * r, hy - 0.035 * r, 0.03 * r, 0, Math.PI * 2); c.fill();
+      }
+    }
+    // 기수 투구
+    c.fillStyle = pal.metal;
+    c.beginPath(); c.arc(hx, hy - 0.04 * r, hr * 1.08, Math.PI * 1.0, Math.PI * 2.0); c.closePath(); c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.9, r * 0.085); c.stroke();
+    c.fillStyle = pal.metalHi;
+    roundRect(c, hx - hr * 1.06, hy - 0.10 * r, hr * 2.12, 0.10 * r, 0.05 * r); c.fill();
+    c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.6, r * 0.05); c.stroke();
+    c.fillStyle = pal.trim;
+    c.beginPath(); c.ellipse(hx, hy - hr * 1.22, 0.075 * r, 0.10 * r, 0, 0, Math.PI * 2); c.fill();
+
+    // 기병 창 + 페넌트 (스윙: 예비동작 → 돌진 찌르기 → 회수)
+    if (!o.dead) {
+      var ext = 0;
+      if (sp >= 0) {
+        if (sp < 0.22) ext = -0.42 * (sp / 0.22);
+        else if (sp < 0.5) ext = -0.42 + 1.5 * easeOutCubic((sp - 0.22) / 0.28);
+        else ext = 1.08 * (1 - easeOutCubic(Math.min(1, (sp - 0.5) / 0.5)));
+      }
+      var sy = -1.56 * r;
+      var x0 = (0.02 + Math.max(0, ext) * 0.18) * r;
+      var x1 = (1.66 + ext) * r;
+      c.strokeStyle = '#7a5a34'; c.lineWidth = Math.max(1.5, r * 0.13); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x0, sy); c.lineTo(x1, sy); c.stroke();
+      c.fillStyle = '#f3ecd8'; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.8, r * 0.06);
+      c.beginPath(); c.moveTo(x1 + r * 0.46, sy); c.lineTo(x1, sy - r * 0.20); c.lineTo(x1, sy + r * 0.20); c.closePath(); c.fill(); c.stroke();
+      // 페넌트 깃발 (창끝 뒤로 살랑)
+      var wv = Math.sin(t * 7 + o.id) * 0.10 * r;
+      c.fillStyle = pal.trim; c.strokeStyle = pal.dark; c.lineWidth = Math.max(0.7, r * 0.05);
+      c.beginPath();
+      c.moveTo(x1 - 0.06 * r, sy - 0.02 * r);
+      c.lineTo(x1 - 0.64 * r, sy - 0.34 * r + wv);
+      c.lineTo(x1 - 0.04 * r, sy - 0.26 * r);
+      c.closePath(); c.fill(); c.stroke();
+      // 기수 손
+      c.fillStyle = SKIN;
+      c.beginPath(); c.arc(0.34 * r, sy, r * 0.13, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = SKIN_LINE; c.lineWidth = Math.max(0.8, r * 0.065); c.stroke();
+    }
+  }
+
+  function drawTerrainBadge(c, px, py, r, terr, isCav) {
     if (terr.id !== 'hill' && terr.id !== 'river') return;
-    var bxx = px + r * 1.02, byy = py - r * 2.3;
+    var bxx = px + r * (isCav ? 1.25 : 1.02), byy = py - r * (isCav ? 2.75 : 2.3);
     var br = Math.max(4.4, r * 0.62);
     c.beginPath(); c.arc(bxx, byy, br, 0, Math.PI * 2);
     c.fillStyle = terr.id === 'hill' ? '#f3e3bd' : '#dceef8';
@@ -922,9 +1093,9 @@
           if (clock - lastHitSoundT > 0.05) { Snd.play('arrowHit'); lastHitSoundT = clock; }
         } else {
           fx.push({ kind: 'slash', x: e.x, y: e.y, ang: ang, t: 0, dur: 0.24, color: 'rgba(255,246,214,0.95)' });
-          if (clock - lastHitSoundT > 0.05) { Snd.play('swordHit'); lastHitSoundT = clock; }
+          if (clock - lastHitSoundT > 0.05) { Snd.play(atk && atk.type === 'cavalry' ? 'lanceHit' : 'swordHit'); lastHitSoundT = clock; }
         }
-        fx.push({ kind: 'text', x: e.x + (Math.random() - 0.5) * 0.34, y: e.y - 0.22 - Math.random() * 0.12, text: '-' + (Math.round(e.dmg * 10) / 10), t: 0, dur: 0.62, color: e.dmg < 1 ? '#2f6f9c' : '#3b2f1c', size: Math.max(9.5, view.scale * 0.43) });
+        fx.push({ kind: 'text', x: e.x + (Math.random() - 0.5) * 0.34, y: e.y - 0.22 - Math.random() * 0.12, text: '-' + (Math.round(e.dmg * 10) / 10), t: 0, dur: 0.62, color: e.counter === 'adv' ? '#c2402a' : (e.counter === 'dis' ? '#7d7566' : (e.dmg < 1 ? '#2f6f9c' : '#3b2f1c')), size: Math.max(e.counter === 'adv' ? 10.5 : 9.5, view.scale * (e.counter === 'adv' ? 0.50 : 0.43)) });
         for (var s = 0; s < 3; s++) {
           var a2 = ang + (Math.random() - 0.5) * 1.6;
           var sp = 0.25 + Math.random() * 0.35;
@@ -987,7 +1158,9 @@
         mk(3, 'player', 'archer', 3.35, 4.7, 0.0, 0, false),
         mk(4, 'player', 'archer', 3.45, 6.05, 0.0, 1, false),
         mk(5, 'enemy', 'infantry', 8.9, 5.25, Math.PI, 0, true),
-        mk(6, 'enemy', 'archer', 10.1, 4.15, Math.PI, 0, false)
+        mk(6, 'enemy', 'archer', 10.1, 4.15, Math.PI, 0, false),
+        mk(7, 'player', 'cavalry', 5.75, 6.15, 0.0, 0, true),
+        mk(8, 'enemy', 'cavalry', 10.85, 5.95, Math.PI, 0, false)
       ],
       arrows: [],
       cycle: 0.35,     // 첫 발사까지 남은 시간
@@ -1190,10 +1363,12 @@
     var c = canvas.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, w, h);
-    var sc = h / 0.86;
+    var isCav = typeId === 'cavalry';
+    // 기병은 말+창이 좌우로 길어 조금 더 작게, 가운데에 맞춰 그린다
+    var sc = isCav ? h / 1.24 : h / 0.86;
     var r = Math.max(5.9, sc * 0.29);
-    var px = w * 0.30;
-    var py = h * 0.95;
+    var px = isCav ? w * 0.405 : w * 0.30;
+    var py = isCav ? h * 0.955 : h * 0.95;
     var V = { w: w, h: h, dpr: 1, scale: sc };
     var u = {
       id: 1, team: 'player', groupIndex: gi || 0, type: typeId,
@@ -1206,8 +1381,10 @@
   function paintRecruitIcons() {
     var inf = document.querySelector('.rb-inf');
     var arc = document.querySelector('.rb-arc');
+    var cav = document.querySelector('.rb-cav');
     if (inf) drawChibiIcon(inf, 'infantry', 0);
     if (arc) drawChibiIcon(arc, 'archer', 1);
+    if (cav) drawChibiIcon(cav, 'cavalry', 2);
   }
 
   function showToast(msg) {
@@ -1222,7 +1399,7 @@
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2000);
   }
 
-  /* '병사 랜덤 추가' 뽑기 팝 — 보병/궁수 치비 + 짧은 반짝임 */
+  /* '병사 랜덤 추가' 뽑기 팝 — 보병/궁수/기병 치비 + 짧은 반짝임 */
   function showPullPop(typeId, gi) {
     if (!prepFieldSlot) return;
     if (pullPopEl && pullPopEl.parentNode) pullPopEl.parentNode.removeChild(pullPopEl);
@@ -1331,7 +1508,7 @@
     btnR.classList.toggle('cant', !canRec);
     btnR.classList.toggle('maxed', full);
     btnR.setAttribute('aria-disabled', canRec ? 'false' : 'true');
-    btnR.querySelector('.rb-sub').textContent = full ? '정원 가득' : '보병·궁수 50:50';
+    btnR.querySelector('.rb-sub').textContent = full ? '정원 가득' : '보병·궁수·기병 랜덤';
 
     var cc = Z.capUpgradeCost(save);
     var capMax = save.sharedCap >= Z.MAX_GROUP_CAP;
@@ -1966,6 +2143,17 @@
             if (bu.alive && bu.moving && Z.terrainAtXY(battle.terrain, bu.x, bu.y).id === 'river') {
               Snd.play('splash');
               lastSplashT = clock;
+              break;
+            }
+          }
+        }
+        // 달리는 기병의 말발굽 소리(은은하게, 가끔)
+        if (clock - lastHoofT > 0.42) {
+          for (var ci = 0; ci < battle.units.length; ci++) {
+            var cu = battle.units[ci];
+            if (cu.alive && cu.moving && cu.type === 'cavalry' && Z.terrainAtXY(battle.terrain, cu.x, cu.y).id !== 'river') {
+              Snd.play('hoofBeat');
+              lastHoofT = clock;
               break;
             }
           }

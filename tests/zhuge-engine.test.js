@@ -1,4 +1,4 @@
-/* 제갈량(ZHUGE) v3 — 엔진 단위·시뮬레이션 테스트
+/* 제갈량(ZHUGE) v5 — 엔진 단위·시뮬레이션 테스트
  * 실행: node tests/zhuge-engine.test.js
  *
  *  v1: 지형(언덕 +10%) · 점진적 비용 · 어택땅/무브/홀드 → 자유 공격 · 교착 방지 · 5스테이지
@@ -7,6 +7,11 @@
  *      · 병사 랜덤 추가(보병·궁수 50:50, 12×1.3^n) · 정원 추가는 전 그룹 +1
  *      · 홀드 제거(기본 비활성, opts.holdEnabled로 재도입 가능) · 무브 도착 즉시 자유 공격
  *      · v1/v2 → v3 세이브 마이그레이션 · 5스테이지 밸런스(랜덤 고용·곡선 경로)
+ *  v4: 슬롯 아이콘 비율 핫픽스(렌더·CSS — 엔진 무변) · 5단계 재밸런스
+ *  v5: 기병(cavalry — 체력 9·공 1.15·이속 1.7·공속 1.05·근접) · 상성 삼각형 보병 > 기병 > 궁수 > 보병
+ *      (COUNTER_MUL adv 1.3 / dis 0.77, counterFactor) · 같은 수 미러전·상성전 시뮬레이션
+ *      · 병사 랜덤 추가 1:1:1 · 3층 진형(보병→기병→궁수) · 5스테이지 기병 재배치
+ *      · 분리(Jacobi)로 미러전 공정화 · v1/v2/v3 세이브에 기병 필드 없어도 호환
  */
 'use strict';
 
@@ -173,7 +178,7 @@ function makeArmy(nInf, nArc) {
   eq(Z.totalCapacity(save), 4, '전체 정원 4');
   eq(Z.capUpgradeCost(save), 32, '다음 정원 추가 32원');
 
-  // 랜덤 병사 50:50 — rand 값으로 결정
+  // 랜덤 병사 1:1:1 (v5) — rand 값으로 결정: [0,1/3) 보병 · [1/3,2/3) 궁수 · [2/3,1) 기병
   save.gold += 100;
   var ri = Z.recruitUnit(save, 0, function () { return 0.1; });
   ok(ri.ok && ri.cost === 12 && ri.type === 'infantry' && ri.group === 0, '랜덤 병사 #1 12원 · rand 0.1 → 보병 · 그룹 1');
@@ -185,31 +190,49 @@ function makeArmy(nInf, nArc) {
   eq(Z.recruitUnit(save, 0, function () { return 0.9; }).reason, 'cap', '정원 4 가득 → cap 실패');
   Z.buyCap(save); // 32 → 정원 5
   eq(save.gold, 88 - 32, '두 번째 정원 추가 32원');
-  var ra = Z.recruitUnit(save, 0, function () { return 0.9; });
-  ok(ra.ok && ra.cost === 16 && ra.type === 'archer' && ra.group === 0, '랜덤 병사 #2 16원 · rand 0.9 → 궁수');
+  var ra = Z.recruitUnit(save, 0, function () { return 0.5; });
+  ok(ra.ok && ra.cost === 16 && ra.type === 'archer' && ra.group === 0, '랜덤 병사 #2 16원 · rand 0.5 → 궁수');
   eq(save.bought.infantry, 1, '보병 누적 고용 1');
   eq(save.bought.archer, 1, '궁수 누적 고용 1');
+  eq(save.bought.cavalry, 0, '기병 누적 고용 0');
   eq(save.soldierBought, 2, '랜덤 병사 구매 횟수 2');
   eq(Z.recruitCost(save), 20, '다음 랜덤 병사 20원');
   eq(Z.capUpgradeCost(save), 51, '세 번째 정원 추가 51원');
 
-  // 50:50 분포 (시드 RNG 4,000회 → 0.45~0.55)
+  // 1:1:1 분포 (시드 RNG 6,000회 → 각 0.30~0.37)
   var rng = makeRng(12345);
-  var infN = 0, arcN = 0;
-  for (var i = 0; i < 4000; i++) {
-    if (rng() < 0.5) infN++; else arcN++;
+  var infN = 0, arcN = 0, cavN = 0, N3 = 6000;
+  for (var i = 0; i < N3; i++) {
+    var r3 = rng();
+    if (r3 < 1 / 3) infN++; else if (r3 < 2 / 3) arcN++; else cavN++;
   }
-  ok(infN / 4000 > 0.45 && infN / 4000 < 0.55, 'rand 50:50 분포 (' + (infN / 4000).toFixed(3) + ')');
-  // recruitUnit이 rand()<0.5 → 보병, >=0.5 → 궁수
+  ok(Math.abs(infN / N3 - 1 / 3) < 0.03 && Math.abs(arcN / N3 - 1 / 3) < 0.03 && Math.abs(cavN / N3 - 1 / 3) < 0.03,
+    'rand 1:1:1 분포 (' + (infN / N3).toFixed(3) + ' / ' + (arcN / N3).toFixed(3) + ' / ' + (cavN / N3).toFixed(3) + ')');
+  // recruitUnit: rand 0.1 → 보병, 0.5 → 궁수, 0.9 → 기병 (+ 경계값)
   var s2 = Z.newSave();
-  s2.gold = 500;
-  Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); // 정원 6
+  s2.gold = 3000;
+  Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); Z.buyCap(s2); // 정원 10
+  var rInf = Z.recruitUnit(s2, 0, function () { return 0.1; });
+  var rArc = Z.recruitUnit(s2, 0, function () { return 0.5; });
+  var rCav = Z.recruitUnit(s2, 0, function () { return 0.9; });
+  eq(rInf.type, 'infantry', 'rand 0.1 → 보병');
+  eq(rArc.type, 'archer', 'rand 0.5 → 궁수');
+  eq(rCav.type, 'cavalry', 'rand 0.9 → 기병');
+  eq(s2.bought.cavalry, 1, '기병 누적 고용 1');
+  ok(s2.types.indexOf('cavalry') >= 0, '기병이 편성에 들어간다');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.3333; }).type, 'infantry', 'rand 0.3333 (<1/3) → 보병');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.3334; }).type, 'archer', 'rand 0.3334 (≥1/3) → 궁수');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.6666; }).type, 'archer', 'rand 0.6666 (<2/3) → 궁수');
+  eq(Z.recruitUnit(s2, 0, function () { return 0.6667; }).type, 'cavalry', 'rand 0.6667 (≥2/3) → 기병');
   var rr = makeRng(777);
+  var s2b = Z.newSave();
+  s2b.gold = 500;
+  Z.buyCap(s2b); Z.buyCap(s2b); Z.buyCap(s2b);
   var types = [];
-  for (var k = 0; k < 3; k++) { var res = Z.recruitUnit(s2, 0, rr); types.push(res.type); }
-  ok(types.every(function (t) { return t === 'infantry' || t === 'archer'; }), '랜덤 병사는 보병/궁수만');
-  eq(Z.unitCount(s2), 6, '정원 6까지 고용');
-  eq(Z.groupUnitTypes(s2)[0].length, 6, '그룹 1에 6명');
+  for (var k = 0; k < 3; k++) { var res = Z.recruitUnit(s2b, 0, rr); types.push(res.type); }
+  ok(types.every(function (t) { return t === 'infantry' || t === 'archer' || t === 'cavalry'; }), '랜덤 병사는 보병/궁수/기병 3종만');
+  eq(Z.unitCount(s2b), 6, '정원 6까지 고용');
+  eq(Z.groupUnitTypes(s2b)[0].length, 6, '그룹 1에 6명');
 
   // 그룹 추가: 50원, 새 그룹도 같은 공통 정원 적용
   var s3 = Z.newSave();
@@ -255,8 +278,8 @@ function makeArmy(nInf, nArc) {
   var s5 = Z.newSave();
   s5.gold = 500;
   Z.buyCap(s5); Z.buyCap(s5); Z.buyCap(s5); // 정원 6
-  Z.recruitUnit(s5, 0, function () { return 0.9; });
-  Z.recruitUnit(s5, 0, function () { return 0.9; });
+  Z.recruitUnit(s5, 0, function () { return 0.5; });
+  Z.recruitUnit(s5, 0, function () { return 0.5; });
   Z.buyGroup(s5); Z.buyGroup(s5);
   var mv = Z.moveUnit(s5, 0, 1);
   ok(mv.ok, '그룹 간 병사 이동');
@@ -453,7 +476,23 @@ function makeArmy(nInf, nArc) {
   ok(!!sawShoot, '궁수가 화살을 발사(shoot)한다');
   ok(sawProjectile, '화살이 실제 투사체로 날아간다');
   ok(!!sawHit && sawHit.kind === 'arrow', '화살 명중(hit, kind=arrow)');
-  if (sawHit) eq(sawHit.dmg, 1.4, '궁수 화살 피해 1.4');
+  if (sawHit) {
+    eq(sawHit.dmg, 1.82, '궁수 화살 피해 1.4 × 상성 유리 1.3 = 1.82 (보병 대상)');
+    eq(sawHit.counter, 'adv', '궁수 → 보병 상성 유리(adv) 표시');
+  }
+  // 같은 병과(궁수 → 궁수)면 상성 배율 없음 → 1.4
+  var stMir = Z.buildStage({
+    id: 113, name: 'archer-mirror', hills: [],
+    playerSpawns: [[3.0, 5.0]],
+    enemies: [{ name: 'e', unit: 'archer', count: 1, spawns: [[6.3, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bMir = Z.createBattle({ stage: stMir, counts: [['archer']], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
+  var evMir = collectEvents(bMir, 60 * 3, function (evs) { return evs.some(function (e) { return e.type === 'hit'; }); });
+  var hitMir = evMir.filter(function (e) { return e.type === 'hit'; })[0];
+  if (hitMir) {
+    eq(hitMir.dmg, 1.4, '궁수 → 궁수(미러) 화살 피해 1.4');
+    eq(hitMir.counter, 'even', '미러 상성은 even');
+  }
   if (sawShoot && sawHit) {
     ok(sawHit.t > sawShoot.t, '화살은 발사 뒤 비행 시간을 거쳐 명중');
     ok(sawHit.t - sawShoot.t > 0.1, '화살 비행 시간이 있다(즉시 타격 아님)');
@@ -745,7 +784,7 @@ function makeArmy(nInf, nArc) {
   eq(infs.length, 2, '보병 2명');
   eq(arcs.length, 1, '궁수 1명');
   ok(infs.every(function (u) { return u.slotLayer === 0; }), '보병은 앞줄(layer 0)');
-  ok(arcs.every(function (u) { return u.slotLayer === 1; }), '궁수는 뒷줄(layer 1)');
+  ok(arcs.every(function (u) { return u.slotLayer === 2; }), '궁수는 뒷줄(layer 2 — 보병·기병·궁수 3층)');
   var infX = Math.max.apply(null, infs.map(function (u) { return u.slotX; }));
   ok(arcs[0].slotX < infX - 0.5, '적을 바라볼 때 궁수 자리가 보병 앞줄보다 뒤');
   near(infX - arcs[0].slotX, Z.FORMATION_ROW, 0.05, '앞줄·뒷줄 간격 = ' + Z.FORMATION_ROW);
@@ -768,6 +807,23 @@ function makeArmy(nInf, nArc) {
   var a3 = b3.units.filter(function (u) { return u.team === 'player'; });
   ok(a3.every(function (u) { return Math.abs(u.slotX - 10.0) < 0.01; }), '궁수만 있는 그룹은 목적지에 바로 선다');
 
+  // v5: 보병 · 기병 · 궁수 3층 진형 — 앞줄 보병, 가운데 기병, 뒷줄 궁수
+  var b3c = Z.createBattle({ stage: st, counts: [['infantry', 'cavalry', 'archer']], plans: [v3plan('attack', [[10.0, 5.0]])], seed: 1, holdEnabled: true });
+  var fi = b3c.units.find(function (u) { return u.team === 'player' && u.type === 'infantry'; });
+  var fc = b3c.units.find(function (u) { return u.team === 'player' && u.type === 'cavalry'; });
+  var fa = b3c.units.find(function (u) { return u.team === 'player' && u.type === 'archer'; });
+  eq(fi.slotLayer, 0, '보병 = layer 0 (앞줄)');
+  eq(fc.slotLayer, 1, '기병 = layer 1 (가운데)');
+  eq(fa.slotLayer, 2, '궁수 = layer 2 (뒷줄)');
+  ok(fi.slotX > fc.slotX + 0.1 && fc.slotX > fa.slotX + 0.1, '적 쪽에서 가까운 순서: 보병 > 기병 > 궁수');
+  near(fi.slotX - fc.slotX, Z.FORMATION_ROW / 2, 0.05, '보병·기병 반 줄 간격');
+  near(fi.slotX - fa.slotX, Z.FORMATION_ROW, 0.05, '보병·궁수 한 줄 간격');
+  var b3d = Z.createBattle({ stage: st, counts: [['cavalry', 'archer']], plans: [v3plan('attack', [[10.0, 5.0]])], seed: 1, holdEnabled: true });
+  var dc = b3d.units.find(function (u) { return u.team === 'player' && u.type === 'cavalry'; });
+  var da = b3d.units.find(function (u) { return u.team === 'player' && u.type === 'archer'; });
+  ok(dc.slotX > da.slotX + 0.5, '기병+궁수만 있으면 기병이 앞, 궁수가 뒷줄');
+  near(dc.slotX - da.slotX, Z.FORMATION_ROW, 0.05, '기병·궁수 간격 = FORMATION_ROW');
+
   // v3 실제 전투(홀드 없음): 3스테이지 4보1궁 → 언덕으로 무브, 도착 즉시 자유 공격으로 승리
   var b4 = Z.createBattle({ stageId: 3, counts: [['infantry', 'infantry', 'infantry', 'infantry', 'archer']], plans: [v3plan('move', [[5.6, 4.5]])], seed: 21 });
   Z.runBattle(b4);
@@ -789,6 +845,7 @@ function makeArmy(nInf, nArc) {
   eq(m.types.length, 4, '구매한 보병 1명 + 시작 3명 = 4명');
   ok(m.types.every(function (t) { return t === 'infantry'; }), 'v1의 병사는 전부 보병');
   eq(m.bought.infantry, 1, '보병 구매 수 1 보존');
+  eq(m.bought.cavalry, 0, 'v1 → 기병 구매 수 0 (기병 없던 세이브 호환)');
   eq(m.soldierBought, 1, '랜덤 병사 구매 횟수 = 구매 수 1');
   eq(m.sharedCap, 4, 'v1 groupCaps [4] → sharedCap 4');
   eq(m.groups, 1, '그룹 수 1');
@@ -825,6 +882,7 @@ function makeArmy(nInf, nArc) {
   eq(Z.groupCounts(m2).join(','), '3,2', '소속 그룹 보존');
   eq(m2.types.join(','), v2.types.join(','), '병과 목록 보존');
   eq(m2.bought.archer, 1, '궁수 구매 수 보존');
+  eq(m2.bought.cavalry, 0, 'v2 → 기병 구매 수 0 (기병 없던 세이브 호환)');
   eq(m2.soldierBought, 2, 'v2 구매 수(보1+궁1) → soldierBought 2');
   eq(m2.groupCaps, undefined, 'v3에는 groupCaps 없음');
   eq(m2.plans['1'][0].order, 'move', 'v2 무브 계획 유지');
@@ -889,6 +947,18 @@ function makeArmy(nInf, nArc) {
   ok(weird.assign.every(function (g) { return g >= 0 && g < weird.groups; }), '범위 밖 소속 그룹 정리');
   eq(weird.sharedCap, 5, 'weird: sharedCap 5');
   eq(weird.bought.archer, 1, '시작 지급분(궁수 1)을 뺀 구매 수 보정');
+  eq(weird.bought.cavalry, 0, 'weird: 기병 구매 수 0');
+
+  // v3(기병 이전) 세이브 → bought.cavalry 0 으로 안전 로드, 기병 병과가 있으면 보존·구매 수 보정
+  var v3old = Z.migrateSave({ v: 3, gold: 25, bought: { infantry: 1, archer: 1 }, soldierBought: 2, types: ['infantry', 'infantry', 'infantry', 'archer'], capUps: 1, groupUps: 0, groups: 1, sharedCap: 4, assign: [0, 0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, plans: {} });
+  eq(v3old.bought.cavalry, 0, '기병 필드 없던 v3 세이브 → bought.cavalry 0');
+  eq(v3old.bought.infantry, 1, 'v3 기존 보병 구매 수 보존');
+  eq(v3old.bought.archer, 1, 'v3 기존 궁수 구매 수 보존');
+  eq(v3old.types.join(','), 'infantry,infantry,infantry,archer', 'v3 기존 편성 보존');
+  var v3cav = Z.migrateSave({ v: 3, gold: 25, bought: { infantry: 1, archer: 1 }, soldierBought: 3, types: ['infantry', 'infantry', 'infantry', 'archer', 'cavalry'], capUps: 1, groupUps: 0, groups: 1, sharedCap: 4, assign: [0, 0, 0, 0, 0], unlocked: 2, cleared: [true, false, false, false, false], stage: 2, plans: {} });
+  eq(v3cav.types[4], 'cavalry', '기병 병과 id 보존');
+  eq(v3cav.bought.cavalry, 1, '기병 보유 수만큼 bought.cavalry 보정');
+  eq(Z.groupUnitTypes(v3cav)[0].join(','), 'infantry,infantry,infantry,cavalry,archer', '그룹 병과 정렬: 근접(보병→기병) 먼저, 궁수 나중');
 })();
 
 /* ── 13. 자유 곡선 경로: resamplePath (등간격·스무딩) ── */
@@ -996,9 +1066,9 @@ function makeArmy(nInf, nArc) {
   ok(b.winner === 'player', '곡선 경로 전투 승리');
 })();
 
-/* ── 14. 5개 스테이지 밸런스 (헤드리스 시뮬레이션 · v3 랜덤 고용·곡선 경로) ── */
+/* ── 14. 5개 스테이지 밸런스 (헤드리스 시뮬레이션 · v5 기병·상성·랜덤 1:1:1) ── */
 (function () {
-  /* v3 자연 진행: 병사 랜덤 추가(보병·궁수 50:50)와 공통 정원/그룹 추가를 적당히 쓰고,
+  /* v5 자연 진행: 병사 랜덤 추가(보병·궁수·기병 1:1:1)와 공통 정원/그룹 추가를 적당히 쓰고,
    * 경로는 곡선(리샘플)으로 그려 능선·언덕으로 [어택땅]. */
   function spendAll(save, rng) {
     var guard = 0;
@@ -1037,6 +1107,14 @@ function makeArmy(nInf, nArc) {
     }
     return out;
   }
+  function rep(i, a, c) {
+    var arr = [];
+    for (var k = 0; k < i; k++) arr.push('infantry');
+    for (var k2 = 0; k2 < a; k2++) arr.push('archer');
+    for (var k3 = 0; k3 < c; k3++) arr.push('cavalry');
+    return arr;
+  }
+  function split(list, k) { return [list.slice(0, k), list.slice(k)].filter(function (g) { return g.length; }); }
 
   // 14-1. 자연 진행: 5개 스테이지를 순서대로 클리어
   var trials = 120;
@@ -1059,80 +1137,276 @@ function makeArmy(nInf, nArc) {
   var rates = wins.map(function (w, i) { return reached[i] ? w / reached[i] : 0; });
   ok(rates[0] >= 0.95, '자연 진행 1스테이지 승률 ≥ 95% (' + Math.round(rates[0] * 100) + '%)');
   ok(rates[1] >= 0.85, '자연 진행 2스테이지 승률 ≥ 85% (' + Math.round(rates[1] * 100) + '%)');
-  ok(rates[2] >= 0.85, '자연 진행 3스테이지 승률 ≥ 85% (' + Math.round(rates[2] * 100) + '%)');
-  ok(rates[3] >= 0.85, '자연 진행 4스테이지 승률 ≥ 85% (' + Math.round(rates[3] * 100) + '%)');
-  ok(rates[4] >= 0.85, '자연 진행 5스테이지 승률 ≥ 85% (' + Math.round(rates[4] * 100) + '%)');
-  ok(reached[4] >= trials * 0.85, '자연 진행으로 5스테이지까지 도달 (' + reached[4] + '/' + trials + ')');
+  ok(rates[2] >= 0.75, '자연 진행 3스테이지 승률 ≥ 75% (' + Math.round(rates[2] * 100) + '%)');
+  ok(rates[3] >= 0.75, '자연 진행 4스테이지 승률 ≥ 75% (' + Math.round(rates[3] * 100) + '%)');
+  ok(rates[4] >= 0.7, '자연 진행 5스테이지 승률 ≥ 70% (' + Math.round(rates[4] * 100) + '%)');
+  ok(reached[4] >= trials * 0.6, '자연 진행으로 5스테이지까지 도달 (' + reached[4] + '/' + trials + ')');
+  ok(rates[1] < rates[0] && rates[4] < rates[0], '난이도가 1스테이지보다 뒤에서 완만하게 올라간다 (1:' + Math.round(rates[0] * 100) + '% → 5:' + Math.round(rates[4] * 100) + '%)');
 
-  // 14-2. 1스테이지: 시작 편성(보병 3) + 기본 경로
-  var s1 = runStage(1, [makeArmy(3, 0)], [v3plan('attack', [[12.6, 5.0]])], 7, 60);
+  // 14-2. 1스테이지: 시작 편성(보병 3) + 기본 직선 경로 · 곡선 경로
+  var s1 = runStage(1, [rep(3, 0, 0)], [v3plan('attack', [[12.6, 5.0]])], 7, 60);
   ok(s1 >= 0.95, '1스테이지 시작 보병 3명 기본 경로 ≥ 95% (' + Math.round(s1 * 100) + '%)');
-  var s1c = runStage(1, [makeArmy(3, 0)], [tactics[1]], 7, 60);
+  var s1c = runStage(1, [rep(3, 0, 0)], [tactics[1]], 7, 60);
   ok(s1c >= 0.95, '1스테이지 곡선 경로도 ≥ 95% (' + Math.round(s1c * 100) + '%)');
 
-  // 14-3. 2스테이지: 능선으로 경로를 그려 [어택땅] — 기본 경로만으로도 이긴다
-  var hill2 = runStage(2, [makeArmy(4, 0)], [tactics[2]], 7, 60);
+  // 14-3. 2스테이지(적 보병3+기병1): 보병이 기병 상성으로 앞선다 — 4명이면 능선으로 어택땅
+  var hill2 = runStage(2, [rep(4, 0, 0)], [tactics[2]], 7, 60);
   ok(hill2 >= 0.85, '2스테이지 4보병 능선 어택땅 ≥ 85% (' + Math.round(hill2 * 100) + '%)');
-  var hill2a = runStage(2, [makeArmy(3, 1)], [tactics[2]], 7, 60);
+  var hill2a = runStage(2, [rep(3, 1, 0)], [tactics[2]], 7, 60);
   ok(hill2a >= 0.85, '2스테이지 3보1궁 능선 어택땅 ≥ 85% (' + Math.round(hill2a * 100) + '%)');
-  var hill2m = runStage(2, [makeArmy(4, 0)], [v3plan('move', tactics[2].waypoints.map(function (w) { return [w.x, w.y]; }))], 7, 60);
-  ok(hill2m >= 0.85, '2스테이지 능선 무브도 ≥ 85% (' + Math.round(hill2m * 100) + '%)');
+  var hill2c = runStage(2, [rep(3, 0, 1)], [tactics[2]], 7, 60);
+  ok(hill2c >= 0.8, '2스테이지 3보1기(기병 상성) ≥ 80% (' + Math.round(hill2c * 100) + '%)');
   var save2 = Z.newSave(); save2.groups = 1;
   var def2 = Z.plansForStage(save2, 2);
-  var def2rate = runStage(2, [makeArmy(4, 0)], [def2[0]], 7, 60);
+  var def2rate = runStage(2, [rep(4, 0, 0)], [def2[0]], 7, 60);
   ok(def2rate >= 0.85, '2스테이지 기본 경로(그리지 않아도) ≥ 85% (' + Math.round(def2rate * 100) + '%)');
 
-  // 14-4. 3스테이지(강): 언덕으로 어택땅 + 궁수가 이기고, 보병만·정면 돌파는 어렵다
-  var s3hill = runStage(3, [makeArmy(4, 1)], [tactics[3]], 7, 60);
-  ok(s3hill >= 0.85, '3스테이지 4보1궁 언덕 어택땅 ≥ 85% (' + Math.round(s3hill * 100) + '%)');
-  var s3mix = runStage(3, [makeArmy(3, 2)], [tactics[3]], 7, 60);
-  ok(s3mix >= 0.85, '3스테이지 3보2궁 언덕 어택땅 ≥ 85% (' + Math.round(s3mix * 100) + '%)');
-  var s3inf = runStage(3, [makeArmy(5, 0)], [tactics[3]], 7, 60);
-  ok(s3inf <= 0.2, '3스테이지 보병만으로는 어렵다(궁수 필요) ≤ 20% (' + Math.round(s3inf * 100) + '%)');
-  var s3four = runStage(3, [makeArmy(4, 0)], [tactics[3]], 7, 60);
-  ok(s3four <= 0.2, '3스테이지 4보병(궁수 없음)은 어렵다 ≤ 20% (' + Math.round(s3four * 100) + '%)');
-  var def3rate = runStage(3, [makeArmy(4, 1)], [Z.plansForStage(save2, 3)[0]], 7, 60);
+  // 14-4. 3스테이지(강·적 보2+기2+궁1): 궁수로 적 보병을, 보병으로 적 기병을 잡으면 이긴다
+  var s3a = runStage(3, [rep(4, 1, 0)], [tactics[3]], 7, 60);
+  ok(s3a >= 0.85, '3스테이지 4보1궁 언덕 어택땅 ≥ 85% (' + Math.round(s3a * 100) + '%)');
+  var s3b = runStage(3, [rep(3, 2, 0)], [tactics[3]], 7, 60);
+  ok(s3b >= 0.85, '3스테이지 3보2궁 언덕 어택땅 ≥ 85% (' + Math.round(s3b * 100) + '%)');
+  var s3m = runStage(3, [rep(3, 1, 1)], [tactics[3]], 7, 60);
+  ok(s3m >= 0.85, '3스테이지 3보1궁1기(3종 혼성) ≥ 85% (' + Math.round(s3m * 100) + '%)');
+  var s3start = runStage(3, [rep(3, 0, 0)], [tactics[3]], 7, 60);
+  ok(s3start <= 0.2, '3스테이지는 시작 병력(3명)으로 어렵다 ≤ 20% (' + Math.round(s3start * 100) + '%)');
+  var s3noarc = runStage(3, [rep(3, 0, 2)], [tactics[3]], 7, 60);
+  ok(s3noarc <= 0.2, '3스테이지 궁수 없이(보3기2)는 적 궁수·보병에 밀려 어렵다 ≤ 20% (' + Math.round(s3noarc * 100) + '%)');
+  var def3rate = runStage(3, [rep(4, 1, 0)], [Z.plansForStage(save2, 3)[0]], 7, 60);
   ok(def3rate >= 0.85, '3스테이지 기본 경로 ≥ 85% (' + Math.round(def3rate * 100) + '%)');
 
-  // 14-5. 4스테이지: 자연 편성(8명 랜덤)이면 이기고, 적은 병력(3·6명)은 어렵다
-  var noUp4 = runStage(4, [makeArmy(3, 0)], [tactics[4]], 7, 30);
+  // 14-5. 4스테이지(적 언덕 · 적 보5+기2+궁1): 8명 편성이면 이긴다, 6명·3명은 어렵다
+  var noUp4 = runStage(4, [rep(3, 0, 0)], [tactics[4]], 7, 30);
   ok(noUp4 <= 0.2, '4스테이지는 시작 병력(3명)으로 어렵다 ≤ 20% (' + Math.round(noUp4 * 100) + '%)');
-  var s4few = runStage(4, [makeArmy(4, 2)], [tactics[4]], 7, 60);
-  ok(s4few <= 0.2, '4스테이지 6명은 어렵다 ≤ 20% (' + Math.round(s4few * 100) + '%)');
-  var s4a = runStage(4, [makeArmy(4, 4)], [tactics[4]], 7, 60);
-  ok(s4a >= 0.85, '4스테이지 4보4궁 ≥ 85% (' + Math.round(s4a * 100) + '%)');
-  var s4b = runStage(4, [makeArmy(5, 3)], [tactics[4]], 7, 60);
-  ok(s4b >= 0.85, '4스테이지 5보3궁 ≥ 85% (' + Math.round(s4b * 100) + '%)');
-  var s4c = runStage(4, [makeArmy(3, 5)], [tactics[4]], 7, 60);
-  ok(s4c >= 0.85, '4스테이지 3보5궁 ≥ 85% (' + Math.round(s4c * 100) + '%)');
-  var s4def = runStage(4, [makeArmy(4, 4)], [Z.plansForStage(save2, 4)[0]], 7, 60);
-  ok(s4def >= 0.85, '4스테이지 기본 경로 ≥ 85% (' + Math.round(s4def * 100) + '%)');
+  var s4few = runStage(4, split(rep(4, 2, 0), 5), plansFor(2, 4), 7, 60);
+  ok(s4few <= 0.2, '4스테이지 6명(보4궁2)은 어렵다 ≤ 20% (' + Math.round(s4few * 100) + '%)');
+  var s4a = runStage(4, split(rep(5, 2, 1), 5), plansFor(2, 4), 7, 60);
+  ok(s4a >= 0.85, '4스테이지 8명(보5궁2기1 · 2그룹) ≥ 85% (' + Math.round(s4a * 100) + '%)');
+  var s4b = runStage(4, split(rep(3, 2, 3), 5), plansFor(2, 4), 7, 60);
+  ok(s4b >= 0.85, '4스테이지 8명(보3궁2기3 · 2그룹) ≥ 85% (' + Math.round(s4b * 100) + '%)');
+  var s4c = runStage(4, split(rep(4, 2, 2), 5), plansFor(2, 4), 7, 60);
+  ok(s4c >= 0.75, '4스테이지 8명(보4궁2기2 · 2그룹) ≥ 75% (' + Math.round(s4c * 100) + '%)');
+  var def4rate = runStage(4, split(rep(5, 2, 1), 5), [Z.plansForStage(save2, 4)[0]], 7, 60);
+  ok(def4rate >= 0.85, '4스테이지 기본 경로 ≥ 85% (' + Math.round(def4rate * 100) + '%)');
 
-  // 14-6. 5스테이지(강+언덕): 궁수 포함 9명이면 이기고, 보병만은 어렵다
-  var s5a = runStage(5, [makeArmy(5, 4)], [tactics[5]], 7, 60);
-  ok(s5a >= 0.8, '5스테이지 5보4궁 강둑 언덕 어택땅 ≥ 80% (' + Math.round(s5a * 100) + '%)');
-  var s5c = runStage(5, [makeArmy(4, 5)], [tactics[5]], 7, 60);
-  ok(s5c >= 0.85, '5스테이지 4보5궁 강둑 언덕 어택땅 ≥ 85% (' + Math.round(s5c * 100) + '%)');
-  var s5d = runStage(5, [makeArmy(3, 6)], [tactics[5]], 7, 60);
-  ok(s5d >= 0.85, '5스테이지 3보6궁 강둑 언덕 어택땅 ≥ 85% (' + Math.round(s5d * 100) + '%)');
-  var s5inf = runStage(5, [makeArmy(8, 0)], [tactics[5]], 7, 60);
-  ok(s5inf <= 0.2, '5스테이지는 보병만으로는 어렵다(궁수 필요) ≤ 20% (' + Math.round(s5inf * 100) + '%)');
-  var s5def = runStage(5, [makeArmy(5, 4)], [Z.plansForStage(save2, 5)[0]], 7, 60);
-  ok(s5def >= 0.85, '5스테이지 기본 경로 ≥ 85% (' + Math.round(s5def * 100) + '%)');
+  // 14-6. 5스테이지(강+언덕 · 적 보6+기3+궁1): 9명 편성이면 이기고, 8명 이하·소수는 어렵다
+  var s5a = runStage(5, split(rep(4, 2, 3), 5), plansFor(2, 5), 7, 60);
+  ok(s5a >= 0.8, '5스테이지 9명(보4궁2기3 · 2그룹) 강둑 언덕 어택땅 ≥ 80% (' + Math.round(s5a * 100) + '%)');
+  var s5b = runStage(5, split(rep(3, 3, 3), 5), plansFor(2, 5), 7, 60);
+  ok(s5b >= 0.8, '5스테이지 9명(보3궁3기3 · 2그룹) ≥ 80% (' + Math.round(s5b * 100) + '%)');
+  var s5c = runStage(5, split(rep(5, 2, 2), 5), plansFor(2, 5), 7, 60);
+  ok(s5c >= 0.8, '5스테이지 9명(보5궁2기2 · 2그룹) ≥ 80% (' + Math.round(s5c * 100) + '%)');
+  var s5few = runStage(5, split(rep(4, 2, 2), 5), plansFor(2, 5), 7, 60);
+  ok(s5few <= 0.3, '5스테이지 8명(보4궁2기2)은 어렵다 ≤ 30% (' + Math.round(s5few * 100) + '%)');
+  var s5start = runStage(5, [rep(3, 0, 0)], [tactics[5]], 7, 30);
+  ok(s5start <= 0.2, '5스테이지는 시작 병력(3명)으로 어렵다 ≤ 20% (' + Math.round(s5start * 100) + '%)');
+  var def5rate = runStage(5, split(rep(4, 2, 3), 5), [Z.plansForStage(save2, 5)[0]], 7, 60);
+  ok(def5rate >= 0.8, '5스테이지 기본 경로 ≥ 80% (' + Math.round(def5rate * 100) + '%)');
 
-  // 14-7. 모든 시뮬레이션이 시간 제한 안에 끝난다(무한 루프 없음)
+  // 14-7. 모든 시뮬레이션이 시간 제한 안에 끝난다(무한 루프·교착 없음)
   var worst = 0;
   for (var t = 0; t < 40; t++) {
-    var bb = Z.createBattle({ stageId: 5, counts: [makeArmy(5, 4)], plans: [tactics[5]], seed: 900 + t });
+    var bb = Z.createBattle({ stageId: 5, counts: split(rep(4, 2, 3), 5), plans: plansFor(2, 5), seed: 900 + t });
     Z.runBattle(bb);
     ok(bb.over, '시드 ' + (900 + t) + ' 전투 종료');
     if (bb.time > worst) worst = bb.time;
   }
   ok(worst < Z.MAX_BATTLE_SECONDS, '모든 전투가 최대 시간(240초) 안에 종료 (최장 ' + worst.toFixed(1) + '초)');
+
+  // 14-8. 스테이지별 적 구성: 2스테이지부터 기병이 등장하고, 3~5스테이지는 3병과를 모두 만난다
+  ok(Z.enemySummary(Z.stageById(1)).indexOf('기병') === -1 && Z.enemySummary(Z.stageById(1)).indexOf('보병') >= 0, '1스테이지 적은 보병만 (입문)');
+  for (var s = 2; s <= 5; s++) {
+    var sum = Z.enemySummary(Z.stageById(s));
+    ok(sum.indexOf('기병') >= 0, s + '스테이지 적에 기병 포함 (' + sum + ')');
+    if (s >= 3) ok(sum.indexOf('보병') >= 0 && sum.indexOf('궁수') >= 0 && sum.indexOf('기병') >= 0, s + '스테이지 적은 3병과 모두 (' + sum + ')');
+  }
+})();
+
+/* ── 15. v5 기병 · 상성 삼각형 · 같은 수 미러전/상성전 시뮬레이션 ── */
+(function () {
+  /* ── 15-1. 기병 스탯 ── */
+  var cav = Z.UNIT_TYPES.cavalry;
+  ok(!!cav, '기병 병과가 UNIT_TYPES에 있다');
+  eq(cav.id, 'cavalry', '기병 id');
+  eq(cav.name, '기병', '기병 이름');
+  eq(cav.hp, 9, '기병 HP 9');
+  eq(cav.atk, 1.15, '기병 공격력 1.15');
+  eq(cav.moveSpeed, 1.7, '기병 이동속도 1.7 (빠른 돌격)');
+  eq(cav.attackSpeed, 1.05, '기병 공격속도 1.05');
+  eq(cav.range, 1, '기병 사거리 1');
+  eq(cav.aggro, 2.4, '기병 어그로 2.4');
+  eq(cav.radius, 0.28, '기병 반지름 0.28');
+  eq(cav.baseCost, 18, '기병 기본 비용 18');
+  eq(cav.ranged, false, '기병은 근접');
+  ok(cav.moveSpeed > Z.UNIT_TYPES.infantry.moveSpeed && cav.moveSpeed > Z.UNIT_TYPES.archer.moveSpeed, '기병이 가장 빠르다');
+  ok(Z.UNIT_TYPE_LIST.length === 3, '병과 3종 (보병·궁수·기병)');
+  ok(cav.radius + Z.UNIT_TYPES.infantry.radius >= Z.SEPARATION_MIN && cav.radius + Z.UNIT_TYPES.cavalry.radius > Z.SEPARATION_MIN, '기병 반지름 합이 최소 간격 이상 (끼임 방지)');
+  near(cav.radius + cav.radius, 0.56, 1e-9, '기병끼리 최소 간격 0.56 = 행군 차선 간격과 동일');
+  eq(Z.UNIT_TYPES.infantry.hp, 10, '보병 HP 10 유지');
+  eq(Z.UNIT_TYPES.archer.hp, 6, '궁수 HP 6 유지');
+
+  /* ── 15-2. 상성 삼각형 표: 보병 > 기병 > 궁수 > 보병 ── */
+  eq(Z.COUNTER_RING.infantry, 'cavalry', '보병 > 기병');
+  eq(Z.COUNTER_RING.cavalry, 'archer', '기병 > 궁수');
+  eq(Z.COUNTER_RING.archer, 'infantry', '궁수 > 보병');
+  eq(Z.COUNTER_MUL.adv, 1.3, '유리한 상성 피해 배율 1.3');
+  eq(Z.COUNTER_MUL.dis, 0.77, '불리한 상성 피해 배율 0.77');
+  eq(Z.counterFactor('infantry', 'cavalry'), 1.3, 'counterFactor(보병→기병) = 1.3');
+  eq(Z.counterFactor('cavalry', 'archer'), 1.3, 'counterFactor(기병→궁수) = 1.3');
+  eq(Z.counterFactor('archer', 'infantry'), 1.3, 'counterFactor(궁수→보병) = 1.3');
+  eq(Z.counterFactor('cavalry', 'infantry'), 0.77, 'counterFactor(기병→보병) = 0.77 (불리)');
+  eq(Z.counterFactor('archer', 'cavalry'), 0.77, 'counterFactor(궁수→기병) = 0.77 (불리)');
+  eq(Z.counterFactor('infantry', 'archer'), 0.77, 'counterFactor(보병→궁수) = 0.77 (불리)');
+  var pool = ['infantry', 'archer', 'cavalry'];
+  for (var i = 0; i < pool.length; i++) {
+    eq(Z.counterFactor(pool[i], pool[i]), 1, '같은 병과(' + pool[i] + ')는 상성 배율 1');
+    eq(Z.counterKind(pool[i], pool[i]), 'even', '같은 병과 kind=even');
+  }
+  eq(Z.counterFactor('infantry', null), 1, '대상 없음 → 배율 1');
+  eq(Z.counterFactor(undefined, 'archer'), 1, '공격자 없음 → 배율 1');
+  eq(Z.counterKind('infantry', 'cavalry'), 'adv', 'counterKind 유리=adv');
+  eq(Z.counterKind('cavalry', 'infantry'), 'dis', 'counterKind 불리=dis');
+
+  /* ── 15-3. 상성 배율이 실제 근접·화살 피해에 적용된다 ── */
+  function firstPlayerHit(a, b) {
+    var s = Z.buildStage({
+      id: 152, name: 'counter-dmg', hills: [], rivers: [],
+      playerSpawns: [[3.0, 5.0]],
+      enemies: [{ name: 'e', unit: b, count: 1, spawns: [[3.9, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+    });
+    var bt = Z.createBattle({ stage: s, counts: [[a]], plans: [{ order: 'hold', waypoints: [] }], seed: 5, holdEnabled: true });
+    for (var tick = 0; tick < 60 * 8; tick++) {
+      Z.stepBattle(bt);
+      for (var k = 0; k < bt.events.length; k++) {
+        var e = bt.events[k];
+        if (e.type === 'hit' && e.id === 1) return e;
+      }
+      bt.events.length = 0;
+    }
+    return null;
+  }
+  var hIC = firstPlayerHit('infantry', 'cavalry');
+  ok(!!hIC && hIC.dmg === 1.3 && hIC.counter === 'adv' && hIC.kind === 'melee', '보병→기병 근접 피해 1 × 1.3 = 1.3 (adv)');
+  var hCI = firstPlayerHit('cavalry', 'infantry');
+  ok(!!hCI && hCI.dmg === 0.89 && hCI.counter === 'dis', '기병→보병 근접 피해 1.15 × 0.77 = 0.89 (dis)');
+  var hCA = firstPlayerHit('cavalry', 'archer');
+  ok(!!hCA && hCA.dmg === 1.5 && hCA.counter === 'adv', '기병→궁수 근접 피해 1.15 × 1.3 = 1.5 (adv)');
+  var hAC = firstPlayerHit('archer', 'cavalry');
+  ok(!!hAC && hAC.dmg === 1.08 && hAC.counter === 'dis' && hAC.kind === 'arrow', '궁수→기병 화살 피해 1.4 × 0.77 = 1.08 (dis, arrow)');
+  var hAI = firstPlayerHit('archer', 'infantry');
+  ok(!!hAI && hAI.dmg === 1.82 && hAI.counter === 'adv' && hAI.kind === 'arrow', '궁수→보병 화살 피해 1.4 × 1.3 = 1.82 (adv, arrow)');
+  var hIA = firstPlayerHit('infantry', 'archer');
+  ok(!!hIA && hIA.dmg === 0.77 && hIA.counter === 'dis', '보병→궁수 근접 피해 1 × 0.77 = 0.77 (dis)');
+
+  /* ── 15-4. 같은 수 · 평지 · 어택땅 시뮬레이션 (180° 대칭 스폰) ── */
+  function flatStage(pList, eList) {
+    function spawns(n, mirror) {
+      var out = [];
+      for (var k = 0; k < n; k++) {
+        var r = Math.floor(k / 2), s = k % 2 ? 1 : -1;
+        var y = 5.0 + s * (0.38 + r * 0.52);
+        var x = 1.9 + Math.floor(r / 4) * 0.55;
+        y = Math.max(0.8, Math.min(9.2, y));
+        out.push(mirror ? [16 - x, 10 - y] : [x, y]);
+      }
+      return out;
+    }
+    var st = Z.buildStage({
+      id: 99, name: 'sim-flat', hills: [], rivers: [],
+      playerSpawns: spawns(pList.length, false),
+      enemies: [{ name: 'sim', units: eList, spawns: spawns(eList.length, true), order: 'attack', waypoints: [{ x: 8.0, y: 5.0 }, { x: 2.4, y: 5.0 }] }]
+    });
+    return st;
+  }
+  function simFlat(pList, eList, seeds) {
+    var st = flatStage(pList, eList);
+    var plans = [{ order: 'attack', waypoints: [{ x: 8.0, y: 5.0 }, { x: 13.6, y: 5.0 }] }];
+    var score = 0, wins = 0, draws = 0, tos = 0, maxT = 0, hpFrac = 0;
+    var initHP = 0;
+    for (var q = 0; q < pList.length; q++) initHP += Z.UNIT_TYPES[pList[q]].hp;
+    for (var s = 0; s < seeds; s++) {
+      var b = Z.createBattle({ stage: st, counts: [pList], plans: plans, seed: 100 + s * 7919 });
+      Z.runBattle(b);
+      if (b.endReason === 'double-ko') { draws++; score += 0.5; }
+      else if (b.winner === 'player') { wins++; score += 1; }
+      if (b.endReason === 'timeout') tos++;
+      if (b.time > maxT) maxT = b.time;
+      var hp = 0;
+      for (var u = 0; u < b.units.length; u++) if (b.units[u].team === 'player' && b.units[u].alive) hp += Math.max(0, b.units[u].hp);
+      hpFrac += hp / Math.max(1e-9, initHP);
+    }
+    return { win: wins / seeds, draw: draws / seeds, score: score / seeds, to: tos, maxT: maxT, hp: hpFrac / seeds };
+  }
+  function rep(t, n) { var a = []; for (var k = 0; k < n; k++) a.push(t); return a; }
+  var SIZES = [1, 3, 5, 8];
+  var WINS = [
+    ['infantry', 'cavalry', '보병 > 기병'],
+    ['cavalry', 'archer', '기병 > 궁수'],
+    ['archer', 'infantry', '궁수 > 보병']
+  ];
+  var SIM_SEEDS = 60;
+  for (var si = 0; si < SIZES.length; si++) {
+    var n = SIZES[si];
+    for (var wi = 0; wi < WINS.length; wi++) {
+      var A = WINS[wi][0], B = WINS[wi][1];
+      var r = simFlat(rep(A, n), rep(B, n), SIM_SEEDS);
+      ok(r.win >= 0.85, n + 'v' + n + ' ' + WINS[wi][2] + ' 승률 ≥ 85% (' + Math.round(r.win * 100) + '%, 생존 HP ' + Math.round(r.hp * 100) + '%)');
+      ok(r.hp >= 0.15, n + 'v' + n + ' ' + WINS[wi][2] + ' 승리 후 생존 HP ≥ 15% (' + Math.round(r.hp * 100) + '%)');
+      ok(r.to === 0, n + 'v' + n + ' ' + WINS[wi][2] + ' 타임아웃 없음 (최장 ' + r.maxT.toFixed(1) + '초)');
+      var rv = simFlat(rep(B, n), rep(A, n), SIM_SEEDS);
+      ok(rv.score <= 0.2, n + 'v' + n + ' ' + B + ' vs ' + A + ' (불리한 쪽) 기대 승률 ≤ 20% (' + Math.round(rv.score * 100) + '%)');
+    }
+    // 미러전: ~50/50 (무승부 double-ko 는 0.5로 계산)
+    var types = ['infantry', 'archer', 'cavalry'];
+    for (var mi = 0; mi < types.length; mi++) {
+      var rm = simFlat(rep(types[mi], n), rep(types[mi], n), SIM_SEEDS);
+      ok(rm.score >= 0.35 && rm.score <= 0.65, n + 'v' + n + ' 미러 ' + types[mi] + ' ≈ 50/50 (기대 승률 ' + Math.round(rm.score * 100) + '%, 무승부 ' + Math.round(rm.draw * 100) + '%)');
+      ok(rm.to === 0, n + 'v' + n + ' 미러 ' + types[mi] + ' 타임아웃 없음');
+    }
+  }
+  // 혼성 편성: 상성을 활용하면 이기고, 같은 혼성 미러는 공정
+  var mix1 = simFlat(['infantry', 'archer'], ['cavalry', 'infantry'], SIM_SEEDS);
+  ok(mix1.score >= 0.8, '혼성 보+궁 vs 기+보 ≥ 80% (' + Math.round(mix1.score * 100) + '%)');
+  var mix2 = simFlat(['infantry', 'archer', 'cavalry'], ['infantry', 'archer', 'cavalry'], SIM_SEEDS);
+  ok(mix2.score >= 0.3 && mix2.score <= 0.7, '혼성 3종 미러 ≈ 50/50 (' + Math.round(mix2.score * 100) + '%)');
+  var mix3 = simFlat(['infantry', 'infantry', 'archer'], ['cavalry', 'cavalry', 'archer'], SIM_SEEDS);
+  ok(mix3.score >= 0.8, '혼성 보2궁 vs 기2궁 ≥ 80% (' + Math.round(mix3.score * 100) + '%)');
+
+  // 언덕·강 지형에서도 상성 삼각형이 유지되고 교착이 없다
+  function terrainStage(pList, eList, terrain) {
+    var hills = terrain === 'hill' ? [{ x0: 5, x1: 11, y0: 1, y1: 9 }] : [];
+    var rivers = terrain === 'river' ? [{ x0: 5, x1: 11, y0: 0, y1: 10 }] : [];
+    var st = flatStage(pList, eList);
+    var copy = {};
+    for (var k in st) copy[k] = st[k];
+    copy.hills = hills; copy.rivers = rivers; copy.terrain = Z.buildTerrain(hills, rivers);
+    return copy;
+  }
+  function simTerrain(a, b, terrain, seeds) {
+    var st = terrainStage(rep(a, 5), rep(b, 5), terrain);
+    var plans = [{ order: 'attack', waypoints: [{ x: 8.0, y: 5.0 }, { x: 13.6, y: 5.0 }] }];
+    var w = 0, to = 0, maxT = 0;
+    for (var s = 0; s < seeds; s++) {
+      var bt = Z.createBattle({ stage: st, counts: [rep(a, 5)], plans: plans, seed: 100 + s * 7919 });
+      Z.runBattle(bt);
+      if (bt.winner === 'player') w++;
+      if (bt.endReason === 'timeout') to++;
+      if (bt.time > maxT) maxT = bt.time;
+    }
+    return { win: w / seeds, to: to, maxT: maxT };
+  }
+  var terrs = ['hill', 'river'];
+  for (var ti = 0; ti < terrs.length; ti++) {
+    for (var w2 = 0; w2 < WINS.length; w2++) {
+      var rt = simTerrain(WINS[w2][0], WINS[w2][1], terrs[ti], 30);
+      ok(rt.win >= 0.85, terrs[ti] + ' 지형 5v5 ' + WINS[w2][2] + ' ≥ 85% (' + Math.round(rt.win * 100) + '%)');
+      ok(rt.to === 0 && rt.maxT < Z.MAX_BATTLE_SECONDS, terrs[ti] + ' 지형 5v5 타임아웃 없음 (최장 ' + rt.maxT.toFixed(1) + '초)');
+    }
+  }
 })();
 
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v3 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v5 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);

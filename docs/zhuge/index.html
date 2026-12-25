@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ece4d2">
 <title>제갈량 — 전략 자동 전투</title>
-<meta name="description" content="제갈량 v3 — 손가락으로 곡선 경로를 그리고, 병사를 그룹 사이로 끌어 옮기고, 보병·궁수를 랜덤으로 뽑아 편성한 뒤 전투는 자동으로 진행된다. 언덕 +10%, 강 -10%, 스테이지 5개, 직접 합성한 동양풍 BGM과 효과음.">
-<link rel="stylesheet" href="style.css?v=4">
+<meta name="description" content="제갈량 v5 — 손가락으로 곡선 경로를 그리고, 병사를 그룹 사이로 끌어 옮기고, 보병·궁수·기병을 1:1:1로 뽑아 편성한 뒤 전투는 자동으로 진행된다. 상성은 보병 ▶ 기병 ▶ 궁수 ▶ 보병. 언덕 +10%, 강 -10%, 스테이지 5개, 직접 합성한 동양풍 BGM과 효과음.">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="app" id="app">
@@ -20,7 +20,7 @@
         <p class="menu-sub">전략 자동 전투 · 병법 시뮬레이션</p>
       </header>
       <div class="menu-canvas-wrap">
-        <canvas id="menuCanvas" aria-label="보병과 궁수가 싸우는 미리보기"></canvas>
+        <canvas id="menuCanvas" aria-label="보병·궁수·기병이 싸우는 미리보기"></canvas>
       </div>
       <nav class="menu-nav" aria-label="메인 메뉴">
         <button type="button" id="btnPlay" class="big-btn primary pressable">게임 시작</button>
@@ -29,7 +29,7 @@
         <button type="button" id="btnMenuHelp" class="big-btn ghost pressable">도움말</button>
       </nav>
       <div class="menu-foot">
-        <span class="ver">v3</span>
+        <span class="ver">v5</span>
         <button type="button" class="sound-chip pressable" id="menuSoundChip" aria-label="소리 켜기/끄기">♪ 소리 켜짐</button>
       </div>
     </div>
@@ -64,6 +64,9 @@
         <span class="lg river">▼ 강 <b>-10%</b></span>
         <span class="lg flat">평지</span>
       </div>
+      <div class="counter-legend" id="counterLegend" role="note" aria-label="상성: 보병이 기병에게, 기병이 궁수에게, 궁수는 보병에게 강함">
+        <span class="cl-tag">상성</span><span class="cl u-inf">보</span><i>▶</i><span class="cl u-cav">기</span><i>▶</i><span class="cl u-arc">궁</span><i>▶</i><span class="cl u-inf">보</span>
+      </div>
       <div class="draw-hint" id="drawHint"><span class="dh-finger" aria-hidden="true">✍</span> 지도를 드래그해 경로를 그리세요</div>
     </div>
     <div class="prep-info">
@@ -85,9 +88,10 @@
           <span class="rb-ico" aria-hidden="true">
             <canvas class="rb-chibi rb-inf" width="46" height="46"></canvas>
             <canvas class="rb-chibi rb-arc rb-offset" width="46" height="46"></canvas>
+            <canvas class="rb-chibi rb-cav rb-offset2" width="46" height="46"></canvas>
           </span>
           <span class="rb-name">병사 랜덤 추가</span>
-          <span class="rb-sub">보병·궁수 50:50</span>
+          <span class="rb-sub">보병·궁수·기병 랜덤</span>
           <span class="rb-cost" id="costRecruit">◆ 12원</span>
         </button>
         <button type="button" class="recruit-btn pressable" id="btnCap" data-kind="cap">
@@ -189,7 +193,8 @@
           <li><b>어택땅</b> 경로를 따라가며 가까운 적과 싸우고, 마지막 지점에 닿으면 자유 공격.</li>
           <li><b>무브</b> 적을 무시하고 목적지까지 직행 → 도착 즉시 자유 공격.</li>
           <li><b>편성</b> 병사 아이콘을 다른 그룹 카드로 끌어 옮겨요. 모든 그룹의 정원은 같아요.</li>
-          <li><b>보병</b> 체력 10 · 공격 1 · 사거리 1, <b>궁수</b> 체력 6 · 공격 1.4 · 사거리 3.5.</li>
+          <li><b>보병</b> 체력 10 · 공격 1 · 이속 1 · 공속 1 · 사거리 1. <b>궁수</b> 체력 6 · 공격 1.4 · 사거리 3.5. <b>기병</b> 체력 9 · 공격 1.15 · 이속 1.7 · 공속 1.05 · 사거리 1.</li>
+          <li><b>상성</b> 같은 수 기준 보병 ▶ 기병 ▶ 궁수 ▶ 보병. 유리한 상대를 칠 때 피해 ×1.3, 불리한 상대를 칠 때 ×0.77.</li>
           <li><b>언덕</b> 피해·회피·사거리 +10%. <b>강</b> 모든 능력 -10% · 받는 피해 +10%.</li>
         </ul>
       </section>
@@ -206,9 +211,11 @@
       <li><b>어택땅</b> 경로를 따라가며 가까이 온 적과 먼저 싸우고, 처치하면 다시 경로로. 마지막 지점에 닿으면 자유 공격.</li>
       <li><b>무브</b> 적을 무시하고 목적지까지 직행하고, 도착하는 즉시 자유 공격으로 전환돼요.</li>
       <li><b>편성</b> 병사 아이콘을 다른 그룹 카드로 끌어다 놓으면 옮겨져요. 모든 그룹이 같은 정원을 쓰고, 빈 칸은 점선 원으로 보여요.</li>
-      <li><b>병사 랜덤 추가</b> 보병·궁수가 50:50으로 뽑혀요. 첫 비용 12원, 살수록 1.3배.</li>
+      <li><b>상성 (같은 수·평지 기준)</b> 보병 ▶ 기병 ▶ 궁수 ▶ 보병 — 화살표 방향이 이기는 쪽이에요. 유리한 상대를 칠 때 피해 ×1.3, 불리한 상대를 칠 때 피해 ×0.77이 들어가요.</li>
+      <li><b>병사</b> <b>보병</b> 체력 10 · 공격 1 · 이속 1 · 공속 1 · 사거리 1. <b>궁수</b> 체력 6 · 공격 1.4 · 이속 1 · 공속 1.0 · 사거리 3.5. <b>기병</b> 체력 9 · 공격 1.15 · 이속 1.7 · 공속 1.05 · 사거리 1 — 빠르게 달려 궁수를 끊어요.</li>
+      <li><b>병사 랜덤 추가</b> 보병·궁수·기병이 1:1:1로 뽑혀요. 첫 비용 12원, 살수록 1.3배.</li>
       <li><b>정원 추가</b> 모든 그룹의 최대 정원 +1 (20원부터 1.6배). <b>그룹 추가</b> 그룹 +1 (50원부터 1.6배, 최대 4그룹).</li>
-      <li><b>진형</b> 그룹에 보병과 궁수를 섞으면 앞줄 보병 · 뒷줄 궁수로 자동 대형을 잡아요.</li>
+      <li><b>진형</b> 그룹에 병과를 섞으면 앞줄 보병 · 가운데 기병 · 뒷줄 궁수로 자동 대형을 잡아요.</li>
       <li><b>언덕</b> 피해 +10% · 회피 +10% · 사거리 +10%. <b>강</b> 모든 능력 -10% · 받는 피해 +10% — 강을 건너는 적을 언덕에서 궁수로 맞이하세요.</li>
       <li><b>보상</b> 스테이지 첫 클리어 40~100원, 반복 클리어 10원. 전투가 끝나면 죽은 병사도 전원 복귀합니다.</li>
     </ul>
@@ -219,8 +226,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="drag-layer" id="dragLayer" aria-hidden="true"></div>
 
-<script src="engine.js?v=3"></script>
-<script src="sound.js?v=2"></script>
-<script src="script.js?v=4"></script>
+<script src="engine.js?v=5"></script>
+<script src="sound.js?v=5"></script>
+<script src="script.js?v=5"></script>
 </body>
 </html>
