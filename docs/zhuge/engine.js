@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v11 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v12 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
@@ -35,6 +35,10 @@
  *        · 창병(spear·체력 10·공 1.0·공속 0.95·사거리 1.65)
  *      · 두 번째 상성 삼각형(COUNTER_RINGS[1]): 철퇴병 > 방패병 > 창병 > 철퇴병 — 첫 삼각형과 같은 ×1.3/×0.77.
  *        서로 다른 삼각형 사이(Cross-trio)는 상성 배율 ×1.0.
+ *  · v12: 합성은 수동 — 고용·이동·보관함 이동은 절대 자동으로 합치지 않는다.
+ *      같은 (병과, 별) 3개가 출전 그룹 + 보관함을 통틀어 모이면 getMergeCandidates(save)가 후보를 알려 주고,
+ *      manualMerge(save, type, star)로 플레이어가 고른 3개만 1개(별 +1)로 합친다(연쇄 없음, 최대 3★).
+ *      unitStats(type, star)는 별 배율이 반영된 표시용 스탯, capState/groupState는 업그레이드 버튼 문구(정원 4/9 등).
  *  · 전투 중 개입 없음 — 한 번 step()을 돌리면 규칙만으로 끝까지 진행된다.
  */
 (function (root, factory) {
@@ -817,10 +821,13 @@
     return save.gold >= recruitCost(save) && unitCount(save) < totalCapacity(save);
   }
 
-  /* ── v11: 3개 합성(자동 병합) ─────────────────────────────────────────
-   *  같은 (병과, 별)이 출전 그룹 + 보관함을 통틀어 3개가 되면 1개(별 +1)로 합친다(최대 3성).
-   *  합쳐진 병사는 합친 3명이 있던 활성 그룹 중 가장 낮은 번호의 그룹에, 셋 다 보관함이었으면 보관함에 둔다.
-   *  별이 오른 병사가 다시 3개가 되면 이어서 합성한다(연쇄: 1★ 9개 → 3★ 1개). */
+  /* ── v12: 수동 합성 — 같은 (병과, 별) 3개를 플레이어가 직접 골라 합친다 ─────────────
+   *  · 고용(recruitUnit)·그룹 이동(moveUnit/moveUnitIndex)·보관함 이동(toReserve/fromReserve)은
+   *    어떤 경우에도 자동으로 합치지 않는다 — 3★가 될 때까지 병사를 그대로 들고 있을 수 있다.
+   *  · getMergeCandidates(save): 출전 그룹 + 보관함을 통틀어 3개 이상 있는 (병과, 별<3★) 후보 목록.
+   *  · manualMerge(save, type, star): 딱 3개를 1개(별+1)로 합친다. 연쇄하지 않는다(다시 눌러야 다음 합성).
+   *    합쳐진 병사는 합친 3명 중 활성 그룹이 있으면 가장 낮은 번호의 그룹에, 셋 다 보관함이면 보관함에 둔다.
+   *  · mergeUnits(save, focus)는 v11의 일괄 합성 헬퍼로 남겨 두되 게임 흐름에서는 부르지 않는다. */
   function countUnitStar(save, typeId, star) {
     var c = 0, i;
     for (i = 0; i < save.types.length; i++) {
@@ -834,9 +841,8 @@
     }
     return c;
   }
-  /* focus(선택): { type } — 그 병과의 별 단계만 합친다. 생략하면 모든 병과의 3개를 합친다.
-   *  행동(고용·이동)은 방금 움직인 병과를 focus로 넘겨 '그 행동으로 3개가 된' 합성만 일으킨다
-   *  (예: 시작 보병 3명은 다른 병과를 뽑을 때 휘말려 합성되지 않는다). */
+  /* v11의 일괄 합성 헬퍼(연쇄 포함) — v12 게임 흐름(고용·이동·보관함)에서는 부르지 않는다.
+   *  focus(선택): { type } — 그 병과의 별 단계만 합친다. 생략하면 모든 병과의 3개를 합친다. */
   function mergeUnits(save, focus) {
     var merges = [];
     if (!save || !Array.isArray(save.types)) return merges;
@@ -898,6 +904,126 @@
     return merges;
   }
 
+  /* v12: 합성 후보 목록 — [{ type, star, nextStar, count, activeCount, reserveCount }]
+   *  출전 그룹(types/stars)과 보관함(reserve)을 합산한다. 3★는 최대라 후보에 넣지 않는다. */
+  function getMergeCandidates(save) {
+    var out = [];
+    if (!save || !Array.isArray(save.types)) return out;
+    for (var ti = 0; ti < UNIT_TYPE_LIST.length; ti++) {
+      var tid = UNIT_TYPE_LIST[ti].id;
+      for (var st = 1; st < MAX_STAR; st++) {
+        var active = 0, i;
+        for (i = 0; i < save.types.length; i++) {
+          var ty = isTypeId(save.types[i]) ? save.types[i] : 'infantry';
+          if (ty === tid && clampStar(starOf(save, i)) === st) active++;
+        }
+        var raw = Array.isArray(save.reserve) ? save.reserve : [];
+        var reserve = 0;
+        for (i = 0; i < raw.length; i++) {
+          var e = reserveEntryOf(raw[i]);
+          if (e.type === tid && e.star === st) reserve++;
+        }
+        var c = active + reserve;
+        if (c >= 3) out.push({ type: tid, star: st, nextStar: st + 1, count: c, activeCount: active, reserveCount: reserve });
+      }
+    }
+    return out;
+  }
+
+  /* v12: 수동 합성 — (type, star) 3개를 정확히 1개(별 +1)로. 연쇄 없음.
+   *  성공: { ok:true, type, fromStar, star, countBefore, countAfter, mergedActive, mergedReserve, group, reserve }
+   *  실패: { ok:false, reason:'invalid'|'max'|'count' } */
+  function manualMerge(save, type, star) {
+    if (!save || !Array.isArray(save.types) || !isTypeId(type)) return { ok: false, reason: 'invalid' };
+    star = Math.round(Number(star));
+    if (!isFinite(star) || star < 1) star = 1;
+    if (star >= MAX_STAR) return { ok: false, reason: 'max' };
+    if (!Array.isArray(save.stars)) save.stars = save.types.map(function () { return 1; });
+    while (save.stars.length < save.types.length) save.stars.push(1);
+    if (save.stars.length > save.types.length) save.stars.length = save.types.length;
+    if (!Array.isArray(save.reserve)) save.reserve = [];
+    for (var rn = 0; rn < save.reserve.length; rn++) save.reserve[rn] = reserveEntryOf(save.reserve[rn]);
+    if (!Array.isArray(save.assign)) save.assign = save.types.map(function () { return 0; });
+    while (save.assign.length < save.types.length) save.assign.push(0);
+
+    var active = [];
+    for (var i = 0; i < save.types.length; i++) {
+      var ty = isTypeId(save.types[i]) ? save.types[i] : 'infantry';
+      if (ty === type && clampStar(save.stars[i]) === star) active.push({ idx: i, group: save.assign[i] });
+    }
+    active.sort(function (a, b) { return (a.group - b.group) || (a.idx - b.idx); });
+    var reserveIdx = [];
+    for (var j = 0; j < save.reserve.length; j++) {
+      var re = save.reserve[j];
+      if (re.type === type && re.star === star) reserveIdx.push(j);
+    }
+    var count = active.length + reserveIdx.length;
+    if (count < 3) return { ok: false, reason: 'count', count: count };
+
+    var chosenActive = active.slice(0, 3);
+    var chosenReserve = reserveIdx.slice(0, 3 - chosenActive.length);
+    /* 가장 낮은 활성 그룹: active는 (group, idx) 순으로 정렬돼 있어 첫 항목이 기준이다. */
+    var targetGroup = chosenActive.length ? chosenActive[0].group : null;
+    var insertPos = null;
+    if (chosenActive.length) {
+      var anchor = chosenActive[0];
+      var removedBefore = 0;
+      for (var ca = 0; ca < chosenActive.length; ca++) if (chosenActive[ca].idx < anchor.idx) removedBefore++;
+      insertPos = anchor.idx - removedBefore;
+    }
+    var rmActive = chosenActive.map(function (x) { return x.idx; }).sort(function (a, b) { return b - a; });
+    for (var ra = 0; ra < rmActive.length; ra++) {
+      save.types.splice(rmActive[ra], 1);
+      save.assign.splice(rmActive[ra], 1);
+      save.stars.splice(rmActive[ra], 1);
+    }
+    var rmReserve = chosenReserve.slice().sort(function (a, b) { return b - a; });
+    for (var rr = 0; rr < rmReserve.length; rr++) save.reserve.splice(rmReserve[rr], 1);
+    var newStar = star + 1;
+    if (targetGroup === null) {
+      save.reserve.push({ type: type, star: newStar });
+    } else {
+      if (insertPos == null || insertPos < 0 || insertPos > save.types.length) insertPos = save.types.length;
+      save.types.splice(insertPos, 0, type);
+      save.assign.splice(insertPos, 0, targetGroup);
+      save.stars.splice(insertPos, 0, newStar);
+    }
+    return {
+      ok: true, type: type, fromStar: star, star: newStar, countBefore: count, countAfter: count - 3,
+      mergedActive: chosenActive.length, mergedReserve: chosenReserve.length,
+      group: targetGroup, reserve: targetGroup === null
+    };
+  }
+
+  /* v12: 스탯 카드 표시용 — 별 배율(2★ ×2 · 3★ ×4)이 반영된 체력·공격력, 이속·공속·사거리는 기본값 */
+  function unitStats(typeId, star) {
+    var t = UNIT_TYPES[isTypeId(typeId) ? typeId : 'infantry'];
+    var st = clampStar(star);
+    var mult = starMult(st);
+    var dis = null;
+    for (var k in COUNTER_RING) {
+      if (Object.prototype.hasOwnProperty.call(COUNTER_RING, k) && COUNTER_RING[k] === t.id) { dis = k; break; }
+    }
+    return {
+      type: t.id, name: t.name, role: t.role, star: st, starMult: mult,
+      hp: Math.round(t.hp * mult * 100) / 100,
+      atk: Math.round(t.atk * mult * 100) / 100,
+      moveSpeed: t.moveSpeed, attackSpeed: t.attackSpeed, range: t.range,
+      aggro: t.aggro, radius: t.radius, ranged: !!t.ranged,
+      adv: COUNTER_RING[t.id] || null, dis: dis
+    };
+  }
+
+  /* v12: 업그레이드 버튼 문구용 상태 — '정원 4/9' · '그룹 2/6' */
+  function capState(save) {
+    var cap = save && isFinite(Number(save.sharedCap)) ? Number(save.sharedCap) : BASE_GROUP_CAP;
+    return { cap: cap, max: MAX_GROUP_CAP, text: '정원 ' + cap + '/' + MAX_GROUP_CAP, atMax: cap >= MAX_GROUP_CAP };
+  }
+  function groupState(save) {
+    var g = save && isFinite(Number(save.groups)) ? Number(save.groups) : 1;
+    return { groups: g, max: MAX_GROUPS, text: '그룹 ' + g + '/' + MAX_GROUPS, atMax: g >= MAX_GROUPS };
+  }
+
   function recruitUnit(save, groupIndex, rand) {
     var cost = recruitCost(save);
     if (save.gold < cost) return { ok: false, reason: 'gold' };
@@ -924,9 +1050,8 @@
     save.types.push(typeId);
     save.assign.push(gi);
     save.stars.push(1);
-    var indexBeforeMerge = save.types.length - 1;
-    var merges = mergeUnits(save, { type: typeId });
-    return { ok: true, cost: cost, group: gi, type: typeId, index: indexBeforeMerge, merges: merges };
+    /* v12: 자동 합성 없음 — 같은 병과 3개가 되어도 플레이어가 [합성]으로 직접 합칠 때까지 그대로 둔다. */
+    return { ok: true, cost: cost, group: gi, type: typeId, index: save.types.length - 1 };
   }
 
   /* 공통 정원 +1 — 모든 그룹에 동시에 적용 (최대 9명) */
@@ -961,8 +1086,8 @@
       if (save.assign[i] !== fromGroup) continue;
       if (typeId && save.types[i] !== typeId) continue;
       save.assign[i] = toGroup;
-      var mergesM = mergeUnits(save, { type: save.types[i] });
-      return { ok: true, index: i, type: save.types[i] || typeId, merges: mergesM };
+      /* v12: 자동 합성 없음 */
+      return { ok: true, index: i, type: save.types[i] || typeId };
     }
     return { ok: false, reason: 'none' };
   }
@@ -976,8 +1101,8 @@
     if (counts[toGroup] >= save.sharedCap) return { ok: false, reason: 'cap' };
     var movedType = save.types[unitIndex];
     save.assign[unitIndex] = toGroup;
-    var mergesI = mergeUnits(save, { type: movedType });
-    return { ok: true, index: unitIndex, from: fromGroup, to: toGroup, type: movedType, merges: mergesI };
+    /* v12: 자동 합성 없음 */
+    return { ok: true, index: unitIndex, from: fromGroup, to: toGroup, type: movedType };
   }
 
   /* ── v11: 보관함(예비 병력) ─────────────────────────────────────────
@@ -1001,8 +1126,8 @@
     save.assign.splice(unitIndex, 1);
     save.stars.splice(unitIndex, 1);
     save.reserve.push({ type: typeId, star: star });
-    var mergesT = mergeUnits(save, { type: typeId });
-    return { ok: true, type: typeId, star: star, index: unitIndex, from: fromGroup, reserveIndex: save.reserve.length - 1, merges: mergesT };
+    /* v12: 자동 합성 없음 */
+    return { ok: true, type: typeId, star: star, index: unitIndex, from: fromGroup, reserveIndex: save.reserve.length - 1 };
   }
   function fromReserve(save, reserveIndex, toGroup) {
     if (!save || !Array.isArray(save.reserve)) return { ok: false, reason: 'reserve' };
@@ -1016,9 +1141,8 @@
     save.types.push(ent.type);
     save.assign.push(toGroup);
     save.stars.push(ent.star);
-    var indexBeforeMerge = save.types.length - 1;
-    var mergesF = mergeUnits(save, { type: ent.type });
-    return { ok: true, type: ent.type, star: ent.star, index: indexBeforeMerge, fromReserve: reserveIndex, to: toGroup, group: toGroup, merges: mergesF };
+    /* v12: 자동 합성 없음 */
+    return { ok: true, type: ent.type, star: ent.star, index: save.types.length - 1, fromReserve: reserveIndex, to: toGroup, group: toGroup };
   }
 
   /* 스테이지 승리 보상: 첫 클리어는 큰 보상, 반복 클리어는 소액(파밍 방지) */
@@ -1914,6 +2038,8 @@
     buyGroup: buyGroup, moveUnit: moveUnit, moveUnitIndex: moveUnitIndex,
     reserveCount: reserveCount, toReserve: toReserve, fromReserve: fromReserve, reserveEntries: reserve_entries,
     mergeUnits: mergeUnits, countUnitStar: countUnitStar,
+    getMergeCandidates: getMergeCandidates, manualMerge: manualMerge, unitStats: unitStats,
+    capState: capState, groupState: groupState,
     grantReward: grantReward, countsFromSave: countsFromSave, plansForStage: plansForStage, initialPlans: initialPlans,
     createBattle: createBattle, stepBattle: stepBattle, runBattle: runBattle,
     survivors: survivors, groupLabel: groupLabel, enemySummary: enemySummary, normalizeGroupTypes: normalizeGroupTypes

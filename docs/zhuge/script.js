@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v11 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병·방패병·철퇴병·창병) · 전장 직접 조작 · 보관함 · 별 합성 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v12 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병·방패병·철퇴병·창병) · 전장 직접 조작 · 보관함 · 수동 합성 · 스탯 카드 · 소리 UI · 세이브
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
  *  · v8: 그룹을 가로 3열(1 2 3 / 4 5 6)로 배치하고 번호 배지를 그룹 상자 윗부분 가운데에 둔다.
@@ -9,6 +9,11 @@
  *  · 아군은 아래, 적은 위 — 준비 화면의 그룹은 아래에서부터 위로 쌓이고 병사는 가로 줄로 앉는다
  *  · 그룹 번호 배지는 병사 무리 왼쪽 바깥에 따로 떠 있다 — 배지를 끌면 경로, 병사를 끌면 그룹 이동
  *  · 배지 톡 = 그룹 선택 · 두 번 톡 = 경로 지우기 · 병사 사이 빈 곳을 끌면 경로도 병사 이동도 일어나지 않는다
+ *  · v12: 합성은 수동 — 고용·이동·보관함 이동은 자동으로 합치지 않는다. 같은 (병과, 별) 3개가
+ *        출전 그룹 + 보관함에 모이면 왼쪽 아래 [합성 (N)] 버튼이 반짝이며 나타나고, 합성 시트에서
+ *        '보병 1★×3 → 2★' 행의 [합성]을 누르면 그 3개만 합친다(연쇄 없음).
+ *        업그레이드 버튼에 현재 정원/그룹을 항상 표시(정원 4/9 · 그룹 2/6).
+ *        병사·보관함 아이콘·전투 유닛을 톡(이동 10px 미만) 누르면 별 배율이 반영된 스탯 카드 + 상성이 뜬다.
  *  · 경로는 처음엔 비어 있음 · 무브는 도착 전까지 적과 싸우지 않음 · 전투 속도(1/2/4×)는 저장되어 유지
  */
 (function () {
@@ -26,6 +31,7 @@
   var TYPE_RANK = { infantry: 0, shield: 0, mace: 0, cavalry: 1, spear: 1, archer: 2 };
   var RESERVE_BAND = 66;        // v11: 준비 화면에서 보관함이 들어갈 아래쪽 띠(보관함 높이 58 + 틈 8)
   var RESERVE_ICON = 128;       // 보관함 아이콘 캔버스 해상도(1:1)
+  var TAP_SLOP = 10;            // v12: 이만큼(px) 이상 움직여야 끌기 — 그 미만은 톡(스탯 카드·그룹 선택)
 
   /* ───────────────────────── DOM ───────────────────────── */
   var $ = function (id) { return document.getElementById(id); };
@@ -79,6 +85,8 @@
   var benchSel = -1;            // v11: 보관함에서 톡 골라 둔 항목 인덱스(그룹을 톡 하면 배치)
   var benchDrag = null;         // v11: 보관함 아이콘을 끌고 있는 중 { reserveIndex, type, star, pointerId, ... }
   var reserveExpanded = false;  // v11: 보관함 펼침 상태
+  var statPopup = null;         // v12: 스탯 카드에 띄운 병사 { source:'prep'|'reserve'|'battle', type, star, uid?, reserveIndex?, groupIndex?, team? }
+  var battleTap = null;         // v12: 전투 화면 캔버스 톡 판정 { pointerId, sx, sy }
   var hintSeen = false;
   var toastTimer = null;
   var pullPopEl = null, pullPopTimer = null, pullPopCleanTimer = null;
@@ -2169,6 +2177,9 @@
   /* ───────────────────────── 화면 전환 ───────────────────────── */
   function showScreen(name, opts) {
     opts = opts || {};
+    closeStatPopup();
+    closeMergeModal();
+    battleTap = null;
     if (name === currentScreen && !opts.force) { afterShow(name); return; }
     clearTimeout(switchTimer);
     var leaving = [];
@@ -2405,25 +2416,34 @@
     btnR.setAttribute('aria-disabled', canRec ? 'false' : 'true');
 
     var cc = Z.capUpgradeCost(save);
-    var capMax = save.sharedCap >= Z.MAX_GROUP_CAP;
+    var capSt = Z.capState(save);
+    var capMax = capSt.atMax;
     var canCap = !capMax && save.gold >= cc;
-    /* v11: 정원 최대 9명 · 그룹 최대 6개 — 최대에 닿으면 버튼을 실제로 비활성화하고 '최대 9'/'최대 6'을 보여 준다 */
-    $('costCap').textContent = capMax ? '최대 ' + Z.MAX_GROUP_CAP : '◆ ' + cc;
+    /* v12: 업그레이드 버튼에 현재 정원/그룹을 항상 표시 — 줄 1 '정원 4/9' · 줄 2 비용(최대일 때 '최대').
+     *  최대에 닿으면 버튼을 실제로 비활성화한다. */
+    var capLab = $('capLabel');
+    if (capLab) capLab.textContent = capSt.text;
+    $('costCap').textContent = capMax ? '최대' : '◆ ' + cc;
     var btnC = $('btnCap');
     btnC.classList.toggle('cant', !canCap);
     btnC.classList.toggle('maxed', capMax);
     btnC.disabled = !!capMax;
     btnC.setAttribute('aria-disabled', capMax ? 'true' : (canCap ? 'false' : 'true'));
+    btnC.setAttribute('aria-label', '정원 추가 · ' + capSt.text + (capMax ? ' · 최대' : ' · ' + cc + '원'));
 
     var gc = Z.groupUpgradeCost(save);
-    var gMax = save.groups >= Z.MAX_GROUPS;
+    var grpSt = Z.groupState(save);
+    var gMax = grpSt.atMax;
     var canG = !gMax && save.gold >= gc;
-    $('costGroup').textContent = gMax ? '최대 ' + Z.MAX_GROUPS : '◆ ' + gc;
+    var grpLab = $('groupLabel');
+    if (grpLab) grpLab.textContent = grpSt.text;
+    $('costGroup').textContent = gMax ? '최대' : '◆ ' + gc;
     var btnG = $('btnGroup');
     btnG.classList.toggle('cant', !canG);
     btnG.classList.toggle('maxed', gMax);
     btnG.disabled = !!gMax;
     btnG.setAttribute('aria-disabled', gMax ? 'true' : (canG ? 'false' : 'true'));
+    btnG.setAttribute('aria-label', '그룹 추가 · ' + grpSt.text + (gMax ? ' · 최대' : ' · ' + gc + '원'));
   }
 
   /* 선택한 그룹의 방침(어택땅/무브) 토글 버튼 — 도크 왼쪽 */
@@ -2690,16 +2710,6 @@
     setTimeout(function () { el.classList.remove('shake'); }, 460);
   }
   function starText(star) { return star >= 3 ? '★★★' : (star === 2 ? '★★' : '★'); }
-  function announceMerges(merges) {
-    if (!merges || !merges.length) return;
-    var last = merges[merges.length - 1];
-    var nm = (Z.UNIT_TYPES[last.type] || Z.UNIT_TYPES.infantry).name;
-    var headline = '합성! ' + nm + ' ' + starText(last.star);
-    if (merges.length > 1) headline += ' (연쇄 ' + merges.length + '회)';
-    showToast(headline);
-    Snd.play('merge');
-    showMergeFlash(headline);
-  }
   function showMergeFlash(text) {
     if (!prepFieldSlot) return;
     var old = document.getElementById('mergeFlash');
@@ -2712,6 +2722,186 @@
     el.appendChild(glow); el.appendChild(txt);
     prepFieldSlot.appendChild(el);
     setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 1300);
+  }
+
+  /* ───────────────────────── v12: 수동 합성 — 합성 (N) 버튼 · 합성 시트 ─────────────────────────
+   *  같은 (병과, 별) 3개 이상이 출전 그룹 + 보관함에 있으면 왼쪽 아래 [합성 (N)] 버튼이 나타난다.
+   *  시트에는 후보마다 1:1 아이콘 · '보병 1★×3 → 2★' · [합성] 버튼. 합치면 즉시 목록을 새로 그리고,
+   *  더 합칠 후보가 없으면 시트가 스스로 닫힌다. 연쇄 합성은 없다(다시 눌러야 다음 합성). */
+  function fmtNum(v) { return String(Math.round(Number(v) * 100) / 100); }
+  function renderMergeButton() {
+    var btn = $('btnMerge');
+    var cands = Z.getMergeCandidates(save);
+    var n = cands.length;
+    var lab = $('mergeLabel');
+    if (lab) lab.textContent = '합성 (' + n + ')';
+    if (btn) {
+      btn.hidden = n <= 0;
+      btn.classList.toggle('show', n > 0);
+      btn.setAttribute('aria-label', '합성할 병사 ' + n + '가지 보기');
+    }
+    return cands;
+  }
+  function mergeRowText(c) {
+    var nm = (Z.UNIT_TYPES[c.type] || Z.UNIT_TYPES.infantry).name;
+    return nm + ' ' + c.star + '★×3 → ' + c.nextStar + '★';
+  }
+  function renderMergeSheet() {
+    var list = $('mergeList');
+    if (!list) return;
+    var cands = Z.getMergeCandidates(save);
+    list.innerHTML = '';
+    if (!cands.length) { closeMergeModal(); return; }
+    for (var i = 0; i < cands.length; i++) {
+      (function (c) {
+        var row = document.createElement('div');
+        row.className = 'merge-row';
+        row.setAttribute('data-type', c.type);
+        row.setAttribute('data-star', String(c.star));
+        var cvI = document.createElement('canvas');
+        cvI.width = RESERVE_ICON; cvI.height = RESERVE_ICON; cvI.className = 'merge-ico';
+        cvI.setAttribute('aria-hidden', 'true');
+        drawChibiIcon(cvI, c.type, 0, c.star, -Math.PI / 2);
+        var info = document.createElement('div');
+        info.className = 'merge-info';
+        var title = document.createElement('b');
+        title.className = 'mr-title';
+        title.textContent = mergeRowText(c);
+        var sub = document.createElement('span');
+        sub.className = 'mr-sub';
+        var st = Z.unitStats(c.type, c.nextStar);
+        sub.textContent = '보유 ' + c.count + '명 · 합성 후 체력 ' + fmtNum(st.hp) + ' · 공격력 ' + fmtNum(st.atk);
+        info.appendChild(title);
+        info.appendChild(sub);
+        var go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'merge-go pressable';
+        go.setAttribute('data-type', c.type);
+        go.setAttribute('data-star', String(c.star));
+        go.textContent = '합성';
+        go.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          doManualMerge(c.type, c.star);
+        });
+        row.appendChild(cvI);
+        row.appendChild(info);
+        row.appendChild(go);
+        list.appendChild(row);
+      })(cands[i]);
+    }
+  }
+  function openMergeModal() {
+    var m = $('mergeModal');
+    if (!m) return;
+    closeStatPopup();
+    renderMergeSheet();
+    var list = $('mergeList');
+    if (!list || list.children.length === 0) return;
+    m.hidden = false;
+    Snd.play('click');
+  }
+  function closeMergeModal() {
+    var m = $('mergeModal');
+    if (m && !m.hidden) m.hidden = true;
+  }
+  function doManualMerge(type, star) {
+    var r = Z.manualMerge(save, type, star);
+    if (!r || !r.ok) {
+      Snd.play('back');
+      showToast('합성할 수 없어요');
+      renderPrep();
+      renderMergeSheet();
+      return r;
+    }
+    persist();
+    Snd.play('merge');
+    var nm = (Z.UNIT_TYPES[r.type] || Z.UNIT_TYPES.infantry).name;
+    var headline = '합성! ' + nm + ' ' + starText(r.star);
+    showToast(headline);
+    showMergeFlash(headline);
+    renderPrep();
+    renderMergeSheet();
+    return r;
+  }
+
+  /* ───────────────────────── v12: 병사 톡 → 스탯 카드 ─────────────────────────
+   *  실제 적용 스탯(별 배율 반영: 2★ 체력·공격력 ×2 · 3★ ×4, 이속·공속·사거리는 기본) ·
+   *  상성(강함 ×1.3 / 약함 ×0.77) · 보관함 메모 · 합성 가능 안내. */
+  function openUnitStatPopup(info) {
+    var modal = $('statModal');
+    if (!modal || !info) return;
+    var st = Z.unitStats(info.type, info.star);
+    statPopup = {
+      source: info.source || 'prep', type: st.type, star: st.star,
+      uid: info.uid != null ? info.uid : null, reserveIndex: info.reserveIndex != null ? info.reserveIndex : null,
+      groupIndex: info.groupIndex != null ? info.groupIndex : null, team: info.team || 'player'
+    };
+    $('statName').textContent = st.name;
+    var stars = $('statStars');
+    stars.textContent = starText(st.star);
+    stars.className = 'stat-stars star' + st.star;
+    $('statRole').textContent = st.role || '';
+    $('statHp').innerHTML = fmtNum(st.hp) + (st.star > 1 ? '<small>×' + st.starMult + '</small>' : '');
+    $('statAtk').innerHTML = fmtNum(st.atk) + (st.star > 1 ? '<small>×' + st.starMult + '</small>' : '');
+    $('statMove').textContent = fmtNum(st.moveSpeed);
+    $('statAspd').textContent = fmtNum(st.attackSpeed);
+    $('statRange').textContent = fmtNum(st.range);
+    var advN = st.adv && Z.UNIT_TYPES[st.adv] ? Z.UNIT_TYPES[st.adv].name : '없음';
+    var disN = st.dis && Z.UNIT_TYPES[st.dis] ? Z.UNIT_TYPES[st.dis].name : '없음';
+    $('statAdv').textContent = '강함 ×' + Z.COUNTER_MUL.adv + ' · ' + advN;
+    $('statDis').textContent = '약함 ×' + Z.COUNTER_MUL.dis + ' · ' + disN;
+    var note = $('statNote');
+    if (info.source === 'reserve') { note.textContent = '보관 중 · 전투 미출전'; note.hidden = false; }
+    else if (info.source === 'battle') { note.textContent = statPopup.team === 'enemy' ? '적 유닛' : '전투 중'; note.hidden = false; }
+    else { note.textContent = ''; note.hidden = true; }
+    var cvI = $('statIcon');
+    if (cvI) drawChibiIcon(cvI, st.type, statPopup.groupIndex || 0, st.star, statPopup.team === 'enemy' ? Math.PI / 2 : -Math.PI / 2);
+    var total = Z.countUnitStar(save, st.type, st.star);
+    var mergeBtn = $('statMergeBtn');
+    if (mergeBtn) {
+      var canMerge = total >= 3 && st.star < Z.MAX_STAR && info.source !== 'battle';
+      mergeBtn.hidden = !canMerge;
+      if (canMerge) {
+        mergeBtn.textContent = '합성 가능 (' + total + ')';
+        mergeBtn.setAttribute('aria-label', '합성 가능 · 같은 병과 ' + total + '개 보유');
+      }
+    }
+    var dep = $('statDeploy');
+    if (dep) dep.hidden = !(info.source === 'reserve' && currentScreen === 'prep');
+    $('statExtra').textContent = st.star > 1
+      ? '별 배율: 체력·공격력 ×' + st.starMult + ' · 이속·공속·사거리는 그대로 · 다른 삼각형 상대는 ×1.0'
+      : '1★ 기본 스탯 · 같은 병과 1★ 3명을 합성하면 2★(체력·공격력 ×2) · 다른 삼각형 상대는 ×1.0';
+    modal.hidden = false;
+    void modal.offsetWidth;
+    modal.classList.add('show');
+    Snd.play('click');
+  }
+  function closeStatPopup() {
+    statPopup = null;
+    var m = $('statModal');
+    if (m) { m.hidden = true; m.classList.remove('show'); }
+  }
+  /* 전투 화면 캔버스 톡 — 살아 있는 유닛의 스프라이트 상자 안인지 판정 */
+  function battleUnitAt(px, py) {
+    if (!battle) return null;
+    var rS = spriteRadius(view);
+    var best = null, bestD = Infinity;
+    for (var i = 0; i < battle.units.length; i++) {
+      var u = battle.units[i];
+      if (!u.alive) continue;
+      var st = Z.clampStar(u.star || 1), ss = 1 + 0.10 * (st - 1);
+      var topBase = u.type === 'cavalry' ? 3.22 : unitTopExt(u.type, false);
+      var topExt = topBase * ss + (st >= 2 ? 0.92 : 0);
+      var fx = PX(u.x), fy = PY(u.y) + rS * 0.42;
+      var sTop = fy - rS * topExt, sBot = fy + rS * 0.16;
+      var cx = fx, cy = (sTop + sBot) / 2;
+      var rx = Math.max(12.5, rS * (u.type === 'cavalry' ? 1.75 : (u.type === 'shield' ? 1.55 : 1.35)) * ss);
+      var ry = Math.max(13.5, (sBot - sTop) / 2 + 2);
+      var nx = (px - cx) / rx, ny = (py - cy) / ry;
+      var dd = nx * nx + ny * ny;
+      if (dd <= 1 && dd < bestD) { bestD = dd; best = u; }
+    }
+    return best;
   }
 
   function renderReserve() {
@@ -2823,7 +3013,7 @@
     var bd = benchDrag;
     var dx = ev.clientX - bd.sxClient, dy = ev.clientY - bd.syClient;
     if (!bd.active) {
-      if (dx * dx + dy * dy < 64) return;
+      if (dx * dx + dy * dy < TAP_SLOP * TAP_SLOP) return;
       startBenchGhost(bd);
     }
     if (bd.ghost) {
@@ -2841,16 +3031,10 @@
     var bd = benchDrag;
     try { if (bd.el) bd.el.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
     if (!bd.active) {
-      // 톡 — 보관함 항목을 골라 두거나 해제 (다음에 그룹을 톡 하면 그 그룹으로 들어간다)
+      // v12: 톡 — 보관 중인 병사의 스탯 카드를 연다 (그룹 배치는 카드 안의 [그룹에 배치] 버튼이나 끌어 놓기)
       benchDrag = null;
-      if (benchSel === bd.reserveIndex) {
-        benchSel = -1; Snd.play('back'); showToast('보관함 선택을 풀었어요');
-      } else {
-        benchSel = bd.reserveIndex; Snd.play('click');
-        var un = (Z.UNIT_TYPES[bd.type] || Z.UNIT_TYPES.infantry).name;
-        showToast(un + (bd.star > 1 ? ' ' + bd.star + '성' : '') + ' 선택 — 놓을 그룹을 톡 누르세요');
-      }
       renderReserve();
+      openUnitStatPopup({ source: 'reserve', reserveIndex: bd.reserveIndex, type: bd.type, star: bd.star });
       return;
     }
     cleanupBenchDrag();
@@ -2883,7 +3067,6 @@
       prepSnap = { group: toGroup, t: 0 };
       renderPrep();
       bumpReserve();
-      announceMerges(r.merges);
       return true;
     }
     if (r && r.reason === 'cap') {
@@ -2952,7 +3135,6 @@
         showToast(nm + (rTo.star > 1 ? ' ' + rTo.star + '성' : '') + ' → 보관함 (' + Z.reserveCount(save) + ')');
         bumpReserve();
         renderPrep();
-        announceMerges(rTo.merges);
         return true;
       }
       if (rTo && rTo.reason === 'reserveFull') {
@@ -2970,7 +3152,6 @@
       Snd.play('place');
       prepSnap = { group: hover, t: 0 };
       renderPrep();
-      announceMerges(r.merges);
       return true;
     }
     if (r && r.reason === 'cap') {
@@ -3007,6 +3188,14 @@
   }
 
   function onFieldDown(ev) {
+    /* v12: 전투 화면 — 톡(10px 미만)하면 유닛 스탯 카드(읽기 전용)를 띄운다 */
+    if (currentScreen === 'battle') {
+      if (!battle || battle.over) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      var bp = canvasPoint(ev);
+      battleTap = { pointerId: ev.pointerId, sx: bp.x, sy: bp.y, moved: false };
+      return;
+    }
     if (currentScreen !== 'prep') return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     if (touch || benchDrag) return;
@@ -3042,6 +3231,11 @@
   }
 
   function onFieldMove(ev) {
+    if (battleTap && ev.pointerId === battleTap.pointerId) {
+      var bpt = canvasPoint(ev);
+      if (dist2(bpt.x, bpt.y, battleTap.sx, battleTap.sy) > TAP_SLOP * TAP_SLOP) battleTap.moved = true;
+      return;
+    }
     if (!touch || ev.pointerId !== touch.pointerId) return;
     var pt = canvasPoint(ev);
     if (touch.kind === 'zone') return; // 빈 곳 끌기 — 아무 일도 하지 않는다
@@ -3049,7 +3243,7 @@
       touch.x = pt.x; touch.y = pt.y;
       if (!touch.active) {
         var ddx = pt.x - touch.sx, ddy = pt.y - touch.sy;
-        if (ddx * ddx + ddy * ddy < 64) return; // 8px 미만 — 아직 탭
+        if (ddx * ddx + ddy * ddy < TAP_SLOP * TAP_SLOP) return; // 10px 미만 — 아직 탭
         startUnitDrag(touch);
       }
       if (touch.active) moveUnitDrag(touch, ev);
@@ -3061,11 +3255,22 @@
         touch.raw.push(w);
         if (touch.raw.length > 400) touch.raw.shift();
       }
-      if (!touch.moved && dist2(pt.x, pt.y, touch.sx, touch.sy) > 64) { touch.moved = true; hintSeen = true; }
+      if (!touch.moved && dist2(pt.x, pt.y, touch.sx, touch.sy) > TAP_SLOP * TAP_SLOP) { touch.moved = true; hintSeen = true; }
     }
   }
 
   function onFieldUp(ev) {
+    if (battleTap && ev.pointerId === battleTap.pointerId) {
+      var bt = battleTap;
+      battleTap = null;
+      var bpt = canvasPoint(ev);
+      if (bt.moved || dist2(bpt.x, bpt.y, bt.sx, bt.sy) > TAP_SLOP * TAP_SLOP) return;
+      var bu = battleUnitAt(bpt.x, bpt.y);
+      if (bu) {
+        openUnitStatPopup({ source: 'battle', type: bu.type, star: bu.star || 1, team: bu.team, groupIndex: bu.team === 'player' ? bu.groupIndex : 0 });
+      }
+      return;
+    }
     if (!touch || ev.pointerId !== touch.pointerId) return;
     var t = touch;
     touch = null;
@@ -3074,8 +3279,12 @@
     if (t.kind === 'zone') return;      // 빈 곳 탭 — 선택은 이미 done
     if (t.kind === 'unit') {
       if (t.active) { endUnitDrag(t); return; }
-      // 병사를 톡 — 그 병사의 그룹 선택
-      selectGroup(t.fromGroup);
+      // v12: 병사를 톡 — 그 병사의 그룹 선택 + 스탯 카드
+      selectGroup(t.fromGroup, true);
+      var ttype = save.types[t.uid];
+      if (ttype) {
+        openUnitStatPopup({ source: 'prep', uid: t.uid, type: ttype, star: Z.starOf(save, t.uid), groupIndex: t.fromGroup });
+      }
       return;
     }
     // 경로 그리기 / 배지 탭
@@ -3105,6 +3314,7 @@
   }
 
   function onFieldCancel(ev) {
+    if (battleTap && ev.pointerId === battleTap.pointerId) { battleTap = null; return; }
     if (!touch || ev.pointerId !== touch.pointerId) return;
     var t = touch;
     touch = null;
@@ -3144,6 +3354,7 @@
     updateOrderBtn();
     renderRecruitButtons();
     renderReserve();
+    renderMergeButton();
     var dh = $('drawHint');
     if (dh) dh.classList.toggle('hide', hintSeen || !!pathDraw);
   }
@@ -3199,6 +3410,7 @@
     touch = null; pathDraw = null; prepSnap = null;
     if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
     benchSel = -1; reserveExpanded = false;
+    closeStatPopup(); closeMergeModal();
     getPlans();
     scene = buildBattle(1);
     persist();
@@ -3221,6 +3433,7 @@
     touch = null; pathDraw = null;
     if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
     benchSel = -1; reserveExpanded = false;
+    closeStatPopup(); closeMergeModal();
     var rd0 = $('reserveDock'); if (rd0) rd0.classList.remove('drop-hover');
     lastHudKey = ''; resultPending = false; resultDelay = 0;
     updateSpeedUI();
@@ -3239,6 +3452,7 @@
     fx = [];
     paused = false;
     touch = null; pathDraw = null;
+    closeStatPopup(); closeMergeModal();
     if (benchDrag) { cleanupBenchDrag(); benchDrag = null; }
     benchSel = -1; reserveExpanded = false;
     scene = buildBattle(1);
@@ -3346,6 +3560,44 @@
     renderReserve();
   });
 
+  // v12: 수동 합성 — 합성 (N) 버튼 → 합성 시트, 후보 행의 [합성] → 정확히 3개만 합침
+  var btnMergeEl = $('btnMerge');
+  if (btnMergeEl) btnMergeEl.addEventListener('click', function () {
+    if (currentScreen !== 'prep') return;
+    openMergeModal();
+  });
+  var mergeCloseEl = $('mergeClose');
+  if (mergeCloseEl) mergeCloseEl.addEventListener('click', function () { tapSound('back'); closeMergeModal(); });
+  var mergeModalEl = $('mergeModal');
+  /* 바깥 톡은 click이 아니라 pointerdown으로 닫는다 — 캔버스 톡의 뒤따르는 click이 새 모달을 즉시 닫지 않게 */
+  if (mergeModalEl) mergeModalEl.addEventListener('pointerdown', function (ev) { if (ev.target === mergeModalEl) closeMergeModal(); });
+
+  // v12: 스탯 카드 — 닫기·바깥 톡·합성 가능·보관함 배치
+  var statCloseEl = $('statClose');
+  if (statCloseEl) statCloseEl.addEventListener('click', function () { tapSound('back'); closeStatPopup(); });
+  var statCloseBtnEl = $('statCloseBtn');
+  if (statCloseBtnEl) statCloseBtnEl.addEventListener('click', function () { tapSound('back'); closeStatPopup(); });
+  var statModalEl = $('statModal');
+  if (statModalEl) statModalEl.addEventListener('pointerdown', function (ev) { if (ev.target === statModalEl) closeStatPopup(); });
+  var statMergeBtnEl = $('statMergeBtn');
+  if (statMergeBtnEl) statMergeBtnEl.addEventListener('click', function () {
+    if (currentScreen !== 'prep') { closeStatPopup(); return; }
+    closeStatPopup();
+    openMergeModal();
+  });
+  var statDeployEl = $('statDeploy');
+  if (statDeployEl) statDeployEl.addEventListener('click', function () {
+    if (!statPopup || statPopup.source !== 'reserve' || statPopup.reserveIndex == null) return;
+    var ri = statPopup.reserveIndex, ty = statPopup.type, st = statPopup.star;
+    closeStatPopup();
+    if (ri < 0 || ri >= Z.reserveCount(save)) { renderReserve(); return; }
+    benchSel = ri;
+    Snd.play('click');
+    var un = (Z.UNIT_TYPES[ty] || Z.UNIT_TYPES.infantry).name;
+    showToast(un + (st > 1 ? ' ' + st + '성' : '') + ' 선택 — 놓을 그룹을 톡 누르세요');
+    renderReserve();
+  });
+
   // 하단 버튼 — 병사 랜덤 추가 · 정원 추가(모든 그룹 +1) · 그룹 추가 · 출격
   $('btnRecruit').addEventListener('click', function () {
     if (currentScreen !== 'prep') return;
@@ -3359,7 +3611,6 @@
       updateOrderBtn();
       showPullPop(r.type, r.group);
       bumpGold();
-      announceMerges(r.merges);
     } else {
       handleBuyFail(this, r.reason);
     }
@@ -3573,6 +3824,16 @@
           pathDraw: pathDraw ? { group: pathDraw.group, raw: pathDraw.raw.length } : null, touch: touch ? touch.kind : null,
           pathBurst: !!pathBurst, anchors: prepAnchors, prepUid: prepUid, badgeR: badgeRadius(), glyphR: glyphR,
           reserve: D_reserve, reserveCount: D_reserveCount, benchSel: benchSel, reserveExpanded: reserveExpanded,
+          mergeCandidates: Z.getMergeCandidates(save),
+          mergeLabel: (function () { var el = $('mergeLabel'); return el ? el.textContent : null; })(),
+          mergeOpen: (function () { var el = $('mergeModal'); return !!(el && !el.hidden); })(),
+          statOpen: statPopup ? (function () {
+            var sp = { source: statPopup.source, type: statPopup.type, star: statPopup.star, uid: statPopup.uid, reserveIndex: statPopup.reserveIndex, groupIndex: statPopup.groupIndex, team: statPopup.team };
+            var m = $('statModal'); sp.visible = !!(m && !m.hidden); return sp;
+          })() : null,
+          statVisible: (function () { var m = $('statModal'); return !!(m && !m.hidden); })(),
+          capLabel: (function () { var el = $('capLabel'); return el ? el.textContent : null; })(),
+          groupLabel: (function () { var el = $('groupLabel'); return el ? el.textContent : null; })(),
           benchDrag: benchDrag ? { reserveIndex: benchDrag.reserveIndex, active: benchDrag.active, hoverGroup: benchDrag.hoverGroup } : null,
           overReserve: !!(touch && touch.overReserve),
           reserveRect: (function () { var el = $('reserveDock'); if (!el) return null; var rr = el.getBoundingClientRect(); return { x: rr.left, y: rr.top, w: rr.width, h: rr.height, right: rr.right, bottom: rr.bottom }; })(),

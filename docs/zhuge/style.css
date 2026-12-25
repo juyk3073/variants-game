@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v11 — style.css
+/* 제갈량 · ZHUGE v12 — style.css
  * 손에 잡히는 모바일 전략 게임 느낌: 스프링 눌림, 부드러운 전환, 한지/옥/금 포인트 */
 :root {
   --paper: #efe8d8;
@@ -606,4 +606,96 @@ h1, h2, h3, p { margin: 0; }
   .reserve-dock { right: 10px; }
   .reserve-dock { max-width: 240px; }
 }
+
+/* ══════════ v12: 수동 합성(왼쪽 아래 합성 (N) 버튼 · 합성 시트) · 스탯 카드 ══════════ */
+/* 합성 (N) — 보관함과 같은 띠(RESERVE_BAND 66px) 안, 왼쪽 아래. 전장 격자·버튼과 겹치지 않는다. */
+.merge-pill {
+  position: absolute; left: 8px; bottom: 100%; margin-bottom: 6px; z-index: 6;
+  display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 14px;
+  border-radius: 999px; border: 1.5px solid #d9b45a;
+  background: linear-gradient(180deg, #fff8e1, #f6e3ac); color: #5a3c0b;
+  font-size: 12.5px; font-weight: 900; letter-spacing: .02em; white-space: nowrap;
+  box-shadow: 0 0 0 2px rgba(243, 200, 96, .26), 0 4px 12px rgba(120, 85, 20, .24);
+  animation: mergePillGlow 1.7s ease-in-out infinite alternate;
+}
+.merge-pill .mp-star { color: #b0832f; font-size: 12px; line-height: 1; }
+@keyframes mergePillGlow {
+  from { box-shadow: 0 0 0 2px rgba(243, 200, 96, .22), 0 3px 10px rgba(120, 85, 20, .20); }
+  to { box-shadow: 0 0 0 4px rgba(243, 200, 96, .46), 0 4px 16px rgba(160, 115, 30, .36); }
+}
+
+/* 합성 시트 */
+.modal.merge-modal { z-index: 36; }
+.merge-box { gap: 8px; }
+.merge-box .merge-sub { font-size: 11px; color: var(--ink-3); line-height: 1.45; }
+.merge-list { display: flex; flex-direction: column; gap: 7px; max-height: 52vh; overflow-y: auto; overscroll-behavior: contain; }
+.merge-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 8px; border-radius: 13px; border: 1px solid var(--line);
+  background: linear-gradient(180deg, #fffdf7, var(--card-2));
+  box-shadow: 0 2px 6px rgba(70, 55, 30, .08);
+}
+.merge-row .merge-ico {
+  flex: 0 0 auto; width: 46px; height: 46px; aspect-ratio: 1 / 1; display: block;
+  border-radius: 11px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 38%, #fff, #f1e8d2 82%);
+}
+.merge-row .merge-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.merge-row .mr-title { font-size: 13px; font-weight: 900; color: var(--ink); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.merge-row .mr-sub { font-size: 10px; font-weight: 600; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.merge-row .merge-go {
+  flex: 0 0 auto; min-width: 52px; padding: 8px 10px; border-radius: 10px;
+  border: 1.5px solid #d9b45a; background: linear-gradient(180deg, #fff8e1, #f3dfa6);
+  color: #5a3c0b; font-size: 12.5px; font-weight: 900;
+  box-shadow: 0 0 0 2px rgba(243, 200, 96, .22), 0 3px 8px rgba(120, 85, 20, .2);
+}
+
+/* 스탯 카드 (병사·보관함 아이콘·전투 유닛 톡) */
+.stat-modal {
+  position: fixed; inset: 0; background: rgba(40, 32, 20, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 36;
+  animation: fadeIn .18s ease both;
+}
+.stat-card {
+  position: relative; width: min(320px, 92vw);
+  background: linear-gradient(180deg, #fffdf7, var(--card)); border: 1px solid var(--line-2);
+  border-radius: 18px; padding: 14px 14px 12px; box-shadow: 0 16px 40px rgba(40, 30, 12, 0.32);
+  animation: modalIn .3s var(--spring) both;
+}
+.stat-close {
+  position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%;
+  border: 1px solid var(--line-2); background: var(--card-2); color: var(--ink-2); font-size: 12px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.stat-head { display: flex; align-items: center; gap: 10px; padding-right: 30px; }
+.stat-card .stat-ico {
+  flex: 0 0 auto; width: 64px; height: 64px; aspect-ratio: 1 / 1; display: block;
+  border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 38%, #fff, var(--card-2) 82%);
+}
+.stat-title { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.stat-title b { font-size: 17px; font-weight: 900; color: var(--ink); line-height: 1.15; }
+.stat-stars { font-size: 12px; color: #8a6210; letter-spacing: 1px; line-height: 1.1; font-weight: 800; }
+.stat-stars.star2 { text-shadow: 0 0 4px rgba(243, 200, 96, .55); }
+.stat-stars.star3 { color: #b0832f; text-shadow: 0 0 6px rgba(243, 200, 96, .85); }
+.stat-role { font-size: 10.5px; color: var(--ink-3); font-weight: 700; }
+.stat-note {
+  font-size: 10px; font-weight: 800; color: #6b4c14; background: var(--gold-bg);
+  border: 1px solid #dfcb96; border-radius: 999px; padding: 1px 7px; margin-top: 2px; align-self: flex-start;
+}
+.stat-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 10px 0 0; }
+.stat-grid > div { background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 5px 2px 4px; text-align: center; }
+.stat-grid dt { font-size: 9px; font-weight: 700; color: var(--ink-3); line-height: 1.2; }
+.stat-grid dd { margin: 0; font-size: 13px; font-weight: 900; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.25; }
+.stat-grid dd small { display: block; font-size: 8.5px; color: var(--gold); font-weight: 800; line-height: 1.1; }
+.stat-match { display: flex; gap: 5px; margin-top: 9px; }
+.sm-pill { flex: 1 1 0; min-width: 0; text-align: center; font-size: 11px; font-weight: 800; padding: 5px 4px; border-radius: 9px; white-space: nowrap; }
+.sm-pill.adv { color: #23604f; background: #e2f3ec; border: 1px solid #b0dccb; }
+.sm-pill.dis { color: var(--crimson-2); background: #f8eae6; border: 1px solid #e4c3ba; }
+.stat-extra { font-size: 10px; color: var(--ink-3); margin-top: 7px; line-height: 1.45; }
+.stat-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.stat-btn {
+  flex: 1 1 0; min-width: 76px; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--card-2); font-size: 11.5px; font-weight: 800; color: var(--ink-2); white-space: nowrap;
+}
+.stat-btn.primary { background: var(--navy); border-color: var(--navy-2); color: #fff; }
+.stat-btn.merge { flex: 1.35 1 0; background: linear-gradient(180deg, #fff8e1, #f3dfa6); border-color: #d9b45a; color: #5a3c0b; }
 

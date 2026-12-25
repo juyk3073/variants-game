@@ -26,6 +26,9 @@
  *      삼각형(철퇴 ▶ 방패 ▶ 창 ▶ 철퇴 · 다른 삼각형 사이 중립 ×1.0) · 6종 균등 고용 · 최대 6그룹·그룹당 9명 ·
  *      같은 병과 3개 자동 합성(3×1★→2★ HP·ATK×2, 3×2★→3★ ×4, 최대 3★, 이속·공속·사거리 유지) ·
  *      완만한 고용 비용 12+2n
+ *  v12: 합성은 수동 — 고용·이동·보관함 이동은 자동으로 합치지 않는다(getMergeCandidates/manualMerge:
+ *      정확히 3개→1개, 연쇄 없음, 가장 낮은 활성 그룹 배치, 최대 3★ 가드) · 정원 X/9·그룹 Y/6 상태 문구
+ *      (capState/groupState) · unitStats(type,star) 별 배율 스탯·상성 · 스탯 카드·합성 시트·톡/끌기 10px 배선
  */
 'use strict';
 
@@ -222,7 +225,10 @@ function makeArmy(nInf, nArc) {
   var goldBefore = save.gold;
   var ri = Z.recruitUnit(save, 0, function () { return 0.2; });   // archer — 시작 보병 3명과 합성되지 않는다
   ok(ri.ok && ri.cost === 12 && ri.type === 'archer' && ri.group === 0, '랜덤 병사 #1 12원 · rand 0.2 → 궁수 · 그룹 1');
-  eq(ri.merges.length, 0, 'v11: 다른 병과를 뽑으면 기존 보병 3명은 합성되지 않는다');
+  ok(ri.merges === undefined, 'v12: 다른 병과를 뽑아도 자동 합성 없음');
+  eq(Z.getMergeCandidates(save).length, 1, 'v12: 다른 병과 고용 후 기존 보병 3명은 수동 합성 후보 1가지로 남는다');
+  eq(Z.getMergeCandidates(save)[0].type + Z.getMergeCandidates(save)[0].count, 'infantry3', 'v12: 후보 = 보병 1★ 3명');
+  eq(save.types.filter(function (t) { return t === 'infantry'; }).length, 3, 'v12: 기존 보병 3명 유지');
   eq(save.gold, goldBefore - 12, '첫 랜덤 병사 후 자금');
   eq(Z.recruitCost(save), 14, 'v11 다음 랜덤 병사 14원 (12+2)');
   eq(Z.unitCount(save), 4, '병사 4명');
@@ -1862,7 +1868,8 @@ function makeArmy(nInf, nArc) {
   eq(Z.unitCount(sv), 4, '보관함 테스트: 병사 4명');
   var tr1 = Z.toReserve(sv, 0); // 방패병 → 보관함
   ok(tr1.ok && tr1.type === 'shield' && tr1.star === 1, 'toReserve 성공 · 방패병 1★');
-  eq(tr1.merges.length, 0, 'v11: 보관함 이동 시 합성 없음(같은 병과 3개 아님)');
+  ok(tr1.merges === undefined, 'v12: 보관함 이동은 자동 합성하지 않는다');
+  eq(Z.getMergeCandidates(sv).length, 0, 'v12: 보관함 이동 후 합성 후보 없음(같은 병과 3개 아님)');
   eq(Z.reserveCount(sv), 1, '보관함 1명');
   eq(sv.types.length, 3, '활성 병사 3명으로 감소'); eq(Z.unitCount(sv), 3, 'unitCount는 활성 병사만 센다');
   eq(sv.stars.length, sv.types.length, 'stars 배열이 types와 길이 같다'); eq(sv.assign.length, sv.types.length, 'assign 배열이 types와 길이 같다');
@@ -1874,7 +1881,7 @@ function makeArmy(nInf, nArc) {
   var movedType2 = sv.types[0];
   var tr2 = Z.toReserve(sv, 0);
   ok(tr2.ok && tr2.star === 2 && tr2.type === movedType2, 'toReserve가 2★ 별을 보존');
-  eq(tr2.merges.length, 0, 'v11: 2★ 보관 이동에도 합성 없음');
+  ok(tr2.merges === undefined, 'v12: 2★ 보관 이동도 자동 합성 없음');
   eq(Z.reserveEntries(sv)[1].star, 2, '보관함 항목에 star 2 저장');
   eq(Z.reserveEntries(sv)[1].type, movedType2, '보관함 항목 type 저장');
   eq(Z.fromReserve(sv, 99, 0).reason, 'reserve', '없는 보관함 인덱스 → reserve');
@@ -2000,38 +2007,48 @@ function makeArmy(nInf, nArc) {
   eq(chR.length, 4, 'v11 연쇄: 8×1★+1×1★ = 9 → 1★ 합성 3회 + 2★ 합성 1회 = 4회');
   eq(ch.stars.join(','), '3', 'v11 연쇄 결과 1×3★'); eq(ch.types.length, 1, 'v11 연쇄 결과 활성 1명'); eq(Z.reserveCount(ch), 0, 'v11 연쇄에 보관함 1★도 끌어 쓴다');
   eq(chR[3].star, 3, 'v11 연쇄 마지막 합성은 3★'); eq(ch.assign[0], 0, 'v11 연쇄 3★은 그룹 1(가장 낮은 활성 그룹)에 배치');
-  // 행동 트리거: 고용으로 9번째 보병 → 연쇄 3★
+  // v12: 고용은 자동 합성하지 않는다 — 9번째 보병이 와도 9명 그대로, 합성 후보만 생긴다
   var rc = mk(['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry'], [1, 1, 1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0, 0], [], 2, 9);
   rc.gold = 1000;
   var rr9 = Z.recruitUnit(rc, 0, function () { return 0.05; }); // 0.05*6=0.3 → infantry
-  eq(rr9.type, 'infantry', 'v11 고용: rand 0.05 → 보병');
-  eq(rr9.merges.length, 4, 'v11 고용 트리거: 9번째 보병 → 연쇄 합성 4회');
-  eq(rc.types.length, 1, 'v11 고용 트리거 결과 활성 1명'); eq(rc.stars[0], 3, 'v11 고용 트리거 결과 3★'); eq(rc.assign[0], 0, 'v11 3★은 그룹 1에 배치');
-  // 행동 트리거: 보관함→그룹 배치가 3개를 만들면 합성(2 활성 + 1 보관, 가장 낮은 활성 그룹 배치)
+  eq(rr9.type, 'infantry', 'v12 고용: rand 0.05 → 보병');
+  ok(rr9.merges === undefined, 'v12 고용 반환에 merges 없음(자동 합성 없음)');
+  eq(rc.types.length, 9, 'v12: 9번째 보병이 와도 자동 합성 없이 9명 유지');
+  ok(rc.stars.every(function (x) { return x === 1; }), 'v12: 고용 후 전원 1★ 유지');
+  eq(Z.getMergeCandidates(rc).length, 1, 'v12: 9번째 보병 → 합성 후보 1가지');
+  eq(Z.getMergeCandidates(rc)[0].count, 9, 'v12: 고용 후보 count 9');
+  // v12: fromReserve는 자동 합성하지 않는다 — 활성 2 + 보관 1 → 활성 3명 그대로
   var fr = mk(['shield', 'shield'], [1, 1], [0, 0], [{ type: 'shield', star: 1 }], 2, 9);
   var frR = Z.fromReserve(fr, 0, 1);
-  ok(frR.ok, 'v11 fromReserve 성공'); eq(frR.merges.length, 1, 'v11 fromReserve 트리거: 활성 2 + 보관 1 = 3 → 합성 1회');
-  eq(fr.types.join(','), 'shield', 'v11 fromReserve 후 활성 1명'); eq(fr.stars.join(','), '2', 'v11 fromReserve 후 2★'); eq(fr.assign[0], 0, 'v11 fromReserve 합성은 가장 낮은 활성 그룹 1에 배치'); eq(Z.reserveCount(fr), 0, 'v11 fromReserve 후 보관함 비었음');
-  // 행동 트리거: 다른 그룹으로 이동이 3개를 만들면 합성
+  ok(frR.ok && frR.merges === undefined, 'v12 fromReserve 성공 · 자동 합성 없음');
+  eq(fr.types.join(','), 'shield,shield,shield', 'v12 fromReserve 후 활성 3명 유지');
+  eq(fr.stars.join(','), '1,1,1', 'v12 fromReserve 후 전원 1★');
+  eq(Z.reserveCount(fr), 0, 'v12 fromReserve 후 보관함 비었음');
+  eq(Z.getMergeCandidates(fr).length, 1, 'v12 fromReserve 후 합성 후보 등장');
+  eq(Z.getMergeCandidates(fr)[0].count, 3, 'v12 fromReserve 후보 count 3');
+  // v12: moveUnitIndex는 자동 합성하지 않는다
   var mv3 = mk(['shield', 'shield', 'shield'], [1, 1, 1], [0, 0, 1], [], 2, 9);
   var mvR = Z.moveUnitIndex(mv3, 2, 0);
-  ok(mvR.ok, 'v11 moveUnitIndex 성공'); eq(mvR.merges.length, 1, 'v11 moveUnitIndex 트리거: 2+1=3 → 합성');
-  eq(mv3.types.length, 1, 'v11 이동 합성 후 활성 1명'); eq(mv3.stars[0], 2, 'v11 이동 합성 후 2★'); eq(mv3.assign[0], 0, 'v11 이동 합성 후 그룹 1');
-  // 행동 트리거: 보관함으로 넣어도 3개가 되면(옛 2+1 분산 상태) 합성
+  ok(mvR.ok && mvR.merges === undefined, 'v12 moveUnitIndex 성공 · 자동 합성 없음');
+  eq(mv3.types.length, 3, 'v12 이동 후 활성 3명 유지'); eq(mv3.stars.join(','), '1,1,1', 'v12 이동 후 1★ 유지'); eq(mv3.assign.join(','), '0,0,0', 'v12 이동 후 모두 그룹 1');
+  eq(Z.getMergeCandidates(mv3)[0].count, 3, 'v12 이동 후 합성 후보 count 3');
+  // v12: toReserve는 자동 합성하지 않는다
   var tr3 = mk(['shield', 'shield', 'shield'], [1, 1, 1], [0, 0, 1], [], 2, 9);
   var trR = Z.toReserve(tr3, 0);
-  ok(trR.ok, 'v11 toReserve 성공'); eq(trR.merges.length, 1, 'v11 toReserve 트리거: 활성 2 + 보관 1 = 3 → 합성');
-  eq(tr3.types.join(','), 'shield', 'v11 toReserve 합성 후 활성 1명'); eq(tr3.stars.join(','), '2', 'v11 toReserve 합성 후 2★'); eq(tr3.assign[0], 0, 'v11 toReserve 합성은 가장 낮은 활성 그룹 1'); eq(Z.reserveCount(tr3), 0, 'v11 합성에 보관함 1★이 쓰여 보관함 비었음');
-  // 다른 병과 행동은 관계없는 3개를 합성하지 않는다 (시작 보병 3명 보호)
+  ok(trR.ok && trR.merges === undefined, 'v12 toReserve 성공 · 자동 합성 없음');
+  eq(tr3.types.join(','), 'shield,shield', 'v12 toReserve 후 활성 2명 유지'); eq(tr3.stars.join(','), '1,1', 'v12 toReserve 후 1★ 유지');
+  eq(Z.reserveCount(tr3), 1, 'v12 toReserve 후 보관함 1명'); eq(Z.getMergeCandidates(tr3)[0].count, 3, 'v12 활성 2 + 보관 1 = 후보 3');
+  // v12: 다른 병과 행동도 기존 3보병을 합성하지 않는다
   var unrel = mk(['infantry', 'infantry', 'infantry', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 2, 9);
   unrel.gold = 1000;
   var ru = Z.recruitUnit(unrel, 0, function () { return 0.25; }); // archer
-  eq(ru.merges.length, 0, '다른 병과 고용은 기존 3보병을 합성하지 않는다');
-  eq(unrel.types.filter(function (t) { return t === 'infantry'; }).length, 3, '기존 보병 3명 유지');
+  ok(ru.merges === undefined, 'v12: 다른 병과 고용은 자동 합성 없음');
+  eq(unrel.types.filter(function (t) { return t === 'infantry'; }).length, 3, 'v12: 기존 보병 3명 유지');
+  eq(Z.getMergeCandidates(unrel).length, 1, 'v12: 기존 3보병은 수동 합성 후보로 남는다');
   var unrel2 = mk(['infantry', 'infantry', 'infantry', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 2, 9);
   var mu2 = Z.moveUnitIndex(unrel2, 3, 1); // 궁수 이동
-  ok(mu2.ok && mu2.merges.length === 0, '다른 병과 이동은 기존 3보병을 합성하지 않는다');
-  eq(unrel2.types.filter(function (t) { return t === 'infantry'; }).length, 3, '궁수 이동 후에도 보병 3명 유지');
+  ok(mu2.ok && mu2.merges === undefined, 'v12: 다른 병과 이동도 자동 합성 없음');
+  eq(unrel2.types.filter(function (t) { return t === 'infantry'; }).length, 3, 'v12: 궁수 이동 후에도 보병 3명 유지');
   // (e) 배치 규칙: 3개 중 활성 그룹이 2곳(그룹 2, 그룹 1)과 보관함 → 가장 낮은 활성 그룹(그룹 1)에 배치
   var cr = mk(['shield', 'shield'], [1, 1], [2, 1], [{ type: 'shield', star: 1 }], 3, 9);
   var crR = Z.mergeUnits(cr, { type: 'shield' });
@@ -2069,38 +2086,50 @@ function makeArmy(nInf, nArc) {
   var sg6 = Z.newSave(); sg6.gold = 999999; sg6.groups = 6; sg6.groupUps = 5;
   eq(Z.buyGroup(sg6).reason, 'max', 'v11: 그룹 6에서 buyGroup → max');
   eq(Z.recruitUnit(Z.newSave(), 0, function () { return 0.1; }).ok, false, '시작 정원 3 가득이면 고용 불가 유지');
-  // index.html
-  ok(html.indexOf('?v=11') >= 0 && html.indexOf('?v=10') < 0, 'v11: index.html 캐시 ?v=11 (v10 없음)');
-  ok(/style\.css\?v=11/.test(html) && /engine\.js\?v=11/.test(html) && /sound\.js\?v=11/.test(html) && /script\.js\?v=11/.test(html), 'v11: 4개 리소스 모두 ?v=11');
-  ok(html.indexOf('<span class="ver">v11</span>') >= 0, 'v11 화면 버전 표시');
-  ok(html.indexOf('id="reserveDock"') >= 0 && html.indexOf('id="reserveHead"') >= 0 && html.indexOf('id="reserveBody"') >= 0 && html.indexOf('id="reserveCount"') >= 0, 'v11: 보관함 DOM이 prepDock 안에 있다');
-  ok(html.indexOf('여기로 끌어 놓기') >= 0, 'v11: 빈 보관함 안내 문구');
-  ok(html.indexOf('u-shd') >= 0 && html.indexOf('u-mac') >= 0 && html.indexOf('u-spr') >= 0, 'v11: 상성 범례에 방·철·창 색');
-  ok(html.indexOf('철퇴병 ▶ 방패병 ▶ 창병 ▶ 철퇴병') >= 0, 'v11: 도움말·범례에 두 번째 삼각형 설명');
-  ok(html.indexOf('최대 9') >= 0 && html.indexOf('최대 6그룹') >= 0, 'v11 도움말: 최대 9명·최대 6그룹');
-  ok(html.indexOf('보관함') >= 0 && html.indexOf('합성') >= 0 && html.indexOf('방패병') >= 0 && html.indexOf('철퇴병') >= 0 && html.indexOf('창병') >= 0, 'v11 도움말: 보관함·합성·새 병과 3종');
-  ok(html.indexOf('12 → 22 → 32') >= 0, 'v11 도움말: 완만한 고용 비용(12+2n) 안내');
-  ok(html.indexOf('6종(보병·궁수·기병·방패병·철퇴병·창병)이 균등') >= 0, 'v11 도움말: 6종 균등 고용 안내');
-  // script.js
-  ok(scr.indexOf("'최대 ' + Z.MAX_GROUP_CAP") >= 0, 'v11 script: 정원 버튼 최대 표시 = 최대 9');
-  ok(scr.indexOf("'최대 ' + Z.MAX_GROUPS") >= 0, 'v11 script: 그룹 버튼 최대 표시 = 최대 6');
-  ok(scr.indexOf('btnC.disabled = !!capMax') >= 0 && scr.indexOf('btnC.classList.toggle(\'maxed\', capMax)') >= 0, 'v11 script: 정원 최대에서 버튼 disabled+maxed');
-  ok(scr.indexOf('btnG.disabled = !!gMax') >= 0 && scr.indexOf('btnG.classList.toggle(\'maxed\', gMax)') >= 0, 'v11 script: 그룹 최대에서 버튼 disabled+maxed');
-  ok(scr.indexOf('Z.buyCap(save)') >= 0 && scr.indexOf('Z.buyGroup(save)') >= 0, 'v11 script: buyCap/buyGroup 호출 유지');
-  ok(scr.indexOf('RESERVE_BAND = 66') >= 0 && scr.indexOf("screenName === 'prep' ? RESERVE_BAND : 0") >= 0, 'v11 script: 준비 화면만 보관함 띠(RESERVE_BAND) 확보 — 전투 화면 여백 불변');
-  ok(scr.indexOf('function renderReserve') >= 0 && scr.indexOf('function makeReserveButton') >= 0 && scr.indexOf('function onBenchDown') >= 0 && scr.indexOf('function onBenchUp') >= 0, 'v11 script: 보관함 렌더·드래그/톡 핸들러');
-  ok(scr.indexOf('clientInTray(ev.clientX, ev.clientY)') >= 0 && scr.indexOf('Z.toReserve(save, t.uid)') >= 0, 'v11 script: 전장 병사 → 보관함 드롭(Z.toReserve)');
-  ok(scr.indexOf('Z.fromReserve(save, ri, toGroup)') >= 0 && scr.indexOf('function tryDeployBench') >= 0, 'v11 script: 보관함 → 그룹 배치(Z.fromReserve) + 가득 참 안내');
-  ok(scr.indexOf('합성! ') >= 0 && scr.indexOf('announceMerges') >= 0 && scr.indexOf('function showMergeFlash') >= 0, 'v11 script: 합성 토스트·반짝임(합성! …)');
-  ok(scr.indexOf('function drawStarPips') >= 0 && scr.indexOf('function drawStarShape') >= 0 && scr.indexOf('starScale = 1 + 0.10 * (star - 1)') >= 0, 'v11 script: 별 핍·별 크기(2★ ×1.10 · 3★ ×1.20)');
-  ok(scr.indexOf("Snd.play('merge')") >= 0 && scr.indexOf("'shieldHit'") >= 0 && scr.indexOf("'maceHit'") >= 0 && scr.indexOf("'spearHit'") >= 0, 'v11 script: 합성음·병과별 타격음 연결');
-  ok(scr.indexOf('drawChibiIcon(cvI, entry.type, 0, entry.star, -Math.PI / 2)') >= 0, 'v11 script: 보관함 아이콘은 뒤(위) 모습·별 반영');
-  ok(scr.indexOf('unStar >= 2 ? 0.92 : 0') >= 0, 'v11 script: 준비 화면 배치가 별 핍 높이까지 포함');
+  // index.html (v12)
+  ok(html.indexOf('?v=12') >= 0 && html.indexOf('?v=11') < 0, 'v12: index.html 캐시 ?v=12 (v11 없음)');
+  ok(/style\.css\?v=12/.test(html) && /engine\.js\?v=12/.test(html) && /sound\.js\?v=12/.test(html) && /script\.js\?v=12/.test(html), 'v12: 4개 리소스 모두 ?v=12');
+  ok(html.indexOf('<span class="ver">v12</span>') >= 0, 'v12 화면 버전 표시');
+  ok(html.indexOf('id="reserveDock"') >= 0 && html.indexOf('id="reserveHead"') >= 0 && html.indexOf('id="reserveBody"') >= 0 && html.indexOf('id="reserveCount"') >= 0, 'v11 유지: 보관함 DOM이 prepDock 안에 있다');
+  ok(html.indexOf('여기로 끌어 놓기') >= 0, 'v11 유지: 빈 보관함 안내 문구');
+  ok(html.indexOf('u-shd') >= 0 && html.indexOf('u-mac') >= 0 && html.indexOf('u-spr') >= 0, 'v11 유지: 상성 범례에 방·철·창 색');
+  ok(html.indexOf('철퇴병 ▶ 방패병 ▶ 창병 ▶ 철퇴병') >= 0, 'v11 유지: 도움말·범례에 두 번째 삼각형 설명');
+  ok(html.indexOf('최대 9') >= 0 && html.indexOf('최대 6그룹') >= 0, 'v11 유지: 도움말 최대 9명·최대 6그룹');
+  ok(html.indexOf('보관함') >= 0 && html.indexOf('합성') >= 0 && html.indexOf('방패병') >= 0 && html.indexOf('철퇴병') >= 0 && html.indexOf('창병') >= 0, 'v11 유지: 도움말 보관함·합성·새 병과 3종');
+  ok(html.indexOf('12 → 22 → 32') >= 0, 'v11 유지: 완만한 고용 비용(12+2n) 안내');
+  ok(html.indexOf('6종(보병·궁수·기병·방패병·철퇴병·창병)이 균등') >= 0, 'v11 유지: 6종 균등 고용 안내');
+  // script.js (v11 유지 + v12 추가)
+  ok(scr.indexOf('btnC.disabled = !!capMax') >= 0 && scr.indexOf('btnC.classList.toggle(\'maxed\', capMax)') >= 0, 'v11 유지: 정원 최대에서 버튼 disabled+maxed');
+  ok(scr.indexOf('btnG.disabled = !!gMax') >= 0 && scr.indexOf('btnG.classList.toggle(\'maxed\', gMax)') >= 0, 'v11 유지: 그룹 최대에서 버튼 disabled+maxed');
+  ok(scr.indexOf('Z.buyCap(save)') >= 0 && scr.indexOf('Z.buyGroup(save)') >= 0, 'v11 유지: buyCap/buyGroup 호출 유지');
+  ok(scr.indexOf('RESERVE_BAND = 66') >= 0 && scr.indexOf("screenName === 'prep' ? RESERVE_BAND : 0") >= 0, 'v11 유지: 준비 화면만 보관함 띠(RESERVE_BAND) 확보 — 전투 화면 여백 불변');
+  ok(scr.indexOf('function renderReserve') >= 0 && scr.indexOf('function makeReserveButton') >= 0 && scr.indexOf('function onBenchDown') >= 0 && scr.indexOf('function onBenchUp') >= 0, 'v11 유지: 보관함 렌더·드래그/톡 핸들러');
+  ok(scr.indexOf('clientInTray(ev.clientX, ev.clientY)') >= 0 && scr.indexOf('Z.toReserve(save, t.uid)') >= 0, 'v11 유지: 전장 병사 → 보관함 드롭(Z.toReserve)');
+  ok(scr.indexOf('Z.fromReserve(save, ri, toGroup)') >= 0 && scr.indexOf('function tryDeployBench') >= 0, 'v11 유지: 보관함 → 그룹 배치(Z.fromReserve) + 가득 참 안내');
+  ok(scr.indexOf('합성! ') >= 0 && scr.indexOf('function showMergeFlash') >= 0, 'v11 유지: 합성 토스트·반짝임(합성! …)');
+  ok(scr.indexOf('function drawStarPips') >= 0 && scr.indexOf('function drawStarShape') >= 0 && scr.indexOf('starScale = 1 + 0.10 * (star - 1)') >= 0, 'v11 유지: 별 핍·별 크기(2★ ×1.10 · 3★ ×1.20)');
+  ok(scr.indexOf("Snd.play('merge')") >= 0 && scr.indexOf("'shieldHit'") >= 0 && scr.indexOf("'maceHit'") >= 0 && scr.indexOf("'spearHit'") >= 0, 'v11 유지: 합성음·병과별 타격음 연결');
+  ok(scr.indexOf('drawChibiIcon(cvI, entry.type, 0, entry.star, -Math.PI / 2)') >= 0, 'v11 유지: 보관함 아이콘은 뒤(위) 모습·별 반영');
+  ok(scr.indexOf('unStar >= 2 ? 0.92 : 0') >= 0, 'v11 유지: 준비 화면 배치가 별 핍 높이까지 포함');
+  // v12: 수동 합성·정원 표시·스탯 카드 배선
+  ok(scr.indexOf('Z.getMergeCandidates(save)') >= 0 && scr.indexOf('Z.manualMerge(save, type, star)') >= 0, 'v12 script: 합성 후보 조회·수동 합성 호출');
+  ok(scr.indexOf('function renderMergeButton') >= 0 && scr.indexOf('function renderMergeSheet') >= 0 && scr.indexOf('function openMergeModal') >= 0 && scr.indexOf('function doManualMerge') >= 0, 'v12 script: 합성 (N) 버튼·합성 시트 함수');
+  ok(scr.indexOf("'합성 (' + n + ')'") >= 0 && scr.indexOf("c.star + '★×3 → ' + c.nextStar + '★'") >= 0, 'v12 script: 합성 (N) 라벨·보병 1★×3 → 2★ 행 표기');
+  ok(scr.indexOf('function openUnitStatPopup') >= 0 && scr.indexOf('function closeStatPopup') >= 0 && scr.indexOf('function battleUnitAt') >= 0, 'v12 script: 스탯 카드 열기/닫기·전투 유닛 톡 판정');
+  ok(scr.indexOf("'강함 ×' + Z.COUNTER_MUL.adv") >= 0 && scr.indexOf("'약함 ×' + Z.COUNTER_MUL.dis") >= 0, 'v12 script: 상성 강함 ×1.3 · 약함 ×0.77 표기');
+  ok(scr.indexOf('"보관 중 · 전투 미출전"') >= 0 || scr.indexOf("'보관 중 · 전투 미출전'") >= 0, 'v12 script: 보관함 병사 메모');
+  ok(scr.indexOf('TAP_SLOP = 10') >= 0 && scr.indexOf('TAP_SLOP * TAP_SLOP') >= 0, 'v12 script: 톡/끌기 경계 10px');
+  ok(scr.indexOf('Z.capState(save)') >= 0 && scr.indexOf('Z.groupState(save)') >= 0, 'v12 script: 정원/그룹 상태 문구는 엔진 헬퍼');
+  ok(scr.indexOf("capLab.textContent = capSt.text") >= 0 && scr.indexOf("grpLab.textContent = grpSt.text") >= 0, 'v12 script: 정원/그룹 버튼 라벨에 현재/최대 표시');
+  ok(scr.indexOf("$('costCap').textContent = capMax ? '최대' : '◆ ' + cc") >= 0 && scr.indexOf("$('costGroup').textContent = gMax ? '최대' : '◆ ' + gc") >= 0, 'v12 script: 최대일 때 비용 줄에 최대');
+  ok(scr.indexOf('announceMerges') < 0 && scr.indexOf('r.merges') < 0 && scr.indexOf('rTo.merges') < 0, 'v12 script: 자동 합성 알림(r.merges) 제거');
   // style.css / sound.js
-  ok(css.indexOf('.reserve-dock') >= 0 && css.indexOf('.reserve-unit') >= 0 && css.indexOf('.rv-stars') >= 0 && css.indexOf('.merge-flash') >= 0, 'v11 css: 보관함·별 핍·합성 반짝임 스타일');
-  ok(css.indexOf('.dock-btn:disabled') >= 0, 'v11 css: 최대 버튼 disabled 스타일');
-  ok(snd.indexOf("case 'shieldHit':") >= 0 && snd.indexOf("case 'maceHit':") >= 0 && snd.indexOf("case 'spearHit':") >= 0 && snd.indexOf("case 'merge':") >= 0, 'v11 sound: 방패·철퇴·창 타격음 + 합성음');
-  ok(css.indexOf('aspect-ratio: 1 / 1') >= 0, 'v11 css: 아이콘 1:1 비율 유지');
+  ok(css.indexOf('.reserve-dock') >= 0 && css.indexOf('.reserve-unit') >= 0 && css.indexOf('.rv-stars') >= 0 && css.indexOf('.merge-flash') >= 0, 'v11 유지: 보관함·별 핍·합성 반짝임 스타일');
+  ok(css.indexOf('.dock-btn:disabled') >= 0, 'v11 유지: 최대 버튼 disabled 스타일');
+  ok(snd.indexOf("case 'shieldHit':") >= 0 && snd.indexOf("case 'maceHit':") >= 0 && snd.indexOf("case 'spearHit':") >= 0 && snd.indexOf("case 'merge':") >= 0, 'v11 유지: 방패·철퇴·창 타격음 + 합성음');
+  ok(css.indexOf('aspect-ratio: 1 / 1') >= 0, 'v11 유지: 아이콘 1:1 비율 유지');
+  ok(css.indexOf('.merge-pill') >= 0 && css.indexOf('.merge-row') >= 0 && css.indexOf('.merge-go') >= 0, 'v12 css: 합성 (N) 버튼·합성 시트 스타일');
+  ok(css.indexOf('.stat-modal') >= 0 && css.indexOf('.stat-card') >= 0 && css.indexOf('.stat-grid') >= 0 && css.indexOf('.sm-pill.adv') >= 0 && css.indexOf('.sm-pill.dis') >= 0, 'v12 css: 스탯 카드·상성 배지 스타일');
   // v10 보장 유지 (회귀 확인)
   ok(scr.indexOf('setTransform') >= 0 && scr.indexOf('drawHills') >= 0, 'v10 보장: setTransform·drawHills 코드 유지');
   eq(Z.UNIT_MARGIN, 0.45, 'v10 보장: UNIT_MARGIN 0.45 유지');
@@ -2203,8 +2232,232 @@ function makeArmy(nInf, nArc) {
   });
 })();
 
+/* ── 25. v12: 수동 합성 · 정원/그룹 표시 · 스탯 카드 ── */
+(function () {
+  var fs = require('fs');
+  var engineSrc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'zhuge', 'engine.js'), 'utf8');
+  var scrV12 = fs.readFileSync(path.join(__dirname, '..', 'docs', 'zhuge', 'script.js'), 'utf8');
+  var htmlV12 = fs.readFileSync(path.join(__dirname, '..', 'docs', 'zhuge', 'index.html'), 'utf8');
+  var cssV12 = fs.readFileSync(path.join(__dirname, '..', 'docs', 'zhuge', 'style.css'), 'utf8');
+  function mk12(types, stars, assign, reserve, groups, cap) {
+    var s = Z.newSave();
+    s.gold = 99999; s.types = types.slice(); s.stars = stars.slice(); s.assign = assign.slice();
+    s.reserve = (reserve || []).map(function (r) { return typeof r === 'string' ? { type: r, star: 1 } : { type: r.type, star: r.star }; });
+    s.groups = groups || 1; s.sharedCap = cap || 9; s.groupUps = s.groups - 1; s.capUps = s.sharedCap - 3;
+    return s;
+  }
+  function cntStar(save, type, star) {
+    var b = Z.groupUnitEntries(save);
+    var c = 0, i, k;
+    for (i = 0; i < b.length; i++) for (k = 0; k < b[i].length; k++) if (b[i][k].type === type && b[i][k].star === star) c++;
+    var r = Z.reserveEntries(save);
+    for (i = 0; i < r.length; i++) if (r[i].type === type && r[i].star === star) c++;
+    return c;
+  }
+
+  /* ── 25-1. 자동 합성 완전 비활성 — 고용·이동·보관·꺼내기 모두 3개가 모여도 합치지 않는다 ── */
+  var rNo = mk12(['infantry', 'infantry'], [1, 1], [0, 0], [], 1, 9);
+  var r1 = Z.recruitUnit(rNo, 0, function () { return 0.05; });
+  ok(r1.ok && r1.type === 'infantry' && r1.merges === undefined, 'v12: 고용은 자동 합성 없음(merges 필드 없음)');
+  eq(rNo.types.length, 3, 'v12: 3번째 보병이 와도 3명 그대로'); eq(rNo.stars.join(','), '1,1,1', 'v12: 3번째 보병 후 전원 1★');
+  eq(Z.getMergeCandidates(rNo).length, 1, 'v12: 3명이 모이면 합성 후보 1가지');
+  var r2 = Z.recruitUnit(rNo, 0, function () { return 0.05; });
+  ok(r2.ok, 'v12: 4번째 보병 고용 성공'); eq(rNo.types.length, 4, 'v12: 4번째 보병도 합치지 않고 4명'); eq(rNo.stars.join(','), '1,1,1,1', 'v12: 4번째 보병 후에도 전원 1★');
+  eq(Z.getMergeCandidates(rNo)[0].count, 4, 'v12: 후보 count 4');
+  var fNo = mk12(['shield', 'shield'], [1, 1], [0, 0], [{ type: 'shield', star: 1 }], 1, 9);
+  var fR = Z.fromReserve(fNo, 0, 0);
+  ok(fR.ok && fR.merges === undefined, 'v12: fromReserve 자동 합성 없음');
+  eq(fNo.types.length, 3, 'v12: fromReserve 후 활성 3명 유지'); eq(fNo.stars.join(','), '1,1,1', 'v12: fromReserve 후 1★ 유지'); eq(Z.reserveCount(fNo), 0, 'v12: fromReserve 후 보관함 비었음');
+  var tNo = mk12(['shield', 'shield', 'shield'], [1, 1, 1], [0, 0, 0], [], 1, 9);
+  var tR = Z.toReserve(tNo, 0);
+  ok(tR.ok && tR.merges === undefined, 'v12: toReserve 자동 합성 없음');
+  eq(tNo.types.length, 2, 'v12: toReserve 후 활성 2명 유지'); eq(Z.reserveCount(tNo), 1, 'v12: toReserve 후 보관함 1명'); eq(tNo.stars.join(','), '1,1', 'v12: toReserve 후 1★ 유지');
+  eq(Z.getMergeCandidates(tNo)[0].count, 3, 'v12: 활성 2 + 보관 1 = 후보 3');
+  eq(Z.getMergeCandidates(tNo)[0].activeCount, 2, 'v12: 후보 activeCount 2'); eq(Z.getMergeCandidates(tNo)[0].reserveCount, 1, 'v12: 후보 reserveCount 1');
+  var mIdx = mk12(['mace', 'mace', 'mace'], [1, 1, 1], [0, 0, 1], [], 2, 9);
+  var mIdxR = Z.moveUnitIndex(mIdx, 2, 0);
+  ok(mIdxR.ok && mIdxR.merges === undefined, 'v12: moveUnitIndex 자동 합성 없음');
+  eq(mIdx.types.length, 3, 'v12: moveUnitIndex 후 활성 3명 유지'); eq(mIdx.assign.join(','), '0,0,0', 'v12: 세 병사 모두 그룹 1'); eq(mIdx.stars.join(','), '1,1,1', 'v12: moveUnitIndex 후 1★ 유지');
+  var mAny = mk12(['archer', 'archer', 'archer'], [1, 1, 1], [0, 0, 1], [], 2, 9);
+  var mAnyR = Z.moveUnit(mAny, 1, 0, 'archer');
+  ok(mAnyR.ok && mAnyR.merges === undefined, 'v12: moveUnit 자동 합성 없음');
+  eq(mAny.types.length, 3, 'v12: moveUnit 후 궁수 3명 유지'); eq(mAny.stars.join(','), '1,1,1', 'v12: moveUnit 후 1★ 유지');
+  eq(Z.recruitUnit(mk12(['infantry', 'infantry', 'infantry'], [1, 1, 1], [0, 0, 0], [], 1, 3), 0, function () { return 0.05; }).reason, 'cap', 'v12: 정원 가득이면 고용은 cap 실패(규칙 유지)');
+  // 엔진 본문: 고용·이동·보관함 함수가 mergeUnits/manualMerge를 부르지 않는다
+  ['function recruitUnit(', 'function moveUnit(', 'function moveUnitIndex(', 'function toReserve(', 'function fromReserve('].forEach(function (sig) {
+    var at = engineSrc.indexOf(sig);
+    var body = at >= 0 ? engineSrc.slice(at, at + 2600) : '';
+    ok(at >= 0 && body.indexOf('mergeUnits(') < 0 && body.indexOf('manualMerge(') < 0, 'v12 엔진: ' + sig.replace('function ', '').replace('(', '') + ' 본문에 합성 호출 없음');
+  });
+
+  /* ── 25-2. getMergeCandidates — 정확한 count · nextStar · 활성/보관 분리 · 3★ 제외 ── */
+  eq(JSON.stringify(Z.getMergeCandidates(null)), '[]', 'v12: getMergeCandidates(null) = []');
+  eq(Z.getMergeCandidates(Z.newSave()).length, 1, 'v12: 새 세이브(시작 보병 3명 1★) → 합성 후보 1가지(자동 합성 안 됨)');
+  eq(Z.getMergeCandidates(Z.newSave())[0].type, 'infantry', 'v12: 새 세이브 후보는 보병');
+  eq(Z.getMergeCandidates(Z.newSave())[0].count, 3, 'v12: 새 세이브 후보 count 3');
+  var cSave = mk12(
+    ['infantry', 'infantry', 'infantry', 'infantry', 'shield', 'shield', 'archer', 'archer', 'archer', 'archer', 'mace', 'mace', 'mace'],
+    [1, 1, 1, 1, 2, 2, 1, 1, 1, 3, 1, 2, 2],
+    [0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 1],
+    [{ type: 'shield', star: 2 }, { type: 'shield', star: 2 }, { type: 'cavalry', star: 1 }, { type: 'spear', star: 1 }, { type: 'spear', star: 1 }, { type: 'spear', star: 1 }], 2, 9);
+  var cands = Z.getMergeCandidates(cSave);
+  eq(cands.length, 4, 'v12: 후보 4가지 (보병1★ · 궁수1★ · 방패병2★ · 창병1★)');
+  eq(cands.map(function (c) { return c.type + c.star; }).join(','), 'infantry1,archer1,shield2,spear1', 'v12: 후보 순서 = 병과 표 순서 · 별 오름차순');
+  eq(cands[0].count, 4, 'v12: 보병 1★ count 4'); eq(cands[0].activeCount, 4, 'v12: 보병 1★ activeCount 4'); eq(cands[0].reserveCount, 0, 'v12: 보병 1★ reserveCount 0'); eq(cands[0].nextStar, 2, 'v12: 보병 1★ nextStar 2');
+  eq(cands[1].count, 3, 'v12: 궁수 1★ count 3(3★ 궁수는 제외)'); eq(cands[1].nextStar, 2, 'v12: 궁수 1★ nextStar 2');
+  eq(cands[2].count, 4, 'v12: 방패병 2★ count 4 (활성 2 + 보관 2)'); eq(cands[2].activeCount, 2, 'v12: 방패병 2★ activeCount 2'); eq(cands[2].reserveCount, 2, 'v12: 방패병 2★ reserveCount 2'); eq(cands[2].nextStar, 3, 'v12: 방패병 2★ nextStar 3');
+  eq(cands[3].count, 3, 'v12: 창병 1★ count 3 (전부 보관함)'); eq(cands[3].activeCount, 0, 'v12: 창병 1★ activeCount 0'); eq(cands[3].reserveCount, 3, 'v12: 창병 1★ reserveCount 3'); eq(cands[3].nextStar, 2, 'v12: 창병 1★ nextStar 2');
+  ok(!cands.some(function (c) { return c.star >= 3; }), 'v12: 3★는 합성 후보에 없다');
+  var three3 = mk12(['spear', 'spear', 'spear'], [3, 3, 3], [0, 0, 0], [], 1, 9);
+  eq(Z.getMergeCandidates(three3).length, 0, 'v12: 3★ 3개는 후보 아님(최대 3★)');
+  var noRes = mk12(['infantry', 'infantry'], [1, 1], [0, 0], [], 1, 9);
+  delete noRes.reserve;
+  eq(Z.getMergeCandidates(noRes).length, 0, 'v12: reserve 없는 세이브도 후보 계산 안전');
+  ok(Z.getMergeCandidates(noRes).every(function (c) { return c.count >= 3; }), 'v12: 모든 후보는 count ≥ 3');
+
+  /* ── 25-3. manualMerge — 정확히 3→1 · 연쇄 없음 · 배치 규칙 · 최대 3★ 가드 ── */
+  eq(Z.manualMerge(null, 'infantry', 1).reason, 'invalid', 'v12 manualMerge(null) → invalid');
+  eq(Z.manualMerge(mk12([], [], []), 'dragon', 1).reason, 'invalid', 'v12 manualMerge 모르는 병과 → invalid');
+  var mm1 = mk12(['infantry', 'infantry', 'infantry', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 1, 9);
+  var mr1 = Z.manualMerge(mm1, 'infantry', 1);
+  ok(mr1.ok && mr1.type === 'infantry' && mr1.fromStar === 1 && mr1.star === 2, 'v12 manualMerge: 보병 1★ 3개 → 2★ 1개');
+  eq(mr1.mergedActive, 3, 'v12: 합성에 쓴 활성 3명'); eq(mr1.mergedReserve, 0, 'v12: 합성에 쓴 보관함 0명'); eq(mr1.group, 0, 'v12: 결과는 그룹 1'); ok(mr1.reserve === false, 'v12: 활성 그룹 배치');
+  eq(mr1.countBefore, 3, 'v12: 합성 전 3개'); eq(mr1.countAfter, 0, 'v12: 합성 후 0개');
+  eq(mm1.types.join(','), 'infantry,archer', 'v12: 정확히 3개만 없애고 1개 추가 (궁수 유지)'); eq(mm1.stars.join(','), '2,1', 'v12: 결과 2★ · 궁수 1★'); eq(mm1.assign.join(','), '0,0', 'v12: 결과 소속 그룹 0');
+  eq(mm1.types.length + Z.reserveCount(mm1), 2, 'v12: 4명 → 2명 (3→1 감소)');
+  // 4개 중 정확히 3개만 소모
+  var mm4 = mk12(['archer', 'archer', 'archer', 'archer'], [1, 1, 1, 1], [0, 0, 0, 0], [], 1, 9);
+  var mr4 = Z.manualMerge(mm4, 'archer', 1);
+  ok(mr4.ok, 'v12: 4개 중 3개 합성'); eq(mm4.types.length, 2, 'v12: 4개 → 2개 (2★ 1 · 1★ 1)');
+  eq(cntStar(mm4, 'archer', 2), 1, 'v12: 2★ 궁수 1명'); eq(cntStar(mm4, 'archer', 1), 1, 'v12: 1★ 궁수 1명 남음');
+  eq(mr4.countBefore, 4, 'v12: countBefore 4'); eq(mr4.countAfter, 1, 'v12: countAfter 1');
+  // 연쇄 없음: 6×1★ → 한 번 합치면 3×1★ + 1×2★ (3★ 안 됨)
+  var ch6 = mk12(['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry'], [1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0], [], 2, 9);
+  var chM1 = Z.manualMerge(ch6, 'infantry', 1);
+  ok(chM1.ok && chM1.star === 2, 'v12 연쇄 없음: 6×1★ 첫 합성 → 2★');
+  eq(ch6.types.length, 4, 'v12 연쇄 없음: 6 → 4명 (2★ 1 + 1★ 3)'); eq(cntStar(ch6, 'infantry', 2), 1, 'v12 연쇄 없음: 2★는 1개뿐'); eq(cntStar(ch6, 'infantry', 1), 3, 'v12 연쇄 없음: 1★ 3개 남음'); eq(cntStar(ch6, 'infantry', 3), 0, 'v12 연쇄 없음: 3★ 없음');
+  eq(Z.getMergeCandidates(ch6).length, 1, 'v12 연쇄 없음: 1★ 후보 1가지 남음');
+  var chM2 = Z.manualMerge(ch6, 'infantry', 1);
+  ok(chM2.ok && chM2.star === 2, 'v12: 다시 눌러 1★ 3개 → 2★');
+  eq(ch6.types.length, 2, 'v12: 4 → 2명 (2★ 2)'); eq(cntStar(ch6, 'infantry', 2), 2, 'v12: 2★ 2개'); eq(cntStar(ch6, 'infantry', 3), 0, 'v12: 2★ 2개는 3★가 되지 않는다(연쇄 없음)');
+  var chM3 = Z.manualMerge(ch6, 'infantry', 2);
+  ok(!chM3.ok && chM3.reason === 'count' && chM3.count === 2, 'v12: 2★ 2개는 합성 불가(count 2)');
+  eq(Z.getMergeCandidates(ch6).length, 0, 'v12: 후보 없음');
+  ch6.reserve.push({ type: 'infantry', star: 2 });
+  eq(Z.getMergeCandidates(ch6)[0].star, 2, 'v12: 2★ 보관함 1개 추가 → 2★ 후보 등장'); eq(Z.getMergeCandidates(ch6)[0].count, 3, 'v12: 2★ 후보 count 3');
+  var chM4 = Z.manualMerge(ch6, 'infantry', 2);
+  ok(chM4.ok && chM4.star === 3 && chM4.fromStar === 2, 'v12: 2★ 3개 → 3★');
+  eq(ch6.types.length, 1, 'v12: 3★ 1명만 남음'); eq(ch6.stars.join(','), '3', 'v12: 3★'); eq(Z.reserveCount(ch6), 0, 'v12: 보관함 2★ 소모');
+  eq(Z.manualMerge(ch6, 'infantry', 3).reason, 'max', 'v12: 3★ 합성 시도 → max');
+  eq(ch6.types.length, 1, 'v12: 3★ 시도 후에도 그대로');
+  // 배치 규칙: 3개가 그룹 3·그룹 2·그룹 3 → 가장 낮은 활성 그룹(그룹 2 = 인덱스 1)
+  var pl1 = mk12(['shield', 'shield', 'shield'], [1, 1, 1], [2, 1, 2], [], 3, 9);
+  var plR = Z.manualMerge(pl1, 'shield', 1);
+  ok(plR.ok && plR.group === 1 && plR.reserve === false, 'v12 배치: 가장 낮은 활성 그룹 2(인덱스 1)');
+  eq(pl1.assign.join(','), '1', 'v12 배치: 결과 소속 그룹 1'); eq(pl1.stars.join(','), '2', 'v12 배치: 결과 2★'); eq(Z.groupCounts(pl1).join(','), '0,1,0', 'v12 배치: 그룹 2에 1명');
+  // 활성 2그룹 + 보관함 1 → 보관함 소모, 가장 낮은 활성 그룹 배치
+  var pl2 = mk12(['shield', 'shield'], [1, 1], [2, 1], [{ type: 'shield', star: 1 }], 3, 9);
+  var pl2R = Z.manualMerge(pl2, 'shield', 1);
+  ok(pl2R.ok && pl2R.group === 1 && pl2R.mergedActive === 2 && pl2R.mergedReserve === 1, 'v12 배치: 활성 2 + 보관 1 → 그룹 2에 배치');
+  eq(pl2.types.join(','), 'shield', 'v12 배치: 활성 1명'); eq(pl2.stars.join(','), '2', 'v12 배치: 2★'); eq(pl2.assign.join(','), '1', 'v12 배치: assign 1'); eq(Z.reserveCount(pl2), 0, 'v12 배치: 보관함 1명 소모'); eq(Z.groupCounts(pl2).join(','), '0,1,0', 'v12 배치: 빈 그룹 0이 아니라 그룹 2');
+  // 활성 1 + 보관함 2 → 활성 그룹 배치
+  var pl3 = mk12(['shield', 'archer'], [1, 1], [0, 0], [{ type: 'shield', star: 1 }, { type: 'shield', star: 1 }], 1, 9);
+  var pl3R = Z.manualMerge(pl3, 'shield', 1);
+  ok(pl3R.ok && pl3R.group === 0 && pl3R.mergedActive === 1 && pl3R.mergedReserve === 2, 'v12 배치: 활성 1 + 보관 2 → 활성 그룹 1');
+  eq(pl3.types.join(','), 'shield,archer', 'v12 배치: 2★ 방패 + 궁수'); eq(pl3.stars.join(','), '2,1', 'v12 배치: 별 2,1'); eq(pl3.assign.join(','), '0,0', 'v12 배치: 둘 다 그룹 1'); eq(Z.reserveCount(pl3), 0, 'v12 배치: 보관함 비었음');
+  // 셋 다 보관함 → 보관함에 결과
+  var ar3 = mk12(['infantry'], [1], [0], [{ type: 'mace', star: 1 }, { type: 'mace', star: 1 }, { type: 'mace', star: 1 }, { type: 'mace', star: 2 }], 1, 9);
+  var arR = Z.manualMerge(ar3, 'mace', 1);
+  ok(arR.ok && arR.reserve === true && arR.group === null && arR.mergedActive === 0 && arR.mergedReserve === 3, 'v12: 셋 다 보관함 → 결과도 보관함');
+  eq(ar3.types.join(','), 'infantry', 'v12: 활성은 그대로'); eq(Z.reserveCount(ar3), 2, 'v12: 보관함 4 → 2명'); eq(cntStar(ar3, 'mace', 2), 2, 'v12: 보관함 2★ 2개(새 1 + 기존 1)'); eq(cntStar(ar3, 'mace', 1), 0, 'v12: 1★ 소모');
+  // 실패 사유
+  var f2 = mk12(['shield', 'shield', 'mace'], [1, 1, 1], [0, 0, 0], [], 1, 9);
+  var f2R = Z.manualMerge(f2, 'shield', 1);
+  ok(!f2R.ok && f2R.reason === 'count' && f2R.count === 2, 'v12: 2개뿐이면 count 실패'); eq(f2.types.length, 3, 'v12: 실패 시 세이브 불변'); eq(f2.stars.join(','), '1,1,1', 'v12: 실패 시 별 불변');
+  eq(Z.getMergeCandidates(f2).length, 0, 'v12: 실패 후 후보 없음');
+  var mixS = mk12(['shield', 'shield', 'shield'], [1, 1, 2], [0, 0, 0], [], 1, 9);
+  eq(Z.getMergeCandidates(mixS).length, 0, 'v12: 별이 섞이면(1·1·2) 후보 아님'); eq(Z.manualMerge(mixS, 'shield', 1).reason, 'count', 'v12: 1★ 2개뿐 → count'); eq(Z.manualMerge(mixS, 'shield', 2).reason, 'count', 'v12: 2★ 1개뿐 → count');
+  var mixT = mk12(['shield', 'shield', 'mace'], [1, 1, 1], [0, 0, 0], [], 1, 9);
+  eq(Z.manualMerge(mixT, 'shield', 1).reason, 'count', 'v12: 병과가 섞이면 count'); eq(Z.manualMerge(mixT, 'mace', 1).reason, 'count', 'v12: 다른 병과도 count');
+
+  /* ── 25-4. unitStats — 별 배율 스탯 · 상성 · 합성 결과의 전투 반영 ── */
+  var usI1 = Z.unitStats('infantry', 1);
+  eq(usI1.hp, 10, 'v12 unitStats 보병 1★ 체력 10'); eq(usI1.atk, 1, 'v12 unitStats 보병 1★ 공격력 1'); eq(usI1.moveSpeed, 1, 'v12 unitStats 보병 1★ 이속 1'); eq(usI1.attackSpeed, 1, 'v12 unitStats 보병 1★ 공속 1'); eq(usI1.range, 1, 'v12 unitStats 보병 1★ 사거리 1');
+  eq(usI1.starMult, 1, 'v12 unitStats 보병 1★ 배율 1'); eq(usI1.adv, 'cavalry', 'v12 unitStats 보병 강함 = 기병'); eq(usI1.dis, 'archer', 'v12 unitStats 보병 약함 = 궁수'); eq(usI1.name, '보병', 'v12 unitStats 이름');
+  var usI2 = Z.unitStats('infantry', 2);
+  eq(usI2.hp, 20, 'v12 unitStats 보병 2★ 체력 20'); eq(usI2.atk, 2, 'v12 unitStats 보병 2★ 공격력 2'); eq(usI2.starMult, 2, 'v12 unitStats 보병 2★ 배율 2'); eq(usI2.moveSpeed, 1, 'v12 unitStats 보병 2★ 이속 유지'); eq(usI2.attackSpeed, 1, 'v12 unitStats 보병 2★ 공속 유지'); eq(usI2.range, 1, 'v12 unitStats 보병 2★ 사거리 유지');
+  var usI3 = Z.unitStats('infantry', 3);
+  eq(usI3.hp, 40, 'v12 unitStats 보병 3★ 체력 40'); eq(usI3.atk, 4, 'v12 unitStats 보병 3★ 공격력 4'); eq(usI3.starMult, 4, 'v12 unitStats 보병 3★ 배율 4');
+  var usA2 = Z.unitStats('archer', 2);
+  eq(usA2.hp, 12, 'v12 unitStats 궁수 2★ 체력 12'); eq(usA2.atk, 2.8, 'v12 unitStats 궁수 2★ 공격력 2.8'); eq(usA2.range, 3.5, 'v12 unitStats 궁수 사거리 3.5 유지'); eq(usA2.adv, 'infantry', 'v12 unitStats 궁수 강함 = 보병'); eq(usA2.dis, 'cavalry', 'v12 unitStats 궁수 약함 = 기병');
+  var usC3 = Z.unitStats('cavalry', 3);
+  eq(usC3.hp, 36, 'v12 unitStats 기병 3★ 체력 36'); eq(usC3.atk, 4.6, 'v12 unitStats 기병 3★ 공격력 4.6'); eq(usC3.moveSpeed, 1.7, 'v12 unitStats 기병 이속 1.7 유지'); eq(usC3.attackSpeed, 1.05, 'v12 unitStats 기병 공속 1.05 유지'); eq(usC3.adv, 'archer', 'v12 unitStats 기병 강함 = 궁수'); eq(usC3.dis, 'infantry', 'v12 unitStats 기병 약함 = 보병');
+  var usS2 = Z.unitStats('shield', 2);
+  eq(usS2.hp, 24, 'v12 unitStats 방패병 2★ 체력 24'); eq(usS2.atk, 1.76, 'v12 unitStats 방패병 2★ 공격력 1.76'); eq(usS2.adv, 'spear', 'v12 unitStats 방패병 강함 = 창병'); eq(usS2.dis, 'mace', 'v12 unitStats 방패병 약함 = 철퇴병');
+  var usM3 = Z.unitStats('mace', 3);
+  eq(usM3.hp, 40, 'v12 unitStats 철퇴병 3★ 체력 40'); eq(usM3.atk, 4.6, 'v12 unitStats 철퇴병 3★ 공격력 4.6'); eq(usM3.attackSpeed, 0.96, 'v12 unitStats 철퇴병 공속 0.96 유지'); eq(usM3.adv, 'shield', 'v12 unitStats 철퇴병 강함 = 방패병'); eq(usM3.dis, 'spear', 'v12 unitStats 철퇴병 약함 = 창병');
+  var usP2 = Z.unitStats('spear', 2);
+  eq(usP2.hp, 20, 'v12 unitStats 창병 2★ 체력 20'); eq(usP2.atk, 2, 'v12 unitStats 창병 2★ 공격력 2'); eq(usP2.range, 1.65, 'v12 unitStats 창병 사거리 1.65 유지'); eq(usP2.attackSpeed, 0.95, 'v12 unitStats 창병 공속 0.95 유지'); eq(usP2.adv, 'mace', 'v12 unitStats 창병 강함 = 철퇴병'); eq(usP2.dis, 'shield', 'v12 unitStats 창병 약함 = 방패병');
+  eq(Z.unitStats('infantry', 99).star, 3, 'v12 unitStats 별 상한 3★'); eq(Z.unitStats('infantry', 0).star, 1, 'v12 unitStats 별 하한 1★');
+  // 합성 결과가 전투 스탯에 그대로 반영
+  var bs = mk12(['infantry', 'infantry', 'infantry'], [1, 1, 1], [0, 0, 0], [], 1, 9);
+  Z.manualMerge(bs, 'infantry', 1);
+  var bb2 = Z.createBattle({ stageId: 1, counts: Z.groupUnitEntries(bs), plans: [{ order: 'attack', waypoints: [] }], seed: 1 });
+  var plU = bb2.units.filter(function (u) { return u.team === 'player'; });
+  eq(plU.length, 1, 'v12: 수동 합성 후 전투 출전 1명'); eq(plU[0].type, 'infantry', 'v12: 합성 유닛 보병'); eq(plU[0].star, 2, 'v12: 합성 유닛 2★'); eq(plU[0].hp, 20, 'v12: 2★ 보병 전투 체력 20'); eq(plU[0].atk, 2, 'v12: 2★ 보병 전투 공격력 2'); eq(plU[0].moveSpeed, 1, 'v12: 2★ 보병 이속 유지');
+
+  /* ── 25-5. capState · groupState — 정원 X/9 · 그룹 Y/6 ── */
+  var ns = Z.newSave();
+  var cs0 = Z.capState(ns), gs0 = Z.groupState(ns);
+  eq(cs0.text, '정원 3/9', 'v12 capState 새 세이브 문구 정원 3/9'); eq(cs0.cap, 3, 'v12 capState cap 3'); eq(cs0.max, 9, 'v12 capState max 9'); ok(cs0.atMax === false, 'v12 capState 3/9 atMax false');
+  eq(gs0.text, '그룹 1/6', 'v12 groupState 새 세이브 문구 그룹 1/6'); eq(gs0.groups, 1, 'v12 groupState groups 1'); eq(gs0.max, 6, 'v12 groupState max 6'); ok(gs0.atMax === false, 'v12 groupState 1/6 atMax false');
+  for (var cv12 = 3; cv12 <= 9; cv12++) {
+    var cst = Z.capState({ sharedCap: cv12 });
+    eq(cst.text, '정원 ' + cv12 + '/9', 'v12 capState 문구 정원 ' + cv12 + '/9');
+    eq(cst.atMax, cv12 === 9, 'v12 capState ' + cv12 + '/9 atMax ' + (cv12 === 9));
+  }
+  for (var gv12 = 1; gv12 <= 6; gv12++) {
+    var gst = Z.groupState({ groups: gv12 });
+    eq(gst.text, '그룹 ' + gv12 + '/6', 'v12 groupState 문구 그룹 ' + gv12 + '/6');
+    eq(gst.atMax, gv12 === 6, 'v12 groupState ' + gv12 + '/6 atMax ' + (gv12 === 6));
+  }
+  // 실제 업그레이드 단계별 문구: 3/9 → 4/9 → … → 9/9, 1/6 → 2/6 → … → 6/6
+  var prog = Z.newSave(); prog.gold = 999999;
+  var capSeq = [Z.capState(prog).text];
+  for (var ci12 = 0; ci12 < 6; ci12++) { var bc12 = Z.buyCap(prog); ok(bc12.ok, 'v12: buyCap ' + (ci12 + 1) + '회차 성공'); capSeq.push(Z.capState(prog).text); }
+  eq(capSeq.join(' → '), '정원 3/9 → 정원 4/9 → 정원 5/9 → 정원 6/9 → 정원 7/9 → 정원 8/9 → 정원 9/9', 'v12: 정원 업그레이드 단계별 문구 3/9 → 9/9');
+  eq(Z.buyCap(prog).reason, 'max', 'v12: 정원 9/9에서 buyCap → max'); ok(Z.capState(prog).atMax, 'v12: 정원 9/9 atMax true');
+  var grpSeq = [Z.groupState(prog).text];
+  for (var gj12 = 0; gj12 < 5; gj12++) { var bg12 = Z.buyGroup(prog); ok(bg12.ok, 'v12: buyGroup ' + (gj12 + 1) + '회차 성공'); grpSeq.push(Z.groupState(prog).text); }
+  eq(grpSeq.join(' → '), '그룹 1/6 → 그룹 2/6 → 그룹 3/6 → 그룹 4/6 → 그룹 5/6 → 그룹 6/6', 'v12: 그룹 업그레이드 단계별 문구 1/6 → 6/6');
+  eq(Z.buyGroup(prog).reason, 'max', 'v12: 그룹 6/6에서 buyGroup → max'); ok(Z.groupState(prog).atMax, 'v12: 그룹 6/6 atMax true');
+
+  /* ── 25-6. 세이브 마이그레이션·로드는 수동 합성을 일으키지 않는다 ── */
+  var mig = Z.migrateSave({ v: 3, gold: 100, types: ['mace', 'mace', 'mace', 'mace', 'mace', 'mace'], assign: [0, 0, 0, 0, 0, 0], groups: 1, sharedCap: 9 });
+  eq(mig.types.length, 6, 'v12: 마이그레이션은 3개가 있어도 합치지 않는다(6명 그대로)'); ok(mig.stars.every(function (x) { return x === 1; }), 'v12: 마이그레이션 전원 1★');
+  eq(Z.getMergeCandidates(mig).length, 1, 'v12: 마이그레이션 후 합성 후보 1가지(수동 대기)'); eq(Z.getMergeCandidates(mig)[0].count, 6, 'v12: 후보 count 6');
+  var migM = Z.manualMerge(mig, 'mace', 1);
+  ok(migM.ok && migM.star === 2, 'v12: 마이그레이션 세이브에서도 수동 합성 성공'); eq(mig.types.length, 4, 'v12: 수동 합성 후 6 → 4명');
+
+  /* ── 25-7. v12 UI DOM · 문구 정적 확인 ── */
+  ok(htmlV12.indexOf('id="btnMerge"') >= 0 && htmlV12.indexOf('id="mergeLabel"') >= 0, 'v12 html: 합성 (N) 버튼 DOM');
+  ok(htmlV12.indexOf('id="mergeModal"') >= 0 && htmlV12.indexOf('id="mergeList"') >= 0 && htmlV12.indexOf('id="mergeClose"') >= 0, 'v12 html: 합성 시트 모달 DOM');
+  ok(htmlV12.indexOf('id="statModal"') >= 0 && htmlV12.indexOf('id="statIcon"') >= 0 && htmlV12.indexOf('id="statName"') >= 0 && htmlV12.indexOf('id="statStars"') >= 0, 'v12 html: 스탯 카드 DOM(아이콘·이름·성급)');
+  ok(htmlV12.indexOf('id="statHp"') >= 0 && htmlV12.indexOf('id="statAtk"') >= 0 && htmlV12.indexOf('id="statMove"') >= 0 && htmlV12.indexOf('id="statAspd"') >= 0 && htmlV12.indexOf('id="statRange"') >= 0, 'v12 html: 스탯 카드 5개 스탯(체력·공격력·이속·공속·사거리)');
+  ok(htmlV12.indexOf('id="statAdv"') >= 0 && htmlV12.indexOf('id="statDis"') >= 0 && htmlV12.indexOf('id="statNote"') >= 0 && htmlV12.indexOf('id="statMergeBtn"') >= 0 && htmlV12.indexOf('id="statDeploy"') >= 0 && htmlV12.indexOf('id="statClose"') >= 0 && htmlV12.indexOf('id="statCloseBtn"') >= 0, 'v12 html: 상성 2줄·보관 메모·합성 가능·배치·닫기 DOM');
+  ok(htmlV12.indexOf('id="capLabel"') >= 0 && htmlV12.indexOf('id="groupLabel"') >= 0, 'v12 html: 정원/그룹 라벨 DOM');
+  ok(htmlV12.indexOf('>정원 3/9<') >= 0 && htmlV12.indexOf('>그룹 1/6<') >= 0, 'v12 html: 기본 라벨 정원 3/9 · 그룹 1/6');
+  ok(htmlV12.indexOf('자동으로는 합쳐지지 않') >= 0 && htmlV12.indexOf('합성 (N)') >= 0 && htmlV12.indexOf('스탯 카드') >= 0, 'v12 도움말: 수동 합성·스탯 카드 안내');
+  ok(htmlV12.indexOf('정원 4/9') >= 0 && htmlV12.indexOf('그룹 2/6') >= 0, 'v12 도움말: 업그레이드 버튼 정원 4/9 · 그룹 2/6 안내');
+  ok(htmlV12.indexOf('보병 1★×3 → 2★') >= 0, 'v12 도움말: 합성 시트 행 표기 예시');
+  ok(scrV12.indexOf('function renderMergeButton') >= 0 && scrV12.indexOf("btn.hidden = n <= 0") >= 0, 'v12 script: 후보 없으면 합성 버튼 숨김');
+  ok(scrV12.indexOf('function openUnitStatPopup') >= 0 && scrV12.indexOf('function battleUnitAt') >= 0, 'v12 script: 준비·보관함·전투 톡 스탯 카드');
+  ok(cssV12.indexOf('.merge-pill') >= 0 && cssV12.indexOf('animation: mergePillGlow') >= 0, 'v12 css: 합성 버튼 금빛 반짝임');
+  ok(cssV12.indexOf('.stat-grid') >= 0 && cssV12.indexOf('.stat-ico') >= 0 && cssV12.indexOf('aspect-ratio: 1 / 1') >= 0, 'v12 css: 스탯 카드 그리드·1:1 아이콘');
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v11 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v12 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);
