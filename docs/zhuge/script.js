@@ -1306,7 +1306,7 @@
         if (k < members.length) {
           var uid = members[k];
           var ty = Z.UNIT_TYPES[save.types[uid]] || Z.UNIT_TYPES.infantry;
-          html += '<div class="slot filled" data-uid="' + uid + '" data-group="' + gi + '" role="button" tabindex="0" aria-label="' + escapeHtml(ty.name) + ' · 끌어서 다른 그룹으로 옮기기"><canvas width="96" height="96"></canvas></div>';
+          html += '<div class="slot filled" data-uid="' + uid + '" data-group="' + gi + '" role="button" tabindex="0" aria-label="' + escapeHtml(ty.name) + ' · 끌어서 다른 그룹으로 옮기기"><canvas width="144" height="144"></canvas></div>';
         } else {
           html += '<div class="slot empty" aria-hidden="true"></div>';
         }

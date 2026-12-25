@@ -221,7 +221,7 @@ h1, h2, h3, p { margin: 0; }
   transition: transform .22s var(--spring), box-shadow .2s ease, opacity .2s ease;
 }
 .slot.filled:active { cursor: grabbing; transform: scale(.96); }
-.slot.filled canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
+.slot.filled canvas { height: 100%; width: auto; max-width: 100%; aspect-ratio: 1 / 1; object-fit: contain; display: block; margin: 0 auto; pointer-events: none; }
 .slot.empty { background: transparent; border: 0; }
 .slot.empty::before { content: ''; display: block; width: 24px; height: 24px; border-radius: 50%; border: 1.5px dashed #c9bfa6; opacity: .9; }
 .slot.dragging { opacity: .28; filter: saturate(.5); }
