@@ -12,6 +12,8 @@
  *      (COUNTER_MUL adv 1.3 / dis 0.77, counterFactor) · 같은 수 미러전·상성전 시뮬레이션
  *      · 병사 랜덤 추가 1:1:1 · 3층 진형(보병→기병→궁수) · 5스테이지 기병 재배치
  *      · 분리(Jacobi)로 미러전 공정화 · v1/v2/v3 세이브에 기병 필드 없어도 호환
+ *  v6: 무브 엄격화(경로 위의 적을 무시하고 목적지까지 — 그룹 1~4 전부) · 경로 없는 무브는 제자리 대기
+ *      · 경로는 처음에 아무것도 없게(initialPlans, 예전 자동 경로 1회 비움) · 시험 빌드 자금(TEST_BUILD_GOLD 9999)
  */
 'use strict';
 
@@ -154,7 +156,9 @@ function makeArmy(nInf, nArc) {
 (function () {
   var save = Z.newSave();
   eq(save.v, 3, '새 세이브 버전 3');
-  eq(save.gold, Z.START_GOLD, '시작 자금 20');
+  eq(save.gold, Z.START_GOLD, '시작 자금 = START_GOLD(시험 빌드 TEST_BUILD_GOLD)');
+  eq(Z.START_GOLD, Z.TEST_BUILD_GOLD, 'v6 시험 빌드: START_GOLD = TEST_BUILD_GOLD');
+  eq(Z.TEST_BUILD_GOLD, 9999, 'v6 시험 빌드 자금 9999');
   eq(Z.unitCount(save), 3, '시작 병사 3명');
   eq(Z.groupCount(save), 1, '시작 그룹 1개');
   eq(save.sharedCap, 3, '시작 공통 정원 3');
@@ -179,17 +183,18 @@ function makeArmy(nInf, nArc) {
   eq(Z.capUpgradeCost(save), 32, '다음 정원 추가 32원');
 
   // 랜덤 병사 1:1:1 (v5) — rand 값으로 결정: [0,1/3) 보병 · [1/3,2/3) 궁수 · [2/3,1) 기병
-  save.gold += 100;
+  var goldBefore = save.gold;
   var ri = Z.recruitUnit(save, 0, function () { return 0.1; });
   ok(ri.ok && ri.cost === 12 && ri.type === 'infantry' && ri.group === 0, '랜덤 병사 #1 12원 · rand 0.1 → 보병 · 그룹 1');
-  eq(save.gold, 100 - 12, '첫 랜덤 병사 후 자금');
+  eq(save.gold, goldBefore - 12, '첫 랜덤 병사 후 자금');
   eq(Z.recruitCost(save), 16, '다음 랜덤 병사 16원');
   eq(Z.unitCount(save), 4, '병사 4명');
   eq(Z.groupCounts(save)[0], 4, '그룹 1에 4명');
   // 정원 4가 가득 찼다 → 다음은 정원 부족
   eq(Z.recruitUnit(save, 0, function () { return 0.9; }).reason, 'cap', '정원 4 가득 → cap 실패');
+  var goldBefore2 = save.gold;
   Z.buyCap(save); // 32 → 정원 5
-  eq(save.gold, 88 - 32, '두 번째 정원 추가 32원');
+  eq(save.gold, goldBefore2 - 32, '두 번째 정원 추가 32원');
   var ra = Z.recruitUnit(save, 0, function () { return 0.5; });
   ok(ra.ok && ra.cost === 16 && ra.type === 'archer' && ra.group === 0, '랜덤 병사 #2 16원 · rand 0.5 → 궁수');
   eq(save.bought.infantry, 1, '보병 누적 고용 1');
@@ -855,8 +860,13 @@ function makeArmy(nInf, nArc) {
   eq(m.unlocked, 3, '열린 스테이지 보존');
   eq(m.cleared[0] && m.cleared[1] && !m.cleared[2], true, '클리어 기록 보존');
   eq(m.stage, 2, '현재 스테이지 보존');
-  eq(m.plans['1'][0].waypoints[0].x, 12.6, '작전 계획 보존');
+  eq(m.plans['1'][0].order, 'attack', 'v1 계획의 방침(order)은 보존');
+  eq(m.plans['1'][0].waypoints.length, 0, 'v6: 예전 세이브의 자동 경로는 비운다(경로는 처음에 아무것도 없게)');
   ok(!('hold' in m.plans['1'][0]), 'v1 계획의 hold 필드 제거');
+  eq(m.v6Plans, true, 'v6Plans 표시 — 다음 로드부터는 경로 보존');
+  var mKeep = Z.migrateSave({ v: 1, gold: 77, purchased: 1, groupCaps: [4], assign: [0, 0, 0, 0], unlocked: 3, cleared: [true, true, false, false, false], stage: 2, v6Plans: true, plans: { '1': [{ order: 'attack', waypoints: [{ x: 12.6, y: 5.0 }] }] } });
+  eq(mKeep.plans['1'][0].waypoints.length, 1, 'v6Plans 표시가 있는 세이브의 경로는 보존');
+  eq(mKeep.plans['1'][0].waypoints[0].x, 12.6, 'v6Plans 경로 좌표 보존');
   m.gold += 200;
   ok(Z.buyCap(m).ok, '마이그레이션 세이브로 정원 추가');
   eq(m.sharedCap, 5, '정원 추가 → 5');
@@ -887,7 +897,7 @@ function makeArmy(nInf, nArc) {
   eq(m2.groupCaps, undefined, 'v3에는 groupCaps 없음');
   eq(m2.plans['1'][0].order, 'move', 'v2 무브 계획 유지');
   ok(!('hold' in m2.plans['1'][0]), 'v2 hold:true 필드 무시/제거');
-  eq(m2.plans['1'][0].waypoints.length, 2, '계획 웨이포인트 보존');
+  eq(m2.plans['1'][0].waypoints.length, 0, 'v6: v2 예전 경로는 비운다(방침은 유지)');
   eq(m2.plans['2'][0].order, 'attack', 'v2 어택땅 계획 유지');
   // v2 hold-order 계획은 move로 안전 변환
   var m2b = Z.migrateSave({ v: 2, gold: 10, types: ['infantry', 'infantry', 'infantry'], groupCaps: [3], assign: [0, 0, 0], plans: { '1': [{ order: 'hold', hold: true, waypoints: [] }] } });
@@ -1121,6 +1131,7 @@ function makeArmy(nInf, nArc) {
   var reached = [0, 0, 0, 0, 0], wins = [0, 0, 0, 0, 0];
   for (var tr = 0; tr < trials; tr++) {
     var save = Z.newSave();
+    save.gold = Z.BASE_START_GOLD; // v6 시험 자금이 아닌 원래 경제(20원)로 밸런스 진행을 본다
     var rng = makeRng(1000 + tr * 131);
     for (var sid = 1; sid <= 5; sid++) {
       reached[sid - 1]++;
@@ -1405,8 +1416,131 @@ function makeArmy(nInf, nArc) {
   }
 })();
 
+/* ── 19. v6: 무브는 경로 위의 적을 무시한다 (그룹 1·2·3·4 전부) ── */
+(function () {
+  function laneStage() {
+    return Z.buildStage({
+      id: 201, name: 'move-strict', hills: [], rivers: [],
+      playerSpawns: [[1.2, 5.0], [1.2, 5.6], [1.4, 4.6], [1.4, 6.0], [1.2, 4.0], [1.2, 6.6], [1.4, 3.6], [1.4, 7.0], [1.2, 3.0], [1.2, 7.6], [1.4, 2.6], [1.4, 8.0]],
+      enemies: [{ name: '길목 수비', units: ['infantry'], spawns: [[7.6, 5.3], [7.6, 5.9]], order: 'hold', hold: true, waypoints: [] }]
+    });
+  }
+  var PATH = [{ x: 2.6, y: 5.3 }, { x: 7.0, y: 5.3 }, { x: 11.4, y: 5.3 }];
+  for (var gi = 0; gi < 4; gi++) {
+    var counts = [];
+    for (var k = 0; k < 4; k++) counts.push(k === gi ? ['infantry', 'infantry', 'infantry'] : []);
+
+    // (a) 무브: 길목의 적과 싸우지 않고 지나쳐 목적지에 닿은 뒤에만 교전
+    var plans = [];
+    for (k = 0; k < 4; k++) plans.push({ order: 'attack', waypoints: [] });
+    plans[gi] = { order: 'move', waypoints: PATH.map(function (p) { return { x: p.x, y: p.y }; }) };
+    var b = Z.createBattle({ stage: laneStage(), counts: counts, plans: plans, seed: 11 + gi, holdEnabled: true });
+    var g = b.groups[gi];
+    eq(g.order, 'move', '그룹 ' + (gi + 1) + ': 전투 시작 시 order = move');
+    var early = false, passed = false, arrivedAt = null, attackedAfter = false;
+    for (var step = 0; step < 60 * 45 && !b.over; step++) {
+      Z.stepBattle(b);
+      for (var e = 0; e < b.events.length; e++) {
+        var ev = b.events[e];
+        if (ev.type !== 'swing' && ev.type !== 'hit') continue;
+        if (!g.units.some(function (u) { return u.id === ev.id; })) continue;
+        if (!g.arrived) early = true; else attackedAfter = true;
+      }
+      if (!passed) {
+        for (var q = 0; q < g.units.length; q++) if (g.units[q].alive && g.units[q].x > 9.2) passed = true;
+      }
+      if (arrivedAt === null && g.arrived) arrivedAt = b.time;
+      b.events.length = 0;
+    }
+    ok(!early, '그룹 ' + (gi + 1) + ' 무브: 목적지에 닿기 전에는 적을 공격하지 않는다');
+    ok(passed, '그룹 ' + (gi + 1) + ' 무브: 길목의 적을 지나쳐 목적지 쪽으로 간다');
+    ok(arrivedAt !== null, '그룹 ' + (gi + 1) + ' 무브: 목적지 도착');
+    ok(g.order === 'free' || g.order === 'free', '그룹 ' + (gi + 1) + ' 무브: 도착 후 자유 공격 전환 (order=' + g.order + ')');
+    ok(attackedAfter, '그룹 ' + (gi + 1) + ' 무브: 도착 후에는 교전한다');
+
+    // (b) 어택땅: 같은 경로라도 길목의 적과 먼저 싸우느라 목적지 전에 멈춘다
+    var plansA = [];
+    for (k = 0; k < 4; k++) plansA.push({ order: 'attack', waypoints: [] });
+    plansA[gi] = { order: 'attack', waypoints: PATH.map(function (p) { return { x: p.x, y: p.y }; }) };
+    var ba = Z.createBattle({ stage: laneStage(), counts: counts, plans: plansA, seed: 11 + gi, holdEnabled: true });
+    var ga = ba.groups[gi];
+    var foughtEarly = false, farBefore = false;
+    for (var s2 = 0; s2 < 60 * 25 && !ba.over; s2++) {
+      Z.stepBattle(ba);
+      for (var e2 = 0; e2 < ba.events.length; e2++) {
+        var ev2 = ba.events[e2];
+        if ((ev2.type === 'swing' || ev2.type === 'hit') && ga.units.some(function (u) { return u.id === ev2.id; })) foughtEarly = true;
+      }
+      ba.events.length = 0;
+      if (foughtEarly) break;
+    }
+    for (var q2 = 0; q2 < ga.units.length; q2++) if (ga.units[q2].alive && ga.units[q2].x > 9.2) farBefore = true;
+    ok(foughtEarly, '그룹 ' + (gi + 1) + ' 어택땅: 경로 도중 적과 먼저 교전');
+    ok(!farBefore && !ga.arrived, '그룹 ' + (gi + 1) + ' 어택땅: 목적지에 닿기 전에 교전이 시작된다');
+  }
+
+  // 경로 없는 무브: 행군할 곳이 없으니 제자리 대기 — 멀리 있는 적에게 달려가지 않는다
+  var stFar = Z.buildStage({
+    id: 202, name: 'move-nowait', hills: [], rivers: [],
+    playerSpawns: [[2.0, 5.0]], enemies: [{ name: 'e', count: 1, spawns: [[11.0, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bWait = Z.createBattle({ stage: stFar, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 5, holdEnabled: true });
+  var wu = bWait.units[0];
+  for (var ww = 0; ww < 60 * 6; ww++) Z.stepBattle(bWait);
+  eq(bWait.groups[0].order, 'move', '경로 없는 무브: order는 move 유지');
+  eq(bWait.groups[0].arrived, true, '경로 없는 무브: arrived 처리');
+  near(wu.x, 2.0, 0.02, '경로 없는 무브: 제자리 대기(이동 없음)');
+  eq(bWait.units[1].hp, 10, '경로 없는 무브: 멀리 있는 적은 공격하지 않는다');
+  // 경로 없는 어택땅은 시작부터 자유 공격으로 적에게 달려간다
+  var bFree = Z.createBattle({ stage: stFar, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 5, holdEnabled: true });
+  eq(bFree.groups[0].order, 'free', '경로 없는 어택땅: 시작부터 자유 공격');
+  for (var ff = 0; ff < 60 * 3; ff++) Z.stepBattle(bFree);
+  ok(bFree.units[0].x > 4.0, '경로 없는 어택땅: 적에게 달려간다 (x=' + bFree.units[0].x.toFixed(1) + ')');
+  // 경로 없는 무브도 사거리 안의 적에게는 응전한다
+  var stNear = Z.buildStage({
+    id: 203, name: 'move-wait-defend', hills: [], rivers: [],
+    playerSpawns: [[2.0, 5.0]], enemies: [{ name: 'e', count: 1, spawns: [[2.9, 5.0]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bDef = Z.createBattle({ stage: stNear, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 5, holdEnabled: true });
+  var swung = false;
+  for (var dd = 0; dd < 60 * 4 && !swung; dd++) {
+    Z.stepBattle(bDef);
+    swung = bDef.events.some(function (e) { return e.type === 'swing' && e.id === bDef.units[0].id; });
+    bDef.events.length = 0;
+  }
+  ok(swung, '경로 없는 무브: 사거리 안의 적에게는 응전한다');
+  near(bDef.units[0].x, 2.0, 0.05, '경로 없는 무브: 응전해도 제자리를 지킨다');
+
+  // 경로는 처음에 아무것도 없게: initialPlans
+  var sInit = Z.newSave();
+  var ip = Z.initialPlans(sInit);
+  eq(ip.length, 1, 'initialPlans: 그룹 수만큼');
+  eq(ip[0].order, 'attack', 'initialPlans: 기본 방침 어택땅');
+  eq(ip[0].waypoints.length, 0, 'initialPlans: 경로는 비어 있다');
+  sInit.groups = 4;
+  ip = Z.initialPlans(sInit);
+  eq(ip.length, 4, 'initialPlans: 그룹 4개면 4개');
+  ok(ip.every(function (p) { return p.waypoints.length === 0 && p.order === 'attack'; }), 'initialPlans: 모든 그룹 경로 비어 있음');
+  ok(Z.plansForStage(sInit, 1)[0].waypoints.length > 0, 'plansForStage 기본 경로는 밸런스 시뮬용으로 남아 있다');
+})();
+
+/* ── 20. v6: 시험 빌드 자금 (TEST_BUILD_GOLD) ── */
+(function () {
+  eq(Z.TEST_BUILD_GOLD, 9999, 'TEST_BUILD_GOLD 상수 9999');
+  eq(Z.BASE_START_GOLD, 20, '원래 시작 자금 BASE_START_GOLD 20');
+  eq(Z.START_GOLD, Z.TEST_BUILD_GOLD, 'v6 시험 빌드: START_GOLD = TEST_BUILD_GOLD');
+  eq(Z.newSave().gold, 9999, '새 세이브 시작 자금 9999');
+  eq(Z.applyTestGold({ gold: 120 }).gold, 9999, 'applyTestGold: 적은 자금 → 9999');
+  eq(Z.applyTestGold({ gold: 4999 }).gold, 9999, 'applyTestGold: TEST_GOLD_FLOOR 미만 → 9999');
+  eq(Z.applyTestGold({ gold: 5000 }).gold, 5000, 'applyTestGold: 충분한 자금은 그대로');
+  var lowRaw = { v: 3, gold: 45, types: ['infantry', 'infantry', 'infantry'], bought: {}, soldierBought: 0, capUps: 0, groupUps: 0, groups: 1, sharedCap: 3, assign: [0, 0, 0], unlocked: 1, cleared: [false, false, false, false, false], stage: 1, plans: {} };
+  eq(Z.migrateSave(lowRaw).gold, 45, 'migrateSave 기본: 자금 보존');
+  eq(Z.migrateSave(lowRaw, { testGold: true }).gold, 9999, 'migrateSave testGold: 적은 자금 → 9999');
+  eq(Z.migrateSave({ v: 3, gold: 12345, types: ['infantry'], groups: 1, sharedCap: 3, assign: [0] }, { testGold: true }).gold, 12345, 'migrateSave testGold: 많은 자금은 보존');
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v5 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v6 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);

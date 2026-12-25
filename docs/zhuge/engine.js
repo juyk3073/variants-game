@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v5 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v6 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
@@ -11,6 +11,11 @@
  *  · 그룹 명령: 어택땅(attack) · 무브(move → 마지막 지점 도착 즉시 자유 공격) · 자유 공격(free)
  *      홀드(hold)는 v3에서 UI·기본 동작에서 제거했다. 내부 구현과 HOLD_SECONDS는 남겨 두고
  *      HOLD_ENABLED(기본 false)로 다시 켤 수 있다(createBattle opts.holdEnabled).
+ *  · v6: 무브는 경로 위에서 적을 만나도 절대 멈추지 않는다(도착 후에만 교전).
+ *      경로가 비어 있는 그룹: 어택땅은 시작부터 자유 공격(free), 무브는 제자리 대기
+ *      (행군할 곳이 없으니 사거리 안의 적만 응전, 추격 없음).
+ *      경로는 처음에 비어 있다 — initialPlans(save) = [{order:'attack', waypoints: []}] × 그룹 수.
+ *  · v6 시험 빌드 자금: TEST_BUILD_GOLD(9999) · TEST_GOLD_FLOOR(5000) — 되돌리려면 TEST_BUILD_GOLD = 0
  *  · 경로: 자유 곡선(raw 포인터 좌표) → resamplePath()로 등간격·스무딩된 웨이포인트 배열
  *  · 편성: 모든 그룹이 같은 정원(sharedCap)을 쓴다 · 병사 랜덤 추가(보병·궁수·기병 1:1:1)
  *  · 진형: 앞줄 보병 · 가운데 기병 · 뒷줄 궁수 (computeSlots)
@@ -107,7 +112,17 @@
   var LANE_SPACING = 0.56;    // 곡선 경로를 따라 행군하는 유닛 차선 간격(겹침 최소거리 0.54보다 큼)
 
   /* ── 경제 ── */
-  var START_GOLD = 20;
+  /* v6 시험 빌드: 돈 좀 많이 넣어달라는 요청으로 시작 자금을 넉넉히 준다.
+   *  되돌릴 때는 TEST_BUILD_GOLD = 0 — 그러면 START_GOLD가 BASE_START_GOLD(20)로 돌아간다.
+   *  TEST_GOLD_FLOOR: 기존 세이브(시험 빌드 이전)가 이보다 적으면 load 시 TEST_BUILD_GOLD로 채운다 */
+  var BASE_START_GOLD = 20;
+  var TEST_BUILD_GOLD = 9999;
+  var TEST_GOLD_FLOOR = 5000;
+  var START_GOLD = TEST_BUILD_GOLD > 0 ? TEST_BUILD_GOLD : BASE_START_GOLD;
+  function applyTestGold(save) {
+    if (TEST_BUILD_GOLD > 0 && save && isFinite(save.gold) && save.gold < TEST_GOLD_FLOOR) save.gold = TEST_BUILD_GOLD;
+    return save;
+  }
   var START_UNITS = 3;
   var START_TYPES = ['infantry', 'infantry', 'infantry']; // 시작 편성: 보병 3 (기존 유지)
   var BASE_GROUP_CAP = 3;     // 모든 그룹 공통 정원의 시작값(sharedCap)
@@ -362,7 +377,8 @@
       unlocked: 1,                   // 열린 최대 스테이지
       cleared: [false, false, false, false, false],
       stage: 1,                      // 현재 보고 있는 스테이지
-      plans: {}                      // { stageId: [{order, waypoints}] } — v3에는 hold 없음
+      plans: {},                     // { stageId: [{order, waypoints}] } — v3에는 hold 없음
+      v6Plans: true                  // v6: 경로는 처음에 아무것도 없게(예전 세이브의 자동 경로 1회 비우기 표시)
     };
   }
 
@@ -394,7 +410,7 @@
   /* v1/v2(또는 손상된) 세이브 → v3 세이브로 안전하게 변환
    *  · v1/v2의 groupCaps 배열 → sharedCap = Math.max(3, ...groupCaps) (모든 그룹 공통)
    *  · hold 필드는 무시 — 저장 계획은 {order, waypoints}만 남긴다 */
-  function migrateSave(raw) {
+  function migrateSave(raw, opts) {
     var base = newSave();
     if (!raw || typeof raw !== 'object') return base;
     if (raw.v !== 1 && raw.v !== 2 && raw.v !== 3) return base;
@@ -494,8 +510,10 @@
     out.unlocked = unlocked;
     out.stage = Math.max(1, Math.min(unlocked, int(raw.stage, 1)));
 
-    /* 작전 계획: hold는 버리고 {order, waypoints}만 남긴다 */
+    /* 작전 계획: hold는 버리고 {order, waypoints}만 남긴다
+     * v6: 경로는 처음에 아무것도 없게 — v6 이전 세이브(v6Plans 표시 없음)의 경로는 1회 비운다(방침 order는 유지) */
     out.plans = {};
+    var keepPaths = raw.v6Plans === true;
     var rawPlans = raw.plans;
     if (rawPlans && typeof rawPlans === 'object' && !Array.isArray(rawPlans)) {
       for (var pk in rawPlans) {
@@ -504,10 +522,17 @@
         var arr = rawPlans[pk];
         if (!Array.isArray(arr)) continue;
         var clean = [];
-        for (var pi = 0; pi < arr.length && pi < MAX_GROUPS; pi++) clean.push(sanitizePlan(arr[pi]));
+        for (var pi = 0; pi < arr.length && pi < MAX_GROUPS; pi++) {
+          var sp = sanitizePlan(arr[pi]);
+          if (!keepPaths) sp.waypoints = [];
+          clean.push(sp);
+        }
         out.plans[pk] = clean;
       }
     }
+    out.v6Plans = true;
+    /* v6 시험 빌드: 기존 세이브의 적은 자금을 시험용 자금으로 채운다(loadSave에서 opts.testGold:true로 켠다) */
+    if (opts && opts.testGold) applyTestGold(out);
     return out;
   }
 
@@ -662,6 +687,16 @@
 
   /* 세이브 → 출전 편성 (그룹별 병사 수) */
   function countsFromSave(save) { return groupCounts(save); }
+
+  /* v6: 경로가 비어 있는 초기 작전 계획 — 그룹마다 { order:'attack', waypoints: [] }
+   *  화면(script.js)은 저장된 계획이 없는 스테이지·새 그룹에 이것을 쓴다.
+   *  (plansForStage의 스테이지 기본 경로는 밸런스 시뮬레이션용으로만 남긴다) */
+  function initialPlans(save) {
+    var out = [];
+    var n = save && save.groups > 0 ? save.groups : 1;
+    for (var i = 0; i < n; i++) out.push({ order: 'attack', waypoints: [] });
+    return out;
+  }
 
   /* 세이브 → 스테이지 작전 계획 (v3: order는 attack/move 2종, hold 없음) */
   function plansForStage(save, stageId) {
@@ -937,12 +972,19 @@
     battle.groups.forEach(function (gg) { computeSlots(gg, battle); assignLanes(gg); });
 
     refreshCounts(battle);
-    // 시작 상태 정리: 경로가 없는 그룹은 즉시 도착 처리
+    // 시작 상태 정리: 경로가 없는 그룹
+    //  · 어택땅 → 시작부터 자유 공격(가장 가까운 적에게 달려든다)
+    //  · 무브 → 행군할 곳이 없으니 제자리 대기(사거리 안의 적만 응전 · 추격 없음)
     battle.groups.forEach(function (g3) {
       if (g3.units.length === 0) return;
       if (g3.order === 'attack' && g3.waypoints.length === 0) setOrder(battle, g3, 'free', 'start');
-      else if (g3.order === 'move' && g3.waypoints.length === 0) arrival(battle, g3, true);
-      else if (g3.order === 'hold') { g3.holdLeft = HOLD_SECONDS; }
+      else if (g3.order === 'move' && g3.waypoints.length === 0) {
+        g3.arrived = true;
+        battle.events.push({
+          type: 'order', group: g3.key, team: g3.team, order: 'move',
+          holdLeft: 0, reason: 'no-path-wait', t: battle.time
+        });
+      } else if (g3.order === 'hold') { g3.holdLeft = HOLD_SECONDS; }
     });
     return battle;
   }
@@ -1128,6 +1170,7 @@
 
     var g = u.group;
     var mode = g.order;
+    var waiting = (mode === 'move' && g.waypoints.length === 0); // 경로 없는 무브: 제자리 대기(응전만)
     var terr = terrainAtXY(battle.terrain, u.x, u.y);
     var range = u.range * terr.rangeMul;
     var target = null;
@@ -1145,8 +1188,9 @@
         target = nearestEnemy(battle, u, u.aggro);
       }
       u.targetId = target ? target.id : 0;
-    } else { // move: 적 무시
-      u.targetId = 0;
+    } else { // move: 경로가 있으면 적을 무시하고 행군, 경로가 없으면 사거리 안의 적만 응전
+      if (waiting) { target = nearestEnemy(battle, u, range); if (target) u.targetId = target.id; }
+      else u.targetId = 0;
     }
 
     if (target) {
@@ -1154,7 +1198,7 @@
       var d = Math.sqrt(dx * dx + dy * dy);
       u.facing = Math.atan2(dy, dx);
       var stop = range * 0.65;
-      if (d > stop && mode !== 'hold') {
+      if (d > stop && mode !== 'hold' && !waiting) {
         // 상대에게 바짝 붙어 선다(사거리 끝에 어중간하게 서지 않게)
         moveToward(u, target.x, target.y, Math.min(u.moveSpeed * dt, d - stop));
         u.moving = true;
@@ -1342,7 +1386,11 @@
       var grp = battle.groups[gk];
       if (grp.arrived) continue;
       if (grp.order !== 'attack' && grp.order !== 'move') continue;
-      if (grp.waypoints.length === 0) { arrival(battle, grp); continue; }
+      if (grp.waypoints.length === 0) {
+        // 경로 없는 어택땅 → 자유 공격, 경로 없는 무브 → 제자리 대기 유지
+        if (grp.order === 'attack') arrival(battle, grp);
+        continue;
+      }
       var allDone = true, anyAlive = false;
       for (var n = 0; n < grp.units.length; n++) {
         var gu = grp.units[n];
@@ -1426,7 +1474,9 @@
   return {
     WORLD: WORLD, TERRAIN: TERRAIN, UNIT_TYPES: UNIT_TYPES, UNIT_TYPE_LIST: UNIT_TYPE_LIST,
     STAGES: STAGES, MAX_STAGES: MAX_STAGES, MAX_GROUPS: MAX_GROUPS,
-    START_GOLD: START_GOLD, START_UNITS: START_UNITS, START_TYPES: START_TYPES,
+    START_GOLD: START_GOLD, BASE_START_GOLD: BASE_START_GOLD,
+    TEST_BUILD_GOLD: TEST_BUILD_GOLD, TEST_GOLD_FLOOR: TEST_GOLD_FLOOR, applyTestGold: applyTestGold,
+    START_UNITS: START_UNITS, START_TYPES: START_TYPES,
     BASE_GROUP_CAP: BASE_GROUP_CAP, MAX_GROUP_CAP: MAX_GROUP_CAP,
     HOLD_ENABLED: HOLD_ENABLED, HOLD_SECONDS: HOLD_SECONDS,
     SUDDEN_DEATH_SECONDS: SUDDEN_DEATH_SECONDS, MAX_BATTLE_SECONDS: MAX_BATTLE_SECONDS,
@@ -1445,7 +1495,7 @@
     recruitCost: recruitCost, canRecruit: canRecruit, recruitUnit: recruitUnit,
     capUpgradeCost: capUpgradeCost, buyCap: buyCap, groupUpgradeCost: groupUpgradeCost,
     buyGroup: buyGroup, moveUnit: moveUnit, moveUnitIndex: moveUnitIndex,
-    grantReward: grantReward, countsFromSave: countsFromSave, plansForStage: plansForStage,
+    grantReward: grantReward, countsFromSave: countsFromSave, plansForStage: plansForStage, initialPlans: initialPlans,
     createBattle: createBattle, stepBattle: stepBattle, runBattle: runBattle,
     survivors: survivors, groupLabel: groupLabel, enemySummary: enemySummary, normalizeGroupTypes: normalizeGroupTypes
   };

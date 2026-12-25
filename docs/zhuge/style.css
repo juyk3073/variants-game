@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v3 — style.css
+/* 제갈량 · ZHUGE v6 — style.css
  * 손에 잡히는 모바일 전략 게임 느낌: 스프링 눌림, 부드러운 전환, 한지/옥/금 포인트 */
 :root {
   --paper: #efe8d8;
@@ -400,4 +400,89 @@ h1, h2, h3, p { margin: 0; }
   .battle-bottom { margin-top: 10px; }
   .settings-body { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
   .settings-body .card:last-child { grid-column: 1 / -1; }
+}
+
+/* ══════════ v6: 세로 전체 화면 전장 + 플로팅 최소 바 ══════════ */
+.prep-screen, .battle-screen {
+  position: fixed; inset: 0; margin: 0; padding: 0;
+  background: #e6ddc9; overflow: hidden; z-index: 3;
+}
+.field-wrap.field-full {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-width: none;
+  border-radius: 0; border: 0; box-shadow: none; background: #ece4d2; overflow: hidden;
+}
+.field-full #field { display: block; touch-action: none; cursor: default; }
+.float-top {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 4;
+  display: flex; align-items: center; gap: 7px; min-height: 0;
+  margin: 0; padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 8px;
+  background: linear-gradient(180deg, rgba(236, 228, 210, 0.97) 0%, rgba(236, 228, 210, 0.88) 72%, rgba(236, 228, 210, 0) 100%);
+}
+.float-top .ft-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.float-top .ft-enemy {
+  font-size: 10.5px; font-weight: 700; color: var(--crimson-2); background: #f8eae6; border: 1px solid #e4c3ba;
+  padding: 2px 7px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 36vw;
+}
+.float-top .pill-btn { padding: 5px 10px; }
+.float-bottom {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(0deg, rgba(236, 228, 210, 0.98) 0%, rgba(236, 228, 210, 0.88) 72%, rgba(236, 228, 210, 0) 100%);
+}
+.dock-row { display: flex; align-items: stretch; gap: 5px; }
+.dock-btn {
+  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  padding: 7px 2px 6px; border-radius: 12px; border: 1.5px solid var(--line-2);
+  background: linear-gradient(180deg, #fffdf7, #f4eedd);
+  box-shadow: 0 2px 6px rgba(70, 55, 30, 0.12), inset 0 1px 0 rgba(255, 255, 255, .8);
+  text-align: center;
+}
+.dock-btn .db-name { font-size: 10.5px; font-weight: 800; color: var(--ink); letter-spacing: -0.03em; white-space: nowrap; }
+.dock-btn .db-cost { font-size: 10px; font-weight: 800; color: var(--navy); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.dock-btn.cant { opacity: .62; }
+.dock-btn.cant .db-cost { color: var(--ink-3); }
+.dock-btn.maxed .db-cost { color: var(--ink-3); }
+.dock-btn.order { border-color: var(--gc, var(--navy)); background: linear-gradient(180deg, #fffefa, #eef1fa); }
+.dock-btn.order .do-group { font-size: 9.5px; font-weight: 800; color: var(--gc, var(--navy)); line-height: 1.1; }
+.dock-btn.order .do-mode { font-size: 10.5px; font-weight: 800; color: #fff; background: var(--gc, var(--navy)); padding: 1px 6px; border-radius: 999px; white-space: nowrap; line-height: 1.35; }
+.dock-btn.order.move { border-color: var(--teal); background: linear-gradient(180deg, #fffefa, #e6f2ee); }
+.dock-btn.order.move .do-mode { background: var(--teal); }
+.dock-start {
+  flex: 0 0 62px; border-radius: 12px; border: 1px solid var(--navy-2);
+  background: linear-gradient(180deg, #4a61a0, var(--navy)); color: #fff;
+  font-size: 14px; font-weight: 800; letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px rgba(42, 59, 105, 0.32);
+}
+.float-bottom.battle-bottom {
+  margin-top: 0; border: 0; border-radius: 0; box-shadow: none; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(0deg, rgba(236, 228, 210, 0.98) 0%, rgba(236, 228, 210, 0.88) 72%, rgba(236, 228, 210, 0) 100%);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.float-bottom.battle-bottom .b-row1 { gap: 5px; flex-wrap: nowrap; }
+.float-bottom.battle-bottom .mini { padding: 6px 9px; font-size: 11px; }
+.float-bottom.battle-bottom .gstatus { margin-top: 2px; }
+.float-bottom.battle-bottom .gchip { font-size: 10.5px; padding: 3px 7px; }
+.float-top.battle-top { padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 8px; }
+.float-top.battle-top .battle-clock { font-size: 14px; }
+.float-top.battle-top .qbtn { width: 28px; height: 28px; }
+
+/* 준비 화면 위 작은 안내들 — 상단 바 아래로 */
+.prep-screen .counter-legend { top: calc(52px + env(safe-area-inset-top, 0px)); bottom: auto; right: 8px; }
+.prep-screen .draw-hint {
+  top: calc(80px + env(safe-area-inset-top, 0px)); bottom: auto; left: 50%; right: auto;
+  transform: translateX(-50%); white-space: nowrap;
+  transition: opacity .25s ease, transform .3s var(--spring);
+}
+.prep-screen .draw-hint.hide { opacity: 0; transform: translateX(-50%) translateY(-4px); }
+.prep-screen .pull-pop { top: 44%; }
+
+.toast { bottom: calc(118px + env(safe-area-inset-bottom, 0px)); }
+
+@media (min-width: 900px) {
+  .field-wrap.field-full {
+    left: 50%; right: auto; transform: translateX(-50%); width: min(520px, 100vw); max-width: 520px;
+    top: 12px; bottom: 12px; height: auto; border-radius: 18px; border: 1px solid var(--line-2); box-shadow: var(--shadow); overflow: hidden;
+  }
+  .float-top { left: 50%; right: auto; transform: translateX(-50%); width: min(520px, 100vw); top: 12px; border-radius: 18px 18px 0 0; }
+  .float-bottom { left: 50%; right: auto; transform: translateX(-50%); width: min(520px, 100vw); bottom: 12px; border-radius: 0 0 18px 18px; }
 }

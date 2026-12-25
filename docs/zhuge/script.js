@@ -1,19 +1,23 @@
-/* 제갈량 · ZHUGE v5 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 자유 곡선 경로 그리기 · 드래그 편성 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v6 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병) · 전장 직접 조작 · 소리 UI · 세이브
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
- *  · 출격 준비: 지도를 드래그해 자유 곡선 경로 그리기 + 그룹 카드 사이 병사 드래그 앤 드롭
- *  · 하단 3버튼: 병사 랜덤 추가(보병·궁수·기병 1:1:1) · 정원 추가(모든 그룹 +1) · 그룹 추가
+ *  · v6: 전장 그래픽이 세로 전체 화면(100dvh) — 위엔 최소 상단 바, 아래엔 컴팩트한 플로팅 독만
+ *  · 그룹 표식(번호 배지)을 누른 채 끌면 그 그룹의 곡선 경로 그리기 · 톡 누르면 선택 · 두 번 톡 누르면 경로 지우기
+ *  · 병사 캐릭터를 끌면 다른 그룹 영역에 놓아 그룹 이동(드래그 앤 드롭)
+ *  · 경로는 처음엔 비어 있음 · 무브는 도착 전까지 적과 싸우지 않음 · 전투 속도(1/2/4×)는 저장되어 유지
  */
 (function () {
   'use strict';
 
   var Z = window.ZHUGE;
   var Snd = window.ZHUGE_SOUND;
-  var SAVE_KEY = 'zhuge.save.v1'; // v1/v2 세이브도 같은 키에서 읽어 migrateSave로 v3로 안전하게 변환
+  var SAVE_KEY = 'zhuge.save.v1'; // v1/v2 세이브도 같은 키에서 읽어 migrateSave로 안전하게 변환
+  var SETTINGS_KEY = 'zhuge.settings.v2'; // { battleSpeed: 1|2|4 } — 전투 속도 유지용
   var GROUP_COLORS = ['#3b4f86', '#2e7a6e', '#7a4f8c', '#8c6a2e'];
   var GROUP_SOFT = ['#93a4cf', '#86c0b6', '#b79ac7', '#c7ad7c'];
   var GROUP_TINT = ['#e9edf8', '#dff0ea', '#efe3f4', '#f3e9d2'];
   var SKIN = '#ffe2c2', SKIN_LINE = '#6b4c34';
+  var TYPE_RANK = { infantry: 0, cavalry: 1, archer: 2 };
 
   /* ───────────────────────── DOM ───────────────────────── */
   var $ = function (id) { return document.getElementById(id); };
@@ -36,41 +40,64 @@
 
   /* ───────────────────────── 상태 ───────────────────────── */
   var save = loadSave();
+  var settings = loadSettings();
   var curStage = save.stage || 1;
   var selGroup = 0;
   var currentScreen = 'menu';
   var switchTimer = null;
   var battle = null;
   var scene = null;              // 준비 화면 미리보기 전투
-  var speed = 1, paused = false;
+  var speed = settings.battleSpeed, paused = false;
   var clock = 0, lastTs = 0, acc = 0;
   var fx = [];
   var resultPending = false, resultDelay = 0;
   var lastSplashT = -10;
   var lastHoofT = -10;
   var lastHitSoundT = -10;
-  var view = { w: 360, h: 225, dpr: 1, scale: 22.5, terrain: null };
-  var menuView = { w: 360, h: 225, dpr: 1, scale: 22.5 };
+  var view = { w: 360, h: 600, dpr: 1, sx: 22.5, sy: 45, scale: 22.5, padTop: 0, padBottom: 0, terrain: null };
+  var menuView = { w: 360, h: 225, dpr: 1, sx: 22.5, sy: 22.5, scale: 22.5, padTop: 0 };
   var grain = null;
   var lastHudKey = '';
-  var hintTimer = 0;
   var menuScene = null;
-  /* v3 인터랙션 상태 */
-  var pathDraw = null;           // { group, raw:[{x,y}], pointerId } — 곡선 경로 그리기 중
-  var pathBurst = null;          // { group, t } — 경로 완성 반짝임
-  var drag = null;               // { uid, fromGroup, slot, startX, startY, active, pointerId, ghost, hover }
-  var suppressCardClickUntil = 0;
+  /* v6 전장 직접 조작 상태 */
+  var touch = null;             // { kind:'path'|'unit', pointerId, ... } — 캔버스 위 손가락 하나
+  var pathDraw = null;          // touch가 경로 그리기일 때 그 객체(pathDraw.group, pathDraw.raw)
+  var pathBurst = null;         // { group, t } — 경로 완성 반짝임
+  var prepAnchors = [];         // 그룹별 준비 화면 배치 { x, y, left, right, top, bottom, badgeX, badgeY, empty }
+  var prepUid = {};             // 장면 유닛 id → save.assign 인덱스
+  var prepSnap = null;          // { group, t } — 병사 옮김 후 도착 그룹 반짝 고리
+  var lastBadgeTap = { group: -1, t: 0 };
+  var hintSeen = false;
   var toastTimer = null;
   var pullPopEl = null, pullPopTimer = null, pullPopCleanTimer = null;
 
-  /* ───────────────────────── 세이브 ───────────────────────── */
+  /* ───────────────────────── 세이브 · 설정 ───────────────────────── */
   function loadSave() {
     var raw = null;
     try { raw = JSON.parse(window.localStorage.getItem(SAVE_KEY)); } catch (e) { raw = null; }
-    return Z.migrateSave(raw);
+    // v6 시험 빌드: 옛 세이브의 적은 자금을 TEST_BUILD_GOLD로 채운다 · 예전 자동 경로는 1회 비움
+    return Z.migrateSave(raw, { testGold: true });
   }
   function persist() {
     try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* 저장 불가 환경 무시 */ }
+  }
+  function loadSettings() {
+    var out = { battleSpeed: 1 };
+    try {
+      var raw = JSON.parse(window.localStorage.getItem(SETTINGS_KEY));
+      if (raw && typeof raw === 'object' && (raw.battleSpeed === 1 || raw.battleSpeed === 2 || raw.battleSpeed === 4)) out.battleSpeed = raw.battleSpeed;
+    } catch (e) { /* 무시 */ }
+    return out;
+  }
+  function saveSettings() {
+    try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ battleSpeed: settings.battleSpeed })); } catch (e) { /* 무시 */ }
+  }
+  function setSpeed(v) {
+    v = Number(v);
+    if (v !== 1 && v !== 2 && v !== 4) v = 1;
+    speed = v;
+    settings.battleSpeed = v;
+    saveSettings();
   }
   function hasProgress() {
     if (save.unlocked > 1) return true;
@@ -83,16 +110,12 @@
 
   function stageDef() { return Z.stageById(curStage); }
 
+  /* v6: 경로는 처음에 아무것도 없게 — 저장된 계획이 없는 스테이지·새 그룹은 빈 경로(어택땅)로 시작 */
   function getPlans() {
     var key = String(curStage);
-    if (!save.plans[key]) save.plans[key] = Z.plansForStage(save, curStage);
+    if (!save.plans[key]) save.plans[key] = Z.initialPlans(save);
     var arr = save.plans[key];
-    var defs = null;
-    while (arr.length < save.groups) {
-      defs = defs || Z.plansForStage(save, curStage);
-      var dd = defs[arr.length] || { order: 'attack', waypoints: [] };
-      arr.push({ order: dd.order, waypoints: dd.waypoints.map(function (w) { return { x: w.x, y: w.y }; }) });
-    }
+    while (arr.length < save.groups) arr.push({ order: 'attack', waypoints: [] });
     if (arr.length > save.groups) arr.length = save.groups;
     for (var i = 0; i < arr.length; i++) {
       if (!arr[i] || typeof arr[i] !== 'object') arr[i] = { order: 'attack', waypoints: [] };
@@ -116,20 +139,34 @@
     return Z.createBattle({ stageId: curStage, counts: counts, plans: use, seed: seed });
   }
 
-  /* ───────────────────────── 캔버스 크기 ───────────────────────── */
+  /* ───────────────────────── 캔버스 크기 (v6: 세로 전체 화면) ───────────────────────── */
+  function measurePads(screenName) {
+    var topEl = $(screenName === 'battle' ? 'battleTop' : 'prepTop');
+    var botEl = $(screenName === 'battle' ? 'battleDock' : 'prepDock');
+    var t = topEl ? topEl.getBoundingClientRect().height : 0;
+    var b = botEl ? botEl.getBoundingClientRect().height : 0;
+    if (!t) t = screenName === 'battle' ? 46 : 50;
+    if (!b) b = screenName === 'battle' ? 84 : 86;
+    return { top: Math.round(t) + 10, bottom: Math.round(b) + 12 };
+  }
   function resizeField() {
     var wrap = cv.parentNode;
     if (!wrap || !wrap.getBoundingClientRect) return;
     var rect = wrap.getBoundingClientRect();
-    if (rect.width < 20) return; // 숨겨진 화면 이름
+    if (rect.width < 20 || rect.height < 20) return; // 숨겨진 화면 이름
     var cssW = Math.max(200, Math.round(rect.width));
-    var cssH = Math.round(cssW * (Z.WORLD.h / Z.WORLD.w));
+    var cssH = Math.max(240, Math.round(rect.height));
     var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     cv.style.width = cssW + 'px';
     cv.style.height = cssH + 'px';
     cv.width = Math.round(cssW * dpr);
     cv.height = Math.round(cssH * dpr);
-    view.w = cssW; view.h = cssH; view.dpr = dpr; view.scale = cssW / Z.WORLD.w;
+    var pads = measurePads(currentScreen === 'battle' ? 'battle' : 'prep');
+    view.w = cssW; view.h = cssH; view.dpr = dpr;
+    view.padTop = pads.top; view.padBottom = pads.bottom;
+    view.sx = cssW / Z.WORLD.w;                              // 가로: 세계 16칸
+    view.sy = Math.max(10, (cssH - pads.top - pads.bottom) / Z.WORLD.h); // 세로: 상·하단 바 사이 전체 높이
+    view.scale = view.sx;                                    // 스프라이트 크기 기준(정사각 1:1 유지)
   }
   function resizeMenu() {
     var rect = menuCanvas.parentNode.getBoundingClientRect();
@@ -140,7 +177,8 @@
     menuCanvas.style.height = cssH + 'px';
     menuCanvas.width = Math.round(cssW * dpr);
     menuCanvas.height = Math.round(cssH * dpr);
-    menuView.w = cssW; menuView.h = cssH; menuView.dpr = dpr; menuView.scale = cssW / Z.WORLD.w;
+    menuView.w = cssW; menuView.h = cssH; menuView.dpr = dpr;
+    menuView.sx = cssW / Z.WORLD.w; menuView.sy = cssH / Z.WORLD.h; menuView.scale = menuView.sx; menuView.padTop = 0;
   }
   function makeGrain() {
     var g = document.createElement('canvas');
@@ -155,8 +193,19 @@
     grain = ctx.createPattern(g, 'repeat');
   }
 
-  /* ───────────────────────── 그리기: 지형 ───────────────────────── */
+  /* ───────────────────────── 그리기: 지형 ─────────────────────────
+   * v6 좌표계: 가로·세로를 따로 사상한다(세로 전체 화면).
+   *   PX(x) = x × sx · PY(y) = padTop + y × sy — 위치용
+   *   S(v)  = v × scale — 크기용(스프라이트는 가로 기준 정사각 1:1 유지) */
   function S(v) { return v * view.scale; }
+  function PX(x) { return x * view.sx; }
+  function PY(y) { return (view.padTop || 0) + y * view.sy; }
+  function hexA(hex, a) {
+    var h = String(hex).replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
   function roundRect(c, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
     c.beginPath();
@@ -175,7 +224,8 @@
   }
 
   function drawTerrain(c, V, terrain, t) {
-    var w = V.w, h = V.h, sc = V.scale;
+    var w = V.w, h = V.h;
+    var sx = V.sx || V.scale, sy = V.sy || V.scale, oy = V.padTop || 0;
     var g = c.createLinearGradient(0, 0, w * 0.4, h);
     g.addColorStop(0, '#f0e9d9');
     g.addColorStop(0.55, '#eae2cf');
@@ -184,12 +234,14 @@
     c.fillRect(0, 0, w, h);
     if (grain && c === ctx) { c.save(); c.globalAlpha = 0.55; c.fillStyle = grain; c.fillRect(0, 0, w, h); c.restore(); }
 
+    var mw = Z.WORLD.w * sx, mh = Z.WORLD.h * sy;
+
     // 얇은 모눈
     c.strokeStyle = 'rgba(96,82,58,0.07)';
     c.lineWidth = 1;
     c.beginPath();
-    for (var col = 1; col < Z.WORLD.w; col++) { c.moveTo(col * sc + 0.5, 0); c.lineTo(col * sc + 0.5, h); }
-    for (var row = 1; row < Z.WORLD.h; row++) { c.moveTo(0, row * sc + 0.5); c.lineTo(w, row * sc + 0.5); }
+    for (var col = 1; col < Z.WORLD.w; col++) { c.moveTo(col * sx + 0.5, oy); c.lineTo(col * sx + 0.5, oy + mh); }
+    for (var row = 1; row < Z.WORLD.h; row++) { c.moveTo(0, oy + row * sy + 0.5); c.lineTo(mw, oy + row * sy + 0.5); }
     c.stroke();
 
     drawRivers(c, V, terrain, t);
@@ -197,12 +249,12 @@
 
     c.strokeStyle = 'rgba(96,80,52,0.28)';
     c.lineWidth = 1.5;
-    c.strokeRect(0.75, 0.75, w - 1.5, h - 1.5);
+    c.strokeRect(0.75, oy + 0.75, mw - 1.5, mh - 1.5);
   }
 
-  /* ── 강: 맑은 파란 물길 · 양옆 모래 강둑 · 흐르는 물결 ── */
+  /* ── 강: 맑은 파란 물길 · 양옆 모래 강둑 · 흘러가는 물결 ── */
   function drawRivers(c, V, terrain, t) {
-    var sc = V.scale;
+    var tx = V.sx || V.scale, ty = V.sy || V.scale, oy = V.padTop || 0, sc = V.scale;
     var tiles = [];
     for (var r = 0; r < Z.WORLD.h; r++) for (var k = 0; k < Z.WORLD.w; k++) {
       if (cellGlyph(terrain, k, r) === '~') tiles.push([k, r]);
@@ -212,50 +264,49 @@
     // 물 바탕
     for (i = 0; i < tiles.length; i++) {
       var x = tiles[i][0], y = tiles[i][1];
-      var px = x * sc, py = y * sc;
-      var g = c.createLinearGradient(px, py, px + sc, py + sc);
+      var px = x * tx, py = oy + y * ty;
+      var g = c.createLinearGradient(px, py, px + tx, py + ty);
       g.addColorStop(0, '#93cbe8');
       g.addColorStop(0.5, '#6fb3da');
       g.addColorStop(1, '#5fa4cd');
       c.fillStyle = g;
-      c.fillRect(px - 0.4, py - 0.4, sc + 0.8, sc + 0.8);
+      c.fillRect(px - 0.4, py - 0.4, tx + 0.8, ty + 0.8);
     }
     // 강둑(모래선): 강 타일과 평지 타일 사이 사방 가장자리
     var bw = Math.max(2, sc * 0.12);
     c.fillStyle = '#e7d5a6';
     for (i = 0; i < tiles.length; i++) {
-      var tx = tiles[i][0], ty = tiles[i][1];
-      var bx = tx * sc, by = ty * sc;
-      if (cellGlyph(terrain, tx, ty - 1) !== '~') c.fillRect(bx, by - bw, sc + 0.4, bw);
-      if (cellGlyph(terrain, tx, ty + 1) !== '~') c.fillRect(bx, by + sc, sc + 0.4, bw);
-      if (cellGlyph(terrain, tx - 1, ty) !== '~') c.fillRect(bx - bw, by, bw, sc + 0.4);
-      if (cellGlyph(terrain, tx + 1, ty) !== '~') c.fillRect(bx + sc, by, bw, sc + 0.4);
+      var bx0 = tiles[i][0] * tx, by0 = oy + tiles[i][1] * ty;
+      if (cellGlyph(terrain, tiles[i][0], tiles[i][1] - 1) !== '~') c.fillRect(bx0, by0 - bw, tx + 0.4, bw);
+      if (cellGlyph(terrain, tiles[i][0], tiles[i][1] + 1) !== '~') c.fillRect(bx0, by0 + ty, tx + 0.4, bw);
+      if (cellGlyph(terrain, tiles[i][0] - 1, tiles[i][1]) !== '~') c.fillRect(bx0 - bw, by0, bw, ty + 0.4);
+      if (cellGlyph(terrain, tiles[i][0] + 1, tiles[i][1]) !== '~') c.fillRect(bx0 + tx, by0, bw, ty + 0.4);
     }
     c.strokeStyle = 'rgba(150,124,78,0.28)';
     c.lineWidth = 1;
     for (i = 0; i < tiles.length; i++) {
       var tx2 = tiles[i][0], ty2 = tiles[i][1];
-      var bx2 = tx2 * sc, by2 = ty2 * sc;
-      if (cellGlyph(terrain, tx2, ty2 + 1) !== '~') { c.beginPath(); c.moveTo(bx2, by2 + sc); c.lineTo(bx2 + sc, by2 + sc); c.stroke(); }
+      var bx2 = tx2 * tx, by2 = oy + ty2 * ty;
+      if (cellGlyph(terrain, tx2, ty2 + 1) !== '~') { c.beginPath(); c.moveTo(bx2, by2 + ty); c.lineTo(bx2 + tx, by2 + ty); c.stroke(); }
     }
     // 흐르는 물결(가로 물살 + 반짝임)
     for (i = 0; i < tiles.length; i++) {
       var wx0 = tiles[i][0], wy0 = tiles[i][1];
-      var px0 = wx0 * sc, py0 = wy0 * sc;
+      var px0 = wx0 * tx, py0 = oy + wy0 * ty;
       c.save();
-      c.beginPath(); c.rect(px0, py0, sc, sc); c.clip();
+      c.beginPath(); c.rect(px0, py0, tx, ty); c.clip();
       var ph = (wx0 * 0.37 + wy0 * 0.61) % 1;
-      for (var k2 = 0; k2 < 2; k2++) {
-        var dir = k2 === 0 ? 1 : -1;
-        var prog = ((t * 0.22 * dir + ph + k2 * 0.5) % 1 + 1) % 1;
-        var wxp = px0 + prog * sc * 1.3 - sc * 0.15;
-        var wyp = py0 + sc * (0.32 + 0.36 * k2) + Math.sin(t * 1.4 + wx0 * 0.9 + wy0 * 0.7 + k2) * sc * 0.05;
-        c.strokeStyle = 'rgba(255,255,255,' + (k2 === 0 ? 0.42 : 0.26) + ')';
+      for (var k2 = 0; k2 < 3; k2++) {
+        var dir = k2 === 0 ? 1 : (k2 === 1 ? -1 : 1);
+        var prog = ((t * 0.22 * dir + ph + k2 * 0.33) % 1 + 1) % 1;
+        var wxp = px0 + prog * tx * 1.3 - tx * 0.15;
+        var wyp = py0 + ty * (0.22 + 0.28 * k2) + Math.sin(t * 1.4 + wx0 * 0.9 + wy0 * 0.7 + k2) * ty * 0.04;
+        c.strokeStyle = 'rgba(255,255,255,' + (k2 === 1 ? 0.30 : 0.42) + ')';
         c.lineWidth = Math.max(1, sc * 0.045);
         c.lineCap = 'round';
         c.beginPath();
         c.moveTo(wxp - sc * 0.16, wyp);
-        c.quadraticCurveTo(wxp, wyp + sc * 0.09, wxp + sc * 0.16, wyp);
+        c.quadraticCurveTo(wxp, wyp + ty * 0.07, wxp + sc * 0.16, wyp);
         c.stroke();
       }
       // 반짝이는 잔물결 점
@@ -263,29 +314,27 @@
       if (tw > 0.72) {
         c.fillStyle = 'rgba(255,255,255,' + ((tw - 0.72) * 1.6).toFixed(3) + ')';
         c.beginPath();
-        c.arc(px0 + sc * (0.25 + 0.5 * ((wx0 * 13 + wy0 * 7) % 5) / 5), py0 + sc * (0.25 + 0.5 * ((wx0 * 5 + wy0 * 11) % 7) / 7), Math.max(0.8, sc * 0.035), 0, Math.PI * 2);
+        c.arc(px0 + tx * (0.25 + 0.5 * ((wx0 * 13 + wy0 * 7) % 5) / 5), py0 + ty * (0.2 + 0.6 * ((wx0 * 5 + wy0 * 11) % 7) / 7), Math.max(0.8, sc * 0.035), 0, Math.PI * 2);
         c.fill();
       }
       c.restore();
     }
-    // 첫 강 타일 위 작은 안내 캡션
-    var minC = 99, minR = 99;
-    for (i = 0; i < tiles.length; i++) { if (tiles[i][0] < minC) { minC = tiles[i][0]; minR = tiles[i][1]; } else if (tiles[i][0] === minC && tiles[i][1] < minR) minR = tiles[i][1]; }
     // '강' 캡션은 물 타일 맨 윗줄의 왼쪽에
-    var topR = 99;
+    var minC = 99, topR = 99;
+    for (i = 0; i < tiles.length; i++) if (tiles[i][0] < minC) minC = tiles[i][0];
     for (i = 0; i < tiles.length; i++) if (tiles[i][0] === minC && tiles[i][1] < topR) topR = tiles[i][1];
     c.save();
-    c.font = '700 ' + Math.max(8.5, Math.round(sc * 0.36)) + 'px system-ui, sans-serif';
+    c.font = '700 ' + Math.max(9, Math.round(sc * 0.40)) + 'px system-ui, sans-serif';
     c.fillStyle = 'rgba(24,72,104,0.78)';
     c.textBaseline = 'middle';
-    c.fillText('▼ 강 -10%', minC * sc + sc * 0.12, topR * sc + sc * 0.42);
+    c.fillText('▼ 강 -10%', minC * tx + sc * 0.12, oy + topR * ty + sc * 0.5);
     c.restore();
   }
 
   function isHillGlyph(terrain, k, r) { return cellGlyph(terrain, k, r) === '^'; }
 
   function drawHills(c, V, terrain) {
-    var sc = V.scale, w = V.w, h = V.h;
+    var tx = V.sx || V.scale, ty = V.sy || V.scale, sc = V.scale, oy = V.padTop || 0;
     var tiles = [];
     for (var r = 0; r < Z.WORLD.h; r++) for (var k = 0; k < Z.WORLD.w; k++) if (isHillGlyph(terrain, k, r)) tiles.push([k, r]);
     if (!tiles.length) return;
@@ -295,66 +344,63 @@
     c.shadowBlur = Math.max(5, sc * 0.26);
     c.shadowOffsetY = Math.max(2.5, sc * 0.13);
     c.fillStyle = '#bdb389';
-    for (var i = 0; i < tiles.length; i++) c.fillRect(tiles[i][0] * sc - 0.6, tiles[i][1] * sc - 0.6, sc + 1.2, sc + 1.2);
+    for (var i = 0; i < tiles.length; i++) c.fillRect(tiles[i][0] * tx - 0.6, oy + tiles[i][1] * ty - 0.6, tx + 1.2, ty + 1.2);
     c.restore();
 
     var inset = sc * 0.11;
     c.fillStyle = '#ded7b6';
     for (var j = 0; j < tiles.length; j++) {
-      var cx = tiles[j][0], cr = tiles[j][1];
-      c.fillRect(cx * sc + inset, cr * sc + inset, sc - inset * 2, sc - inset * 2);
+      c.fillRect(tiles[j][0] * tx + inset, oy + tiles[j][1] * ty + inset, tx - inset * 2, ty - inset * 2);
     }
     for (var k2 = 0; k2 < tiles.length; k2++) {
       var x = tiles[k2][0], y = tiles[k2][1];
-      var px = x * sc, py = y * sc;
+      var px = x * tx, py = oy + y * ty;
       if (!isHillGlyph(terrain, x, y - 1)) {
         c.fillStyle = 'rgba(255,253,244,0.85)';
-        c.fillRect(px + inset * 0.6, py + inset, sc - inset * 1.2, Math.max(1.2, sc * 0.055));
+        c.fillRect(px + inset * 0.6, py + inset, tx - inset * 1.2, Math.max(1.2, sc * 0.055));
       }
       if (!isHillGlyph(terrain, x, y + 1)) {
-        var grd = c.createLinearGradient(0, py + sc - sc * 0.34, 0, py + sc);
+        var grd = c.createLinearGradient(0, py + ty - ty * 0.30, 0, py + ty);
         grd.addColorStop(0, 'rgba(120,108,78,0)');
         grd.addColorStop(1, 'rgba(106,94,64,0.42)');
         c.fillStyle = grd;
-        c.fillRect(px + inset * 0.4, py + sc - sc * 0.34, sc - inset * 0.8, sc * 0.34);
+        c.fillRect(px + inset * 0.4, py + ty - ty * 0.30, tx - inset * 0.8, ty * 0.30);
         c.fillStyle = 'rgba(96,84,56,0.5)';
-        c.fillRect(px, py + sc - Math.max(1.2, sc * 0.06), sc, Math.max(1.2, sc * 0.06));
+        c.fillRect(px, py + ty - Math.max(1.2, sc * 0.06), tx, Math.max(1.2, sc * 0.06));
       }
       if (!isHillGlyph(terrain, x - 1, y)) {
         c.fillStyle = 'rgba(255,253,244,0.5)';
-        c.fillRect(px + inset, py + inset * 0.6, Math.max(1, sc * 0.045), sc - inset * 1.2);
+        c.fillRect(px + inset, py + inset * 0.6, Math.max(1, sc * 0.045), ty - inset * 1.2);
       }
       if (!isHillGlyph(terrain, x + 1, y)) {
         c.fillStyle = 'rgba(110,98,68,0.3)';
-        c.fillRect(px + sc - Math.max(1, sc * 0.05) - inset * 0.6, py + inset * 0.6, Math.max(1, sc * 0.05), sc - inset * 1.2);
+        c.fillRect(px + tx - Math.max(1, sc * 0.05) - inset * 0.6, py + inset * 0.6, Math.max(1, sc * 0.05), ty - inset * 1.2);
       }
     }
     c.save();
     c.strokeStyle = 'rgba(120,106,72,0.22)';
     c.lineWidth = 1;
     for (var t2 = 0; t2 < tiles.length; t2++) {
-      var tx = tiles[t2][0], ty = tiles[t2][1];
-      if (!isHillGlyph(terrain, tx, ty + 1)) {
+      var tx3 = tiles[t2][0], ty3 = tiles[t2][1];
+      if (!isHillGlyph(terrain, tx3, ty3 + 1)) {
         c.beginPath();
-        var bx = tx * sc, by = ty * sc + sc * 0.72;
-        c.moveTo(bx + sc * 0.14, by + sc * 0.18); c.lineTo(bx + sc * 0.36, by - sc * 0.06);
-        c.moveTo(bx + sc * 0.58, by + sc * 0.18); c.lineTo(bx + sc * 0.8, by - sc * 0.06);
+        var bx = tx3 * tx, by = oy + ty3 * ty + ty * 0.72;
+        c.moveTo(bx + tx * 0.14, by + sc * 0.18); c.lineTo(bx + tx * 0.36, by - sc * 0.06);
+        c.moveTo(bx + tx * 0.58, by + sc * 0.18); c.lineTo(bx + tx * 0.8, by - sc * 0.06);
         c.stroke();
       }
     }
     c.restore();
 
-    var minC = 99;
+    var minC = 99, topR = 99;
     for (var q = 0; q < tiles.length; q++) if (tiles[q][0] < minC) minC = tiles[q][0];
-    var topR = 99;
     for (var q2 = 0; q2 < tiles.length; q2++) if (tiles[q2][0] === minC && tiles[q2][1] < topR) topR = tiles[q2][1];
     c.save();
-    c.font = '700 ' + Math.max(8.5, Math.round(sc * 0.36)) + 'px system-ui, sans-serif';
+    c.font = '700 ' + Math.max(9, Math.round(sc * 0.40)) + 'px system-ui, sans-serif';
     c.fillStyle = 'rgba(92,78,44,0.75)';
     c.textBaseline = 'middle';
-    c.fillText('▲ 언덕 +10%', minC * sc + sc * 0.14, topR * sc + sc * 0.5);
+    c.fillText('▲ 언덕 +10%', minC * tx + sc * 0.14, oy + topR * ty + sc * 0.55);
     c.restore();
-    void w; void h;
   }
 
   /* ───────────────────────── 그리기: 경로 (자유 곡선 점선 화살표) ───────────────────────── */
@@ -368,13 +414,19 @@
     if (!n) return null;
     return { x: sx / n, y: sy / n };
   }
+  /* 준비 화면 그룹 기준점 — 병사 무리/배지가 놓이는 자리 (경로는 여기서 시작한다) */
+  function groupAnchor(gi) {
+    var a = prepAnchors[gi];
+    if (a) return { x: a.x, y: a.y };
+    return groupCentroid(gi);
+  }
 
   /* 점선 곡선 + 흰 외관선 + 끝 화살촉 + 은은한 발광. pts는 world 좌표 배열 */
   function drawCurvePath(pts, col, opts) {
     opts = opts || {};
     if (!pts || !pts.length) return;
     var sc = view.scale;
-    var wps = pts.map(function (p) { return [S(p.x), S(p.y)]; });
+    var wps = pts.map(function (p) { return [PX(p.x), PY(p.y)]; });
     var sel = !!opts.sel;
     var alpha = opts.alpha == null ? (sel ? 1 : 0.36) : opts.alpha;
     var dashOn = opts.dash !== false;
@@ -389,13 +441,13 @@
     for (var i = 1; i < wps.length; i++) ctx.lineTo(wps[i][0], wps[i][1]);
     ctx.setLineDash([]);
     ctx.strokeStyle = 'rgba(255,252,242,0.9)';
-    ctx.lineWidth = sel ? 6.5 : 4.2;
+    ctx.lineWidth = sel ? 7 : 4.6;
     ctx.stroke();
     // 2) 색 점선
-    if (dashOn) ctx.setLineDash([Math.max(5, sc * 0.30), Math.max(4, sc * 0.22)]);
+    if (dashOn) ctx.setLineDash([Math.max(6, sc * 0.34), Math.max(4, sc * 0.24)]);
     if (dashOn && opts.dashOffset) ctx.lineDashOffset = opts.dashOffset;
     ctx.strokeStyle = col;
-    ctx.lineWidth = sel ? 3 : 2.1;
+    ctx.lineWidth = sel ? 3.4 : 2.4;
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.shadowBlur = 0;
@@ -405,7 +457,7 @@
     if (n < 2) return;
     var ex = wps[n - 1][0], ey = wps[n - 1][1];
     var ang = Math.atan2(ey - wps[n - 2][1], ex - wps[n - 2][0]);
-    var alen = Math.max(8, sc * 0.42);
+    var alen = Math.max(10, sc * 0.46);
     ctx.fillStyle = col;
     ctx.strokeStyle = 'rgba(255,252,242,0.95)';
     ctx.lineWidth = 2;
@@ -417,22 +469,22 @@
     ctx.stroke(); ctx.fill();
 
     // 4) 시작점 표식
-    ctx.beginPath(); ctx.arc(wps[0][0], wps[0][1], Math.max(3.6, sc * 0.16), 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(wps[0][0], wps[0][1], Math.max(4, sc * 0.17), 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,252,242,0.95)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(wps[0][0], wps[0][1], Math.max(2.2, sc * 0.1), 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(wps[0][0], wps[0][1], Math.max(2.4, sc * 0.11), 0, Math.PI * 2);
     ctx.fillStyle = col; ctx.fill();
 
     // 5) 그리기 중 꼬리 발광 + 펜 끝 점
     if (opts.live) {
-      var gr = ctx.createRadialGradient(ex, ey, 0, ex, ey, Math.max(14, sc * 0.9));
+      var gr = ctx.createRadialGradient(ex, ey, 0, ex, ey, Math.max(16, sc * 0.95));
       gr.addColorStop(0, 'rgba(255,244,206,0.75)');
       gr.addColorStop(0.5, 'rgba(255,224,150,0.28)');
       gr.addColorStop(1, 'rgba(255,224,150,0)');
       ctx.fillStyle = gr;
-      ctx.beginPath(); ctx.arc(ex, ey, Math.max(14, sc * 0.9), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ex, ey, Math.max(16, sc * 0.95), 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fffdf4';
-      ctx.strokeStyle = col; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(ex, ey, Math.max(4, sc * 0.18), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = col; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(ex, ey, Math.max(5, sc * 0.20), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     ctx.restore();
   }
@@ -440,7 +492,7 @@
   function drawWaypoints(plans) {
     if (!scene) return;
     for (var gi = 0; gi < plans.length && gi < save.groups; gi++) {
-      var c0 = groupCentroid(gi);
+      var c0 = groupAnchor(gi);
       if (!c0) continue;
       var wps = plans[gi].waypoints || [];
       if (!wps.length) continue;
@@ -455,7 +507,7 @@
         ctx.globalAlpha = (1 - p) * 0.9;
         ctx.strokeStyle = col; ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(S(lastWp.x), S(lastWp.y), view.scale * (0.25 + 0.75 * p), 0, Math.PI * 2);
+        ctx.arc(PX(lastWp.x), PY(lastWp.y), view.scale * (0.3 + 0.9 * p), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -464,10 +516,10 @@
 
   /* 그리기 중 실시간 미리보기 (점선 + 화살촉 + 꼬리 발광) */
   function drawPathPreview() {
-    if (!pathDraw) return;
+    if (!pathDraw || !pathDraw.raw || !pathDraw.raw.length) return;
     var gi = pathDraw.group;
     var col = GROUP_COLORS[gi % GROUP_COLORS.length];
-    var c0 = groupCentroid(gi) || pathDraw.raw[0];
+    var c0 = groupAnchor(gi) || pathDraw.raw[0];
     var sm = Z.resamplePath(pathDraw.raw);
     var pts = [{ x: c0.x, y: c0.y }].concat(sm);
     if (pts.length < 2) {
@@ -475,6 +527,156 @@
     }
     if (pts.length < 2) return;
     drawCurvePath(pts, col, { sel: true, live: true, dashOffset: -Math.floor(clock * 40) });
+  }
+
+  /* ───────────────────────── 그리기: 준비 화면 그룹 영역 · 표식 배지 ───────────────────────── */
+  function badgeRadius() { return Math.max(13, view.scale * 0.68); }
+  function prepZonePx(a) {
+    var x0 = PX(a.left) - PX(0.46), x1 = PX(a.right) + PX(0.46);
+    var y0 = PY(a.top - 0.26), y1 = PY(a.bottom + 0.32);
+    var bx = PX(a.badgeX), by = PY(a.badgeY), br = badgeRadius() + 4;
+    x0 = Math.min(x0, bx - br); y0 = Math.min(y0, by - br);
+    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+  function drawGroupZones() {
+    if (!scene) return;
+    var dragging = !!(touch && touch.kind === 'unit' && touch.active);
+    var counts = null;
+    if (dragging) { try { counts = Z.groupCounts(save); } catch (e) { counts = null; } }
+    for (var gi = 0; gi < save.groups; gi++) {
+      var a = prepAnchors[gi];
+      if (!a) continue;
+      var z = prepZonePx(a);
+      var col = GROUP_COLORS[gi % GROUP_COLORS.length];
+      var sel = gi === selGroup;
+      var target = dragging && gi !== touch.fromGroup;
+      ctx.save();
+      roundRect(ctx, z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0, 18);
+      if (dragging) {
+        if (target) {
+          var full = counts ? counts[gi] >= save.sharedCap : false;
+          var hover = touch.hover === gi;
+          ctx.fillStyle = full ? 'rgba(162,72,58,0.10)' : (hover ? 'rgba(176,131,47,0.24)' : 'rgba(176,131,47,0.10)');
+          ctx.fill();
+          ctx.setLineDash(hover ? [] : [7, 5]);
+          ctx.lineWidth = hover ? 3.5 : 2;
+          ctx.strokeStyle = full ? '#a2483a' : (hover ? '#b0832f' : col);
+          ctx.globalAlpha = 0.95;
+          ctx.stroke();
+        } else {
+          ctx.globalAlpha = 0.45;
+          ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+      } else if (sel) {
+        ctx.fillStyle = hexA(col, 0.12); ctx.fill();
+        ctx.strokeStyle = col; ctx.lineWidth = 2.4;
+        ctx.shadowColor = col; ctx.shadowBlur = 9;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = hexA(col, 0.05); ctx.fill();
+        ctx.globalAlpha = 0.45;
+        ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // 방금 옮긴 병사가 도착한 그룹에 반짝 고리
+    if (prepSnap && prepSnap.t < 0.45) {
+      var sa = prepAnchors[prepSnap.group];
+      if (sa) {
+        var zz = prepZonePx(sa);
+        var p = prepSnap.t / 0.45;
+        ctx.save();
+        ctx.globalAlpha = (1 - p) * 0.85;
+        ctx.strokeStyle = GROUP_COLORS[prepSnap.group % GROUP_COLORS.length];
+        ctx.lineWidth = 3;
+        roundRect(ctx, zz.x0 - p * 8, zz.y0 - p * 8, zz.x1 - zz.x0 + p * 16, zz.y1 - zz.y0 + p * 16, 18 + p * 6);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+  function drawModeGlyph(gx, gy, gr, isMove, col) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = '#fffdf4'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = '#fffdf4'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (isMove) {
+      // → 화살표
+      ctx.lineWidth = Math.max(1.6, gr * 0.22);
+      ctx.beginPath(); ctx.moveTo(gx - gr * 0.48, gy); ctx.lineTo(gx + gr * 0.42, gy);
+      ctx.moveTo(gx + gr * 0.10, gy - gr * 0.34); ctx.lineTo(gx + gr * 0.46, gy); ctx.lineTo(gx + gr * 0.10, gy + gr * 0.34);
+      ctx.stroke();
+    } else {
+      // 검: 위로 선 칼날 + 가로 가드 + 손잡이 (× 모양이 아니라 닫기 버튼처럼 보이지 않게)
+      ctx.lineWidth = Math.max(1.7, gr * 0.21);
+      ctx.beginPath(); ctx.moveTo(gx, gy + gr * 0.04); ctx.lineTo(gx, gy - gr * 0.46); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(gx - gr * 0.30, gy + gr * 0.06); ctx.lineTo(gx + gr * 0.30, gy + gr * 0.06); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(gx, gy + gr * 0.06); ctx.lineTo(gx, gy + gr * 0.42); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawGroupBadges() {
+    if (!scene) return;
+    var bR = badgeRadius();
+    var plans = getPlans();
+    for (var gi = 0; gi < save.groups; gi++) {
+      var a = prepAnchors[gi];
+      if (!a) continue;
+      var col = GROUP_COLORS[gi % GROUP_COLORS.length];
+      var sel = gi === selGroup;
+      var isMove = plans[gi] && plans[gi].order === 'move';
+      var bx = PX(a.badgeX), by = PY(a.badgeY);
+      var rr = bR * (sel ? 1.14 : 1);
+      var activeDrag = !!(pathDraw && pathDraw.group === gi && pathDraw.raw && pathDraw.raw.length > 1);
+      ctx.save();
+      if (a.empty) ctx.globalAlpha = 0.62;
+      ctx.shadowColor = 'rgba(40,30,12,0.35)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+      ctx.beginPath(); ctx.arc(bx, by, rr, 0, Math.PI * 2);
+      ctx.fillStyle = a.empty ? '#b9ae94' : col; ctx.fill();
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.lineWidth = sel ? 3 : 2; ctx.strokeStyle = sel ? '#fffdf4' : 'rgba(255,253,244,0.85)'; ctx.stroke();
+      if (sel) { ctx.beginPath(); ctx.arc(bx, by, rr + 4.5, 0, Math.PI * 2); ctx.strokeStyle = '#b0832f'; ctx.lineWidth = 2; ctx.stroke(); }
+      if (activeDrag) { ctx.beginPath(); ctx.arc(bx, by, rr + 8, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,244,200,0.9)'; ctx.lineWidth = 2.5; ctx.stroke(); }
+      ctx.fillStyle = '#fffdf4';
+      ctx.font = '800 ' + Math.round(rr * 1.08) + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(gi + 1), bx, by + 0.5);
+      ctx.restore();
+      // 모드 글리프(⚔ 어택땅 / → 무브) — 배지 오른쪽 아래에
+      drawModeGlyph(bx + rr * 0.86, by + rr * 0.86, Math.max(8, rr * 0.56), isMove, isMove ? '#2e7a6e' : '#3b4f86');
+    }
+  }
+  /* 전투 중 그룹 번호 배지(살아 있는 병사 무게중심 위) + 모드 글리프 */
+  function drawBattleBadges() {
+    if (!battle || !battle.groups) return;
+    var bR = Math.max(9, view.scale * 0.44);
+    for (var k = 0; k < battle.groups.length; k++) {
+      var g = battle.groups[k];
+      if (g.team !== 'player') continue;
+      var sx = 0, sy = 0, c = 0, topY = Infinity;
+      for (var i = 0; i < g.units.length; i++) {
+        var u = g.units[i];
+        if (!u.alive) continue;
+        sx += u.x; sy += u.y; c++;
+        if (u.y < topY) topY = u.y;
+      }
+      if (!c) continue;
+      var ax = sx / c, ay = Math.max(0.25, Math.min(sy / c, topY) - 0.42);
+      var bx = PX(ax), by = PY(ay);
+      var col = GROUP_COLORS[g.index % GROUP_COLORS.length];
+      ctx.save();
+      ctx.globalAlpha = 0.94;
+      ctx.beginPath(); ctx.arc(bx, by, bR, 0, Math.PI * 2);
+      ctx.fillStyle = col; ctx.fill();
+      ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255,253,244,0.9)'; ctx.stroke();
+      ctx.fillStyle = '#fffdf4';
+      ctx.font = '800 ' + Math.round(bR * 1.15) + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(g.index + 1), bx, by + 0.5);
+      ctx.restore();
+      drawModeGlyph(bx + bR * 0.95, by + bR * 0.75, Math.max(6.5, bR * 0.62), g.order === 'move', g.order === 'move' ? '#2e7a6e' : (g.order === 'free' ? '#a2483a' : '#3b4f86'));
+    }
   }
 
   /* ───────────────────────── 그리기: 치비 캐릭터 ───────────────────────── */
@@ -500,8 +702,8 @@
     var isArch = u.type === 'archer';
     var isCav = u.type === 'cavalry';
 
-    var px = u.x * sc;
-    var py = u.y * sc + r * 0.42;
+    var px = u.x * (V.sx != null ? V.sx : sc);
+    var py = (V.padTop || 0) + u.y * (V.sy != null ? V.sy : sc) + r * 0.42;
     var fade = 1, rot = 0, scale = 1;
     if (isDead) {
       var dp = Math.min(1, u.deathT / 0.6);
@@ -540,7 +742,7 @@
     }
 
     c.save();
-    c.globalAlpha = isDead ? Math.max(0, fade) : 1;
+    c.globalAlpha = isDead ? Math.max(0, fade) : (opts.dim ? 0.28 : 1);
     c.translate(px, py);
     if (rot) c.rotate(rot);
     c.scale(flip * scale, scale);
@@ -954,7 +1156,7 @@
     dead.sort(function (a, b) { return a.y - b.y; });
     alive.sort(function (a, b) { return a.y - b.y || a.id - b.id; });
     for (var d = 0; d < dead.length; d++) drawChibi(ctx, view, dead[d], t, true, scene.terrain, { badges: false });
-    for (var a = 0; a < alive.length; a++) drawChibi(ctx, view, alive[a], t, false, scene.terrain, { badges: true });
+    for (var a = 0; a < alive.length; a++) drawChibi(ctx, view, alive[a], t, false, scene.terrain, { badges: true, dim: !!alive[a].dragging });
   }
 
   /* ───────────────────────── 그리기: 화살 투사체 ───────────────────────── */
@@ -963,7 +1165,7 @@
     var sc = view.scale;
     for (var i = 0; i < scene.projectiles.length; i++) {
       var p = scene.projectiles[i];
-      var x = S(p.x), y = S(p.y);
+      var x = PX(p.x), y = PY(p.y);
       var dx = p.x - (p.px != null ? p.px : p.sx), dy = p.y - (p.py != null ? p.py : p.sy);
       var d = Math.sqrt(dx * dx + dy * dy);
       if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
@@ -1014,9 +1216,9 @@
         ctx.font = '800 ' + (f.size || Math.max(10, view.scale * 0.44)) + 'px system-ui, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(251,247,236,0.9)';
-        ctx.strokeText(f.text, S(f.x), S(f.y) - rise);
+        ctx.strokeText(f.text, PX(f.x), PY(f.y) - rise);
         ctx.fillStyle = f.color;
-        ctx.fillText(f.text, S(f.x), S(f.y) - rise);
+        ctx.fillText(f.text, PX(f.x), PY(f.y) - rise);
         ctx.restore();
       } else if (f.kind === 'slash') {
         ctx.save();
@@ -1026,7 +1228,7 @@
         ctx.lineCap = 'round';
         var r0 = view.scale * (0.28 + 0.2 * p);
         ctx.beginPath();
-        ctx.arc(S(f.x), S(f.y), r0, f.ang - 0.9 + p * 1.5, f.ang + 0.35 + p * 1.5);
+        ctx.arc(PX(f.x), PY(f.y), r0, f.ang - 0.9 + p * 1.5, f.ang + 0.35 + p * 1.5);
         ctx.stroke();
         ctx.restore();
       } else if (f.kind === 'ring') {
@@ -1035,7 +1237,7 @@
         ctx.strokeStyle = f.color;
         ctx.lineWidth = Math.max(1.2, view.scale * 0.07 * (1 - p * 0.5));
         ctx.beginPath();
-        ctx.arc(S(f.x), S(f.y), view.scale * (0.3 + 0.55 * p), 0, Math.PI * 2);
+        ctx.arc(PX(f.x), PY(f.y), view.scale * (0.3 + 0.55 * p), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       } else if (f.kind === 'ripple') {
@@ -1044,14 +1246,14 @@
         ctx.strokeStyle = f.color || 'rgba(218,240,252,0.95)';
         ctx.lineWidth = Math.max(1.2, view.scale * 0.07 * (1 - p * 0.4));
         ctx.beginPath();
-        ctx.ellipse(S(f.x), S(f.y), view.scale * (0.22 + 0.55 * p), view.scale * (0.10 + 0.26 * p), 0, 0, Math.PI * 2);
+        ctx.ellipse(PX(f.x), PY(f.y), view.scale * (0.22 + 0.55 * p), view.scale * (0.10 + 0.26 * p), 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       } else if (f.kind === 'spark') {
         ctx.save();
         ctx.globalAlpha = (1 - p);
         ctx.fillStyle = f.color;
-        var sx = S(f.x) + f.vx * p * view.scale, sy = S(f.y) + f.vy * p * view.scale + p * p * 4;
+        var sx = PX(f.x) + f.vx * p * view.scale, sy = PY(f.y) + f.vy * p * view.scale + p * p * 4;
         ctx.beginPath(); ctx.arc(sx, sy, Math.max(1, view.scale * 0.05 * (1 - p * 0.6)), 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
@@ -1079,9 +1281,16 @@
 
   function drainEvents() {
     if (!battle) return;
+    if (!battle.__log) battle.__log = { firstSwing: {}, orders: [] };
     var evs = battle.events;
     for (var i = 0; i < evs.length; i++) {
       var e = evs[i];
+      if (e.type === 'swing') {
+        var su = findUnit(e.id);
+        if (su && su.group && battle.__log.firstSwing[su.group.key] == null) battle.__log.firstSwing[su.group.key] = e.t;
+      } else if (e.type === 'order') {
+        battle.__log.orders.push({ group: e.group, order: e.order, reason: e.reason, t: e.t });
+      }
       if (e.type === 'shoot') {
         Snd.play('bowShoot');
         fx.push({ kind: 'ring', x: e.x, y: e.y, t: 0, dur: 0.22, color: 'rgba(255,246,214,0.75)' });
@@ -1134,12 +1343,15 @@
     ctx.clearRect(0, 0, view.w, view.h);
     drawTerrain(ctx, view, terrain, clock);
     if (currentScreen === 'prep') {
+      drawGroupZones();
       drawWaypoints(getPlans());
       drawPathPreview();
       drawUnits(clock);
+      drawGroupBadges();
     } else if (currentScreen === 'battle') {
       drawUnits(clock);
       drawProjectiles(clock);
+      drawBattleBadges();
     }
     drawFx(clock);
   }
@@ -1291,6 +1503,7 @@
       mountField(battleFieldSlot);
       resizeField();
       updateBattleHud(true);
+      updateSpeedUI();
       Snd.setTrack('battle');
     } else if (name === 'result') {
       Snd.setTrack('menu');
@@ -1461,276 +1674,336 @@
     }
   }
 
-  /* ───────────────────────── 출격 준비: 그룹 카드 · 하단 3버튼 ───────────────────────── */
-  function renderGroupCards() {
-    var host = $('groupCards');
-    if (!host) return;
-    var counts = Z.groupCounts(save);
-    var cap = save.sharedCap;
-    var colsCls = cap >= 7 ? ' cols3' : '';
-    host.classList.toggle('multi', save.groups > 1);
-    var html = '';
-    for (var gi = 0; gi < save.groups; gi++) {
-      var col = GROUP_COLORS[gi % GROUP_COLORS.length];
-      var tint = GROUP_TINT[gi % GROUP_TINT.length];
-      var members = [];
-      for (var i = 0; i < save.assign.length; i++) if (save.assign[i] === gi) members.push(i);
-      html += '<div class="group-card' + (gi === selGroup ? ' on' : '') + '" data-group="' + gi + '" style="--gc:' + col + ';--gc-soft:' + tint + '">' +
-        '<div class="gc-head"><span class="gc-dot"></span><span class="gc-name">그룹 ' + (gi + 1) + '</span>' +
-        '<span class="gc-count">' + counts[gi] + '/' + cap + '</span></div>' +
-        '<div class="gc-slots' + colsCls + '">';
-      for (var k = 0; k < cap; k++) {
-        if (k < members.length) {
-          var uid = members[k];
-          var ty = Z.UNIT_TYPES[save.types[uid]] || Z.UNIT_TYPES.infantry;
-          html += '<div class="slot filled" data-uid="' + uid + '" data-group="' + gi + '" role="button" tabindex="0" aria-label="' + escapeHtml(ty.name) + ' · 끌어서 다른 그룹으로 옮기기"><canvas width="144" height="144"></canvas></div>';
-        } else {
-          html += '<div class="slot empty" aria-hidden="true"></div>';
-        }
-      }
-      html += '</div></div>';
-    }
-    host.innerHTML = html;
-    var cvs = host.querySelectorAll('.slot.filled canvas');
-    for (var q = 0; q < cvs.length; q++) {
-      var slotEl = cvs[q].closest('.slot');
-      var uid2 = Number(slotEl.getAttribute('data-uid'));
-      drawChibiIcon(cvs[q], save.types[uid2], save.assign[uid2]);
-    }
-  }
-
+  /* ───────────────────────── 출격 준비: 하단 도크 버튼 갱신 ───────────────────────── */
   function renderRecruitButtons() {
     var rc = Z.recruitCost(save);
     var full = Z.unitCount(save) >= Z.totalCapacity(save);
     var canRec = save.gold >= rc && !full;
-    $('costRecruit').textContent = '◆ ' + rc + '원';
+    $('costRecruit').textContent = full ? '정원 가득' : '◆ ' + rc;
     var btnR = $('btnRecruit');
     btnR.classList.toggle('cant', !canRec);
     btnR.classList.toggle('maxed', full);
     btnR.setAttribute('aria-disabled', canRec ? 'false' : 'true');
-    btnR.querySelector('.rb-sub').textContent = full ? '정원 가득' : '보병·궁수·기병 랜덤';
 
     var cc = Z.capUpgradeCost(save);
     var capMax = save.sharedCap >= Z.MAX_GROUP_CAP;
     var canCap = !capMax && save.gold >= cc;
-    $('costCap').textContent = capMax ? '최대' : '◆ ' + cc + '원';
+    $('costCap').textContent = capMax ? '최대' : '◆ ' + cc;
     var btnC = $('btnCap');
     btnC.classList.toggle('cant', !canCap);
     btnC.classList.toggle('maxed', capMax);
     btnC.setAttribute('aria-disabled', canCap ? 'false' : 'true');
-    btnC.querySelector('.rb-sub').textContent = capMax ? '최대 ' + Z.MAX_GROUP_CAP : '모든 그룹 +1';
 
     var gc = Z.groupUpgradeCost(save);
     var gMax = save.groups >= Z.MAX_GROUPS;
     var canG = !gMax && save.gold >= gc;
-    $('costGroup').textContent = gMax ? '최대' : '◆ ' + gc + '원';
-    $('subGroup').textContent = gMax ? '그룹 ' + save.groups + '/' + Z.MAX_GROUPS : '그룹 ' + save.groups + '/' + Z.MAX_GROUPS + ' → ' + (save.groups + 1);
+    $('costGroup').textContent = gMax ? '최대' : '◆ ' + gc;
     var btnG = $('btnGroup');
     btnG.classList.toggle('cant', !canG);
     btnG.classList.toggle('maxed', gMax);
     btnG.setAttribute('aria-disabled', canG ? 'false' : 'true');
   }
 
-  /* ───────────────────────── v3: 출격 준비 — 병사 드래그 앤 드롭 (Pointer Events) ───────────────────────── */
-  function onSlotDown(ev) {
-    if (currentScreen !== 'prep') return;
-    var slot = ev.target && ev.target.closest ? ev.target.closest('.slot.filled') : null;
-    if (!slot) return;
-    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    if (drag) return;
-    var uid = Number(slot.getAttribute('data-uid'));
-    if (!isFinite(uid) || uid < 0 || uid >= save.assign.length) return;
-    ev.preventDefault();
-    drag = { uid: uid, fromGroup: save.assign[uid], slot: slot, startX: ev.clientX, startY: ev.clientY, active: false, pointerId: ev.pointerId, ghost: null, hover: null };
+  /* 선택한 그룹의 방침(어택땅/무브) 토글 버튼 — 도크 왼쪽 */
+  function updateOrderBtn() {
+    var btn = $('btnOrder');
+    if (!btn) return;
+    var plans = getPlans();
+    if (selGroup >= save.groups) selGroup = 0;
+    var plan = plans[selGroup] || { order: 'attack' };
+    var isMove = plan.order === 'move';
+    var col = GROUP_COLORS[selGroup % GROUP_COLORS.length];
+    btn.style.setProperty('--gc', col);
+    btn.classList.toggle('move', isMove);
+    var gEl = $('orderGroup'), mEl = $('orderMode');
+    if (gEl) gEl.textContent = '그룹 ' + (selGroup + 1);
+    if (mEl) mEl.textContent = isMove ? '→ 무브' : '어택땅';
+    btn.setAttribute('aria-label', '그룹 ' + (selGroup + 1) + ' 방침 ' + (isMove ? '무브' : '어택땅') + ' · 눌러서 바꾸기');
   }
 
-  function startDrag(ev) {
-    drag.active = true;
+  /* ───────────────────────── v6: 준비 화면 배치 (그룹별 병사 무리 + 표식 배지) ───────────────────────── */
+  function prepLayout() {
+    prepAnchors = [];
+    prepUid = {};
+    if (!scene) return;
+    var g = save.groups;
+    var byGroup = [];
+    for (var i = 0; i < g; i++) byGroup.push([]);
+    for (var k = 0; k < scene.units.length; k++) {
+      var u = scene.units[k];
+      if (u.team !== 'player') continue;
+      var gi = u.groupIndex;
+      if (gi >= 0 && gi < g) byGroup[gi].push(u);
+    }
+    // 장면 유닛 ↔ save.assign 인덱스 매핑 (엔진 groupUnitTypes 정렬: 보병 → 기병 → 궁수, 같은 병과는 원래 순서)
+    for (var gi2 = 0; gi2 < g; gi2++) {
+      var idxs = [];
+      for (var j = 0; j < save.assign.length; j++) if (save.assign[j] === gi2) idxs.push(j);
+      idxs.sort(function (a, b) {
+        var ra = TYPE_RANK[save.types[a]] == null ? 0 : TYPE_RANK[save.types[a]];
+        var rb = TYPE_RANK[save.types[b]] == null ? 0 : TYPE_RANK[save.types[b]];
+        return ra - rb || a - b;
+      });
+      var us = byGroup[gi2];
+      for (var q = 0; q < us.length && q < idxs.length; q++) prepUid[us[q].id] = idxs[q];
+    }
+    var bandH = Z.WORLD.h / g;
+    var SXW = 0.68, SYW = g >= 4 ? 0.40 : 0.46;
+    var anchorX = 2.25;
+    for (var g3 = 0; g3 < g; g3++) {
+      var units = byGroup[g3];
+      var n = units.length;
+      var ay = bandH * (g3 + 0.5);
+      ay = Math.max(0.80, Math.min(Z.WORLD.h - 0.80, ay));
+      var cols = n <= 3 ? 1 : (n <= 6 ? 2 : 3);
+      var rows = Math.max(1, Math.ceil(n / cols));
+      var left = anchorX - (cols - 1) * SXW / 2;
+      var top = ay - (rows - 1) * SYW / 2;
+      var badgeY = top - 0.56;
+      if (badgeY < 0.16) { var shift = 0.16 - badgeY; top += shift; badgeY = 0.16; }
+      for (var q2 = 0; q2 < n; q2++) {
+        var c = q2 % cols, r2 = Math.floor(q2 / cols);
+        var ux = left + c * SXW, uy = top + r2 * SYW;
+        units[q2].x = ux; units[q2].y = uy;
+        units[q2].facing = 0;
+        units[q2].slotX = ux; units[q2].slotY = uy;
+      }
+      prepAnchors.push({
+        x: anchorX, y: ay,
+        left: left, right: left + (cols - 1) * SXW,
+        top: top, bottom: top + (rows - 1) * SYW,
+        badgeX: Math.max(0.42, left - 0.30),
+        badgeY: badgeY,
+        empty: n === 0, cols: cols, rows: rows
+      });
+    }
+  }
+
+  /* ───────────────────────── v6: 전장 직접 조작 — 좌표 변환 · 히트 판정 ───────────────────────── */
+  function canvasPoint(ev) {
+    var rect = cv.getBoundingClientRect();
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+  }
+  function pointToWorld(px, py) {
+    var x = px / view.sx;
+    var y = (py - (view.padTop || 0)) / view.sy;
+    return {
+      x: Math.max(0.45, Math.min(Z.WORLD.w - 0.45, x)),
+      y: Math.max(0.45, Math.min(Z.WORLD.h - 0.45, y))
+    };
+  }
+  function spriteRadius(V) { return Math.max(5.9, (V || view).scale * 0.29); }
+  function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+
+  function prepZoneDistance(px, py, gi) {
+    var a = prepAnchors[gi];
+    if (!a) return Infinity;
+    var z = prepZonePx(a);
+    var dx = Math.max(z.x0 - px, 0, px - z.x1);
+    var dy = Math.max(z.y0 - py, 0, py - z.y1);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function prepGroupAt(px, py) {
+    var best = -1, bestD = Infinity;
+    for (var gi = 0; gi < save.groups; gi++) {
+      var d = prepZoneDistance(px, py, gi);
+      if (d < bestD) { bestD = d; best = gi; }
+    }
+    return bestD <= 26 ? best : -1;
+  }
+  /* 손가락 위치 판정: ① 그룹 배지 ② 병사 캐릭터 ③ 그룹 영역(고리 안 빈 곳) */
+  function prepHit(px, py) {
+    if (!scene) return null;
+    var i;
+    var bR = badgeRadius() + 4;
+    for (i = 0; i < save.groups; i++) {
+      var a = prepAnchors[i];
+      if (!a) continue;
+      if (dist2(px, py, PX(a.badgeX), PY(a.badgeY)) <= bR * bR) return { kind: 'group', group: i, onBadge: true };
+    }
+    var r = spriteRadius(view);
+    var hitR = Math.max(16, r * 2.0);
+    var best = null, bestD = hitR * hitR;
+    for (i = 0; i < scene.units.length; i++) {
+      var u = scene.units[i];
+      if (u.team !== 'player' || !u.alive || u.dragging) continue;
+      var ux = PX(u.x), uy = PY(u.y) - r * 0.55;
+      var d = dist2(px, py, ux, uy);
+      if (d < bestD && prepUid[u.id] != null) { bestD = d; best = u; }
+    }
+    if (best) return { kind: 'unit', uid: prepUid[best.id], fromGroup: best.groupIndex, unit: best };
+    for (i = 0; i < save.groups; i++) {
+      if (prepZoneDistance(px, py, i) <= 0) return { kind: 'group', group: i, onBadge: false };
+    }
+    return null;
+  }
+
+  /* ───────────────────────── v6: 병사 끌어서 그룹 이동 (고스트·스냅) ───────────────────────── */
+  function startUnitDrag(t) {
+    t.active = true;
     var layer = $('dragLayer');
+    if (!layer) return;
     var ghost = document.createElement('div');
     ghost.className = 'drag-ghost';
     var cvG = document.createElement('canvas');
     cvG.width = 156; cvG.height = 156;
     ghost.appendChild(cvG);
     layer.appendChild(ghost);
-    drawChibiIcon(cvG, save.types[drag.uid], drag.fromGroup);
-    drag.ghost = ghost;
-    drag.slot.classList.add('dragging');
-    var cards = $('groupCards').querySelectorAll('.group-card');
-    var counts = Z.groupCounts(save);
-    for (var i = 0; i < cards.length; i++) {
-      var g = Number(cards[i].getAttribute('data-group'));
-      if (g === drag.fromGroup) continue;
-      if (counts[g] >= save.sharedCap) cards[i].classList.add('drop-bad');
-      else cards[i].classList.add('drop-ok');
-    }
-    if (pathDraw) { pathDraw = null; }
-  }
-
-  function moveDrag(ev) {
-    if (drag.ghost) {
-      var tilt = Math.max(-9, Math.min(9, (ev.clientX - drag.startX) * 0.14));
-      drag.ghost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px) translate(-50%, -58%) scale(1.14) rotate(' + tilt.toFixed(1) + 'deg)';
-    }
-    var el = document.elementFromPoint(ev.clientX, ev.clientY);
-    var card = el && el.closest ? el.closest('.group-card') : null;
-    if (card && card.getAttribute('data-group') === String(drag.fromGroup)) card = null;
-    if (drag.hover && drag.hover !== card) { drag.hover.classList.remove('drop-hover'); drag.hover = null; }
-    if (card) {
-      card.classList.add('drop-hover');
-      drag.hover = card;
-      if (drag.ghost) drag.ghost.classList.toggle('over-bad', card.classList.contains('drop-bad'));
-    } else if (drag.ghost) {
-      drag.ghost.classList.remove('over-bad');
-    }
-  }
-
-  function cleanupDrag() {
-    if (!drag) return;
-    if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
-    if (drag.slot) drag.slot.classList.remove('dragging');
-    var cards = $('groupCards').querySelectorAll('.group-card');
-    for (var i = 0; i < cards.length; i++) cards[i].classList.remove('drop-ok', 'drop-bad', 'drop-hover');
-  }
-
-  function onSlotUp(ev) {
-    if (!drag || ev.pointerId !== drag.pointerId) return;
-    var d = drag;
-    suppressCardClickUntil = Date.now() + 80;
-    if (!d.active) {
-      drag = null;
-      if (selGroup !== d.fromGroup) { selGroup = d.fromGroup; tapSound('click'); }
-      renderPrep();
-      return;
-    }
-    var el = document.elementFromPoint(ev.clientX, ev.clientY);
-    var card = el && el.closest ? el.closest('.group-card') : null;
-    var targetGroup = card ? Number(card.getAttribute('data-group')) : -1;
-    var r = null;
-    if (targetGroup >= 0 && targetGroup !== d.fromGroup) r = Z.moveUnitIndex(save, d.uid, targetGroup);
-    cleanupDrag();
-    drag = null;
-    if (r && r.ok) {
-      selGroup = targetGroup;
-      persist();
-      tapSound('place');
-      renderPrep();
-      var ns = $('groupCards').querySelector('.slot.filled[data-uid="' + d.uid + '"]');
-      if (ns) {
-        ns.classList.add('slot-bounce');
-        setTimeout(function () { if (ns.classList) ns.classList.remove('slot-bounce'); }, 520);
-      }
-    } else if (r && r.reason === 'cap') {
-      tapSound('back');
-      showToast('정원이 가득 찼어요 · [정원 추가]로 자리를 늘리세요');
-      renderPrep();
-      var c2 = $('groupCards').querySelector('.group-card[data-group="' + targetGroup + '"]');
-      if (c2) {
-        c2.classList.add('shake');
-        setTimeout(function () { if (c2.classList) c2.classList.remove('shake'); }, 480);
-      }
-    } else {
-      renderPrep();
-    }
-  }
-
-  function onSlotCancel(ev) {
-    if (drag && ev.pointerId === drag.pointerId) {
-      cleanupDrag();
-      drag = null;
-      renderPrep();
-    }
-  }
-
-  /* ───────────────────────── v3: 출격 준비 — 자유 곡선 경로 그리기 ───────────────────────── */
-  function canvasWorld(ev) {
-    var rect = cv.getBoundingClientRect();
-    var x = (ev.clientX - rect.left) / rect.width * Z.WORLD.w;
-    var y = (ev.clientY - rect.top) / rect.height * Z.WORLD.h;
-    return {
-      x: Math.max(0.45, Math.min(Z.WORLD.w - 0.45, x)),
-      y: Math.max(0.45, Math.min(Z.WORLD.h - 0.45, y))
-    };
-  }
-
-  /* 시작점 근처에 있는 아군 그룹 찾기 (자동 선택) */
-  function groupNearPoint(wx, wy) {
-    if (!scene) return -1;
-    var best = -1, bestD = 0.95;
-    for (var i = 0; i < scene.units.length; i++) {
-      var u = scene.units[i];
-      if (u.team !== 'player' || !u.alive) continue;
-      var dx = u.x - wx, dy = u.y - wy;
-      var d = Math.sqrt(dx * dx + dy * dy);
-      if (d < bestD) { bestD = d; best = u.groupIndex; }
-    }
-    return best;
-  }
-
-  function onCanvasDown(ev) {
-    if (currentScreen !== 'prep') return;
-    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    if (pathDraw) return;
-    ev.preventDefault();
+    drawChibiIcon(cvG, save.types[t.uid], t.fromGroup);
+    t.ghost = ghost;
+    if (t.unit) t.unit.dragging = true;
+    if (pathDraw) pathDraw = null;
+    hintSeen = true;
     Snd.unlock();
-    var w = canvasWorld(ev);
-    var g = groupNearPoint(w.x, w.y);
-    var counts = Z.groupCounts(save);
-    if (g >= 0 && g !== selGroup) selGroup = g;
-    if (!counts[selGroup]) {
-      var found = -1;
-      for (var i = 0; i < save.groups; i++) if (counts[i] > 0) { found = i; break; }
-      if (found < 0) { flashHint('병사가 없어요 · [병사 랜덤 추가]로 병사를 뽑으세요.'); return; }
-      selGroup = found;
+    Snd.play('click');
+  }
+  function moveUnitDrag(t, ev) {
+    if (t.ghost) {
+      var tilt = Math.max(-9, Math.min(9, (ev.clientX - t.sxClient) * 0.14));
+      t.ghost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px) translate(-50%, -58%) scale(1.18) rotate(' + tilt.toFixed(1) + 'deg)';
     }
-    pathDraw = { group: selGroup, raw: [w], pointerId: ev.pointerId };
-    try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
-    renderPrep();
-    var dh = $('drawHint');
-    if (dh) dh.classList.add('hide');
-    tapSound('click');
+    var hover = prepGroupAt(t.x, t.y);
+    t.hover = (hover >= 0 && hover !== t.fromGroup) ? hover : -1;
+    if (t.ghost) t.ghost.style.opacity = t.hover >= 0 ? '1' : '0.9';
+  }
+  function cleanupUnitDrag(t) {
+    if (t.ghost && t.ghost.parentNode) t.ghost.parentNode.removeChild(t.ghost);
+    t.ghost = null;
+    if (t.unit) t.unit.dragging = false;
+  }
+  function endUnitDrag(t) {
+    var hover = t.hover;
+    cleanupUnitDrag(t);
+    if (hover < 0 || hover === t.fromGroup) return false;
+    var r = Z.moveUnitIndex(save, t.uid, hover);
+    if (r && r.ok) {
+      selGroup = hover;
+      persist();
+      Snd.play('place');
+      prepSnap = { group: hover, t: 0 };
+      renderPrep();
+      return true;
+    }
+    if (r && r.reason === 'cap') {
+      Snd.play('back');
+      showToast('그룹 ' + (hover + 1) + ' 정원이 가득 찼어요 · [정원 추가]로 늘리세요');
+      renderPrep();
+    }
+    return false;
   }
 
-  function onCanvasMove(ev) {
-    if (!pathDraw || ev.pointerId !== pathDraw.pointerId) return;
-    var w = canvasWorld(ev);
-    var last = pathDraw.raw[pathDraw.raw.length - 1];
-    var dx = w.x - last.x, dy = w.y - last.y;
-    if (dx * dx + dy * dy < 0.06 * 0.06) return;
-    pathDraw.raw.push(w);
-    if (pathDraw.raw.length > 400) pathDraw.raw.shift();
-  }
-
-  function onCanvasUp(ev) {
-    if (!pathDraw || ev.pointerId !== pathDraw.pointerId) return;
-    var raw = pathDraw.raw, group = pathDraw.group;
-    pathDraw = null;
-    try { cv.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
-    var total = 0;
+  /* ───────────────────────── v6: 그룹 표식 끌기 = 경로 그리기 · 톡 = 선택 · 두 번 톡 = 지우기 ───────────────────────── */
+  function pathLength(raw) {
+    var tot = 0;
     for (var i = 1; i < raw.length; i++) {
       var dx = raw[i].x - raw[i - 1].x, dy = raw[i].y - raw[i - 1].y;
-      total += Math.sqrt(dx * dx + dy * dy);
+      tot += Math.sqrt(dx * dx + dy * dy);
     }
-    if (raw.length < 2 || total < 0.35) {
-      // 톡 누르기 — 경로는 그리지 않고 그룹 선택만
-      renderPrep();
-      return;
-    }
-    var wps = Z.resamplePath(raw);
-    if (wps.length < 2) { renderPrep(); return; }
+    return tot;
+  }
+  function clearGroupPath(gi) {
     var plans = getPlans();
-    plans[group].waypoints = wps;
+    plans[gi].waypoints = [];
     persist();
-    tapSound('place');
-    pathBurst = { group: group, t: 0 };
-    renderPrep();
+    Snd.play('back');
+    showToast('그룹 ' + (gi + 1) + ' 경로를 지웠어요');
+  }
+  function selectGroup(gi, quiet) {
+    if (gi < 0 || gi >= save.groups || gi === selGroup) return;
+    selGroup = gi;
+    if (!quiet) { tapSound('click'); }
+    updateOrderBtn();
   }
 
-  function onCanvasCancel(ev) {
-    if (pathDraw && ev.pointerId === pathDraw.pointerId) {
-      pathDraw = null;
-      renderPrep();
+  function onFieldDown(ev) {
+    if (currentScreen !== 'prep') return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (touch) return;
+    ev.preventDefault();
+    Snd.unlock();
+    var pt = canvasPoint(ev);
+    var hit = prepHit(pt.x, pt.y);
+    if (!hit) return;
+    if (hit.kind === 'unit') {
+      touch = {
+        kind: 'unit', pointerId: ev.pointerId, uid: hit.uid, fromGroup: hit.fromGroup, unit: hit.unit,
+        sx: pt.x, sy: pt.y, x: pt.x, y: pt.y, sxClient: ev.clientX, active: false, ghost: null, hover: -1
+      };
+    } else {
+      selectGroup(hit.group);
+      touch = { kind: 'path', pointerId: ev.pointerId, group: hit.group, sx: pt.x, sy: pt.y, raw: [pointToWorld(pt.x, pt.y)], moved: false, onBadge: !!hit.onBadge };
+      pathDraw = touch;
     }
+    try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+  }
+
+  function onFieldMove(ev) {
+    if (!touch || ev.pointerId !== touch.pointerId) return;
+    var pt = canvasPoint(ev);
+    if (touch.kind === 'unit') {
+      touch.x = pt.x; touch.y = pt.y;
+      if (!touch.active) {
+        var ddx = pt.x - touch.sx, ddy = pt.y - touch.sy;
+        if (ddx * ddx + ddy * ddy < 64) return; // 8px 미만 — 아직 탭
+        startUnitDrag(touch);
+      }
+      if (touch.active) moveUnitDrag(touch, ev);
+    } else if (touch.kind === 'path') {
+      var w = pointToWorld(pt.x, pt.y);
+      var last = touch.raw[touch.raw.length - 1];
+      var dx = w.x - last.x, dy = w.y - last.y;
+      if (dx * dx + dy * dy >= 0.05 * 0.05) {
+        touch.raw.push(w);
+        if (touch.raw.length > 400) touch.raw.shift();
+      }
+      if (!touch.moved && dist2(pt.x, pt.y, touch.sx, touch.sy) > 64) { touch.moved = true; hintSeen = true; }
+    }
+  }
+
+  function onFieldUp(ev) {
+    if (!touch || ev.pointerId !== touch.pointerId) return;
+    var t = touch;
+    touch = null;
+    if (t.kind === 'path' && pathDraw === t) pathDraw = null;
+    try { cv.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    if (t.kind === 'unit') {
+      if (t.active) { endUnitDrag(t); return; }
+      // 병사를 톡 — 그 병사의 그룹 선택
+      selectGroup(t.fromGroup);
+      return;
+    }
+    // 경로 그리기 / 탭
+    var total = pathLength(t.raw);
+    if (!t.moved || t.raw.length < 2 || total < 0.35) {
+      var now = (window.performance && performance.now) ? performance.now() : Date.now();
+      if (lastBadgeTap.group === t.group && now - lastBadgeTap.t < 420) {
+        clearGroupPath(t.group);
+        lastBadgeTap = { group: -1, t: 0 };
+      } else {
+        lastBadgeTap = { group: t.group, t: now };
+        Snd.play('click');
+      }
+      updateOrderBtn();
+      return;
+    }
+    var wps = Z.resamplePath(t.raw);
+    if (wps.length < 2) return;
+    var plans = getPlans();
+    plans[t.group].waypoints = wps;
+    persist();
+    Snd.play('place');
+    pathBurst = { group: t.group, t: 0 };
+    hintSeen = true;
+    lastBadgeTap = { group: -1, t: 0 };
+    updateOrderBtn();
+  }
+
+  function onFieldCancel(ev) {
+    if (!touch || ev.pointerId !== touch.pointerId) return;
+    var t = touch;
+    touch = null;
+    if (t.kind === 'path' && pathDraw === t) pathDraw = null;
+    if (t.kind === 'unit' && t.active) { cleanupUnitDrag(t); renderPrep(); }
   }
 
   /* ───────────────────────── 출격 준비 렌더 ───────────────────────── */
@@ -1752,46 +2025,20 @@
   }
 
   function renderPrep() {
-    var st = stageDef();
-    var plans = getPlans();
     if (selGroup >= save.groups) selGroup = 0;
-
-    // 미리보기 씬(현재 편성·경로 반영)
+    var st = stageDef();
+    // 미리보기 씬(현재 편성 반영) → 그룹별로 병사를 모아 배치
     scene = buildBattle(1);
-
+    prepLayout();
     $('prepStageNo').textContent = String(curStage);
     $('prepStageName').textContent = st.name;
-    $('stageHint').textContent = st.hint;
-    $('prepEnemy').textContent = Z.enemySummary(st);
-    $('prepArmy').textContent = armySummaryText();
     $('prepGold').textContent = String(save.gold);
-
-    // 방침 (어택땅 / 무브 2종)
-    var plan = plans[selGroup] || plans[0];
-    var segBtns = $('orderSeg').querySelectorAll('button');
-    for (var b = 0; b < segBtns.length; b++) {
-      segBtns[b].classList.toggle('on', segBtns[b].getAttribute('data-order') === plan.order);
-    }
-    var selTag = $('selTag');
-    if (selTag) {
-      selTag.textContent = '그룹 ' + (selGroup + 1) + ' · ' + (plan.order === 'move' ? '무브' : '어택땅');
-      selTag.style.color = GROUP_COLORS[selGroup % GROUP_COLORS.length];
-    }
-    $('btnClearPath').disabled = plan.waypoints.length === 0;
-
-    // 그룹 카드(치비 병사 아이콘 + 빈 정원 슬롯) · 하단 3버튼
-    renderGroupCards();
+    var enemyEl = $('prepEnemy');
+    if (enemyEl) enemyEl.textContent = '적 ' + Z.enemySummary(st);
+    updateOrderBtn();
     renderRecruitButtons();
     var dh = $('drawHint');
-    if (dh) dh.classList.toggle('hide', plan.waypoints.length > 0 || !!pathDraw);
-  }
-
-  function flashHint(msg) {
-    var el = $('stageHint');
-    el.textContent = msg;
-    el.style.borderLeftColor = '#a2483a';
-    clearTimeout(hintTimer);
-    hintTimer = setTimeout(function () { el.style.borderLeftColor = ''; renderPrep(); }, 1800);
+    if (dh) dh.classList.toggle('hide', hintSeen || !!pathDraw);
   }
 
   /* ───────────────────────── 전투 HUD ───────────────────────── */
@@ -1842,6 +2089,7 @@
     selGroup = 0;
     battle = null;
     resultPending = false;
+    touch = null; pathDraw = null; prepSnap = null;
     getPlans();
     scene = buildBattle(1);
     persist();
@@ -1858,7 +2106,10 @@
     var seed = (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0;
     battle = buildBattle(seed);
     scene = battle;
-    paused = false; acc = 0; fx = []; speed = 1;
+    paused = false; acc = 0; fx = [];
+    // v6: 전투 속도(speed)는 다시 시작·재도전·페이지를 다시 열어도 유지된다(setSpeed가 저장)
+    speed = settings.battleSpeed;
+    touch = null; pathDraw = null;
     lastHudKey = ''; resultPending = false; resultDelay = 0;
     updateSpeedUI();
     $('pausedTag').hidden = true;
@@ -1875,6 +2126,7 @@
     resultPending = false;
     fx = [];
     paused = false;
+    touch = null; pathDraw = null;
     scene = buildBattle(1);
     if (currentScreen === 'prep') { renderPrep(); resizeField(); }
     else showScreen('prep');
@@ -1951,54 +2203,27 @@
     selectStage(Number(btn.getAttribute('data-stage')));
   });
 
-  // 출격 준비 — 자유 곡선 경로 그리기 (Pointer Events로 iPhone 터치·데스크톱 마우스 공통)
-  $('prepBack').addEventListener('click', function () { tapSound('back'); pathDraw = null; showScreen('stages'); });
-  cv.addEventListener('pointerdown', onCanvasDown);
-  cv.addEventListener('pointermove', onCanvasMove);
-  cv.addEventListener('pointerup', onCanvasUp);
-  cv.addEventListener('pointercancel', onCanvasCancel);
-  // 출격 준비 — 병사 드래그 앤 드롭 (Pointer Events)
-  $('groupCards').addEventListener('pointerdown', onSlotDown);
-  $('groupCards').addEventListener('click', function (ev) {
-    if (Date.now() < suppressCardClickUntil) return;
-    if (ev.target.closest('.slot.filled')) return; // 슬롯 탭은 pointerup에서 처리
-    var card = ev.target.closest('.group-card');
-    if (!card) return;
-    var g = Number(card.getAttribute('data-group'));
-    if (g === selGroup) return;
-    selGroup = g;
-    tapSound('click');
-    renderPrep();
-  });
-  window.addEventListener('pointermove', function (ev) {
-    if (!drag || ev.pointerId !== drag.pointerId) return;
-    if (!drag.active) {
-      var ddx = ev.clientX - drag.startX, ddy = ev.clientY - drag.startY;
-      if (ddx * ddx + ddy * ddy < 49) return;
-      startDrag(ev);
-    }
-    if (drag && drag.active) moveDrag(ev);
-  }, { passive: true });
-  window.addEventListener('pointerup', onSlotUp);
-  window.addEventListener('pointercancel', onSlotCancel);
+  // 출격 준비 — 전장 직접 조작 (Pointer Events로 iPhone 터치·데스크톱 마우스 공통)
+  //  · 그룹 표식/영역을 누르고 끌면 경로 그리기 · 톡 = 그룹 선택 · 두 번 톡 = 경로 지우기
+  //  · 병사 캐릭터를 끌면 다른 그룹으로 이동
+  $('prepBack').addEventListener('click', function () { tapSound('back'); touch = null; pathDraw = null; showScreen('stages'); });
+  cv.addEventListener('pointerdown', onFieldDown);
+  cv.addEventListener('pointermove', onFieldMove);
+  cv.addEventListener('pointerup', onFieldUp);
+  cv.addEventListener('pointercancel', onFieldCancel);
 
-  $('orderSeg').addEventListener('click', function (ev) {
-    var btn = ev.target.closest('button[data-order]');
-    if (!btn) return;
+  // 도크 왼쪽 — 선택한 그룹의 방침(어택땅 ↔ 무브) 토글
+  $('btnOrder').addEventListener('click', function () {
+    if (currentScreen !== 'prep') return;
     var plan = getPlans()[selGroup];
-    plan.order = btn.getAttribute('data-order') === 'move' ? 'move' : 'attack';
+    plan.order = plan.order === 'move' ? 'attack' : 'move';
     persist();
     tapSound('click');
-    renderPrep();
-  });
-  $('btnClearPath').addEventListener('click', function () {
-    getPlans()[selGroup].waypoints = [];
-    persist();
-    tapSound('place');
-    renderPrep();
+    updateOrderBtn();
+    showToast('그룹 ' + (selGroup + 1) + ' · ' + (plan.order === 'move' ? '무브' : '어택땅'));
   });
 
-  // 하단 3버튼 — 병사 랜덤 추가 · 정원 추가(모든 그룹 +1) · 그룹 추가
+  // 하단 버튼 — 병사 랜덤 추가 · 정원 추가(모든 그룹 +1) · 그룹 추가 · 출격
   $('btnRecruit').addEventListener('click', function () {
     if (currentScreen !== 'prep') return;
     var r = Z.recruitUnit(save, selGroup, Math.random);
@@ -2008,12 +2233,8 @@
       Snd.unlock();
       Snd.play('buy');
       renderPrep();
+      updateOrderBtn();
       showPullPop(r.type, r.group);
-      var ns = $('groupCards').querySelector('.slot.filled[data-uid="' + r.index + '"]');
-      if (ns) {
-        ns.classList.add('slot-pop');
-        setTimeout(function () { if (ns.classList) ns.classList.remove('slot-pop'); }, 560);
-      }
       bumpGold();
     } else {
       handleBuyFail(this, r.reason);
@@ -2036,10 +2257,12 @@
     var r = Z.buyGroup(save);
     if (r.ok) {
       selGroup = save.groups - 1;
+      getPlans(); // 새 그룹은 빈 경로(어택땅)로 시작
       persist();
       Snd.unlock();
       Snd.play('buy');
       renderPrep();
+      updateOrderBtn();
       bumpGold();
     } else handleBuyFail(this, r.reason);
   });
@@ -2048,7 +2271,7 @@
   // 전투
   $('speedBox').addEventListener('click', function (ev) {
     var btn = ev.target.closest('button[data-speed]');
-    if (btn) { speed = Number(btn.getAttribute('data-speed')); updateSpeedUI(); tapSound('click'); return; }
+    if (btn) { setSpeed(Number(btn.getAttribute('data-speed'))); updateSpeedUI(); tapSound('click'); return; }
     if (ev.target.closest('#btnPause')) {
       if (battle && !battle.over) {
         paused = !paused;
@@ -2089,7 +2312,7 @@
     try { window.localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
     save = Z.newSave();
     curStage = 1; selGroup = 0;
-    pathDraw = null; drag = null; pathBurst = null;
+    touch = null; pathDraw = null; pathBurst = null; prepSnap = null;
     battle = null; scene = null; fx = []; resultPending = false;
     persist();
     tapSound('back');
@@ -2175,6 +2398,7 @@
     } else if (currentScreen === 'prep') {
       updateFx(dtReal);
       if (pathBurst) { pathBurst.t += dtReal; if (pathBurst.t > 0.45) pathBurst = null; }
+      if (prepSnap) { prepSnap.t += dtReal; if (prepSnap.t > 0.5) prepSnap = null; }
       drawFieldScene();
     } else if (currentScreen === 'menu') {
       updateMenuScene(dtReal);
@@ -2207,13 +2431,17 @@
     window.__zhuge = {
       state: function () {
         return {
-          screen: currentScreen, save: save, curStage: curStage, selGroup: selGroup,
-          battle: battle, scene: scene, view: view,
-          pathDraw: !!pathDraw, drag: !!drag, pathBurst: !!pathBurst,
+          screen: currentScreen, save: save, settings: settings, curStage: curStage, selGroup: selGroup,
+          battle: battle, scene: scene, view: view, speed: speed, paused: paused,
+          pathDraw: pathDraw ? { group: pathDraw.group, raw: pathDraw.raw.length } : null, touch: touch ? touch.kind : null,
+          pathBurst: !!pathBurst, anchors: prepAnchors, prepUid: prepUid,
+          battleLog: battle && battle.__log ? battle.__log : null,
           sound: Snd.getSettings(), soundTrack: Snd.getTrack(), soundUnlocked: Snd.isUnlocked(),
           fxCount: fx.length
         };
-      }
+      },
+      selectGroup: function (gi) { selectGroup(gi, true); return selGroup; },
+      clearPath: function (gi) { clearGroupPath(gi); return getPlans()[gi].waypoints.length; }
     };
   }
   boot();
