@@ -107,6 +107,11 @@
   var FORMATION_SPACING = 0.58;   // 도착 시 일렬 횡대 간격
   var FORMATION_ROW = 0.64;       // 뒷줄(궁수)이 앞줄(보병) 뒤로 물러서는 거리
   var SEPARATION_MIN = 0.54;  // 유닛끼리 겹치지 않는 최소 거리
+  /* v10: 유닛 중심이 전장 벽에서 떨어져야 하는 최소 여백(칸).
+   *   가장 넓은 스프라이트인 기병 몸통 반폭(1.5 × 0.29 = 0.435칸)보다 크게 잡아
+   *   어떤 유닛도 벽에 붙어 잘리거나 clamp에 걸려 끼지 않게 한다.
+   *   준비·전투 스폰, 이동, 분리, 대형 슬롯, 차선 목표가 모두 이 여백 하나를 쓴다. */
+  var UNIT_MARGIN = 0.45;
   var HOLD_SECONDS = 60;      // (추후 재도입용) 홀드 최대 시간(게임 시간)
   var HOLD_ENABLED = false;   // v3: 홀드 비활성 — true 또는 createBattle opts.holdEnabled로 다시 켠다
   var SUDDEN_DEATH_SECONDS = 150; // 이후 모든 그룹 자유 공격
@@ -156,9 +161,14 @@
   function _gridCount(v) { return Array.isArray(v) ? v.length : Math.max(0, Math.floor(Number(v) || 0)); }
   function _clampWorld(x, y) {
     return {
-      x: round2(Math.max(0.5, Math.min(WORLD.w - 0.5, x))),
-      y: round2(Math.max(0.5, Math.min(WORLD.h - 0.5, y)))
+      x: round2(Math.max(UNIT_MARGIN, Math.min(WORLD.w - UNIT_MARGIN, x))),
+      y: round2(Math.max(UNIT_MARGIN, Math.min(WORLD.h - UNIT_MARGIN, y)))
     };
+  }
+  function _clampUnit(u) {
+    if (u.x < UNIT_MARGIN) u.x = UNIT_MARGIN; else if (u.x > WORLD.w - UNIT_MARGIN) u.x = WORLD.w - UNIT_MARGIN;
+    if (u.y < UNIT_MARGIN) u.y = UNIT_MARGIN; else if (u.y > WORLD.h - UNIT_MARGIN) u.y = WORLD.h - UNIT_MARGIN;
+    return u;
   }
   /* 그룹별 3열 가로 격자 배치 — [{ gi, col, row, cx, cols, rows, top, bottom, x, y, slots:[{x,y}] }] */
   function playerGroupLayout(counts) {
@@ -888,6 +898,7 @@
     }
     if (!any) return;
     var span = maxL - minL;
+    var slotsRaw = [];
     for (var layer = 0; layer < layers.length; layer++) {
       var L = layers[layer];
       var m = L.length;
@@ -903,14 +914,32 @@
       order.sort(function (A, B) { return A.t - B.t || A.k - B.k; });
       for (var r = 0; r < m; r++) {
         var off = (r - (m - 1) / 2) * FORMATION_SPACING;
-        var sx2 = last.x + px * off - fwdX * back;
-        var sy2 = last.y + py * off - fwdY * back;
-        sx2 = Math.max(0.45, Math.min(WORLD.w - 0.45, sx2));
-        sy2 = Math.max(0.45, Math.min(WORLD.h - 0.45, sy2));
-        units[order[r].k].slotX = sx2;
-        units[order[r].k].slotY = sy2;
-        units[order[r].k].slotLayer = layer;
+        slotsRaw.push({
+          k: order[r].k, layer: layer,
+          x: last.x + px * off - fwdX * back,
+          y: last.y + py * off - fwdY * back
+        });
       }
+    }
+    if (!slotsRaw.length) return;
+    /* v10: 벽에 닿은 칸만 따로 잘라내면 대형이 벽에 뭉쳐(여러 명이 같은 x=벽선에 겹쳐)
+     *   서로 밀어내다 끼인다 — 대형 전체를 전장 안으로 통째로 민다. 모양은 그대로 유지된다. */
+    var loX = UNIT_MARGIN, hiX = WORLD.w - UNIT_MARGIN, loY = UNIT_MARGIN, hiY = WORLD.h - UNIT_MARGIN;
+    var minSX = Infinity, maxSX = -Infinity, minSY = Infinity, maxSY = -Infinity;
+    for (var q2 = 0; q2 < slotsRaw.length; q2++) {
+      if (slotsRaw[q2].x < minSX) minSX = slotsRaw[q2].x;
+      if (slotsRaw[q2].x > maxSX) maxSX = slotsRaw[q2].x;
+      if (slotsRaw[q2].y < minSY) minSY = slotsRaw[q2].y;
+      if (slotsRaw[q2].y > maxSY) maxSY = slotsRaw[q2].y;
+    }
+    var shiftX = 0, shiftY = 0;
+    if (minSX < loX) shiftX = loX - minSX; else if (maxSX > hiX) shiftX = hiX - maxSX;
+    if (minSY < loY) shiftY = loY - minSY; else if (maxSY > hiY) shiftY = hiY - maxSY;
+    for (var q3 = 0; q3 < slotsRaw.length; q3++) {
+      var s3 = slotsRaw[q3];
+      units[s3.k].slotX = Math.max(loX, Math.min(hiX, s3.x + shiftX));
+      units[s3.k].slotY = Math.max(loY, Math.min(hiY, s3.y + shiftY));
+      units[s3.k].slotLayer = s3.layer;
     }
   }
 
@@ -1146,14 +1175,20 @@
     return best;
   }
 
+  /* v10: 목표점과 도착점 모두 전장 안 [UNIT_MARGIN, W-MARGIN]으로 자른다.
+   *   벽 밖을 향하는 차선 목표(예: 오른쪽 벽 근처 경로의 바깥 차선)를 그대로 두면
+   *   유닛이 매 틱 벽을 향해 걷고 separate() clamp에 붙어 끼인다. */
   function moveToward(u, tx, ty, step) {
+    var maxX = WORLD.w - UNIT_MARGIN, maxY = WORLD.h - UNIT_MARGIN;
+    tx = Math.max(UNIT_MARGIN, Math.min(maxX, tx));
+    ty = Math.max(UNIT_MARGIN, Math.min(maxY, ty));
     var dx = tx - u.x, dy = ty - u.y;
     var d = Math.sqrt(dx * dx + dy * dy);
     if (d < 1e-9 || step <= 0) return;
     var s = Math.min(step, d);
-    u.x += dx / d * s;
-    u.y += dy / d * s;
-    u.facing = Math.atan2(dy, dx);
+    u.x = Math.max(UNIT_MARGIN, Math.min(maxX, u.x + dx / d * s));
+    u.y = Math.max(UNIT_MARGIN, Math.min(maxY, u.y + dy / d * s));
+    if (d > 1e-6) u.facing = Math.atan2(dy, dx);
   }
 
   /* ── 피해 적용 공통 ── */
@@ -1338,6 +1373,10 @@
           var taper = Math.min(1, (wlen - 1 - u.wpIndex) / 3);
           var off = (u.laneSlot || 0) * LANE_SPACING * taper;
           var tx0 = wp0.x - dirY * off, ty0 = wp0.y + dirX * off;
+          // v10: 차선 목표도 전장 안으로 자른다 — 실제로 moveToward가 향하는 점과 같은 값이어야
+          //   도착 판정(wd0)이 헛돌지 않는다
+          tx0 = Math.max(UNIT_MARGIN, Math.min(WORLD.w - UNIT_MARGIN, tx0));
+          ty0 = Math.max(UNIT_MARGIN, Math.min(WORLD.h - UNIT_MARGIN, ty0));
           var along = (u.x - wp0.x) * dirX + (u.y - wp0.y) * dirY;
           var wd0 = Math.sqrt((tx0 - u.x) * (tx0 - u.x) + (ty0 - u.y) * (ty0 - u.y));
           if (along > 0.02 || wd0 <= ARRIVE_RADIUS) {
@@ -1351,8 +1390,15 @@
           // 마지막 웨이포인트: 적을 바라보는 대형 슬롯으로
           var wdxl = u.slotX - u.x, wdyl = u.slotY - u.y;
           var wdl = Math.sqrt(wdxl * wdxl + wdyl * wdyl);
-          if (wdl <= FINAL_ARRIVE_RADIUS) {
+          /* v10: 세 층(보병·기병·궁수) 대형은 층 간격 0.32칸이 분리 최소거리(0.54칸)보다 좁아
+           *   이웃과 부딪힌 채 슬롯 0.22칸 안으로 끝내 못 들어오는 유닛이 생긴다 — 그러면
+           *   무브 그룹이 영영 도착하지 못해 자유 공격으로 못 넘어간다.
+           *   슬롯에 2초 동안 더 가까워지지 못하면 도착으로 본다. */
+          if (u._slotPrev == null || wdl < u._slotPrev - 0.04) { u._slotPrev = wdl; u._slotStall = 0; }
+          else u._slotStall = (u._slotStall || 0) + dt;
+          if (wdl <= FINAL_ARRIVE_RADIUS || u._slotStall >= 2.0) {
             u.wpIndex++;
+            u._slotStall = 0; u._slotPrev = null;
           } else {
             var spdl = u.moveSpeed * terr.moveMul * dt;
             moveToward(u, u.slotX, u.slotY, Math.min(spdl, wdl));
@@ -1364,6 +1410,7 @@
         settleToSlot(u, dt, terr.moveMul * 0.5);
       }
     }
+    _clampUnit(u);   // v10: 이동·정착 후에도 항상 전장 안(벽 여백 포함)
   }
 
   function settleToSlot(u, dt, rate) {
@@ -1412,8 +1459,8 @@
       var u = us[k];
       if (!u.alive) continue;
       u.x += ax[k]; u.y += ay[k];
-      if (u.x < 0.3) u.x = 0.3; else if (u.x > WORLD.w - 0.3) u.x = WORLD.w - 0.3;
-      if (u.y < 0.3) u.y = 0.3; else if (u.y > WORLD.h - 0.3) u.y = WORLD.h - 0.3;
+      if (u.x < UNIT_MARGIN) u.x = UNIT_MARGIN; else if (u.x > WORLD.w - UNIT_MARGIN) u.x = WORLD.w - UNIT_MARGIN;
+      if (u.y < UNIT_MARGIN) u.y = UNIT_MARGIN; else if (u.y > WORLD.h - UNIT_MARGIN) u.y = WORLD.h - UNIT_MARGIN;
       if (u.targetId === 0) u.targetId = null;
       void dt;
     }
@@ -1583,6 +1630,7 @@
     SUDDEN_DEATH_SECONDS: SUDDEN_DEATH_SECONDS, MAX_BATTLE_SECONDS: MAX_BATTLE_SECONDS,
     DT: DT, WINDUP: WINDUP, SWING_TIME: SWING_TIME, SEPARATION_MIN: SEPARATION_MIN,
     FORMATION_SPACING: FORMATION_SPACING, FORMATION_ROW: FORMATION_ROW, ARROW_SPEED: ARROW_SPEED,
+    UNIT_MARGIN: UNIT_MARGIN,
     RECRUIT_POOL: RECRUIT_POOL, COUNTER_RING: COUNTER_RING, COUNTER_MUL: COUNTER_MUL,
     counterFactor: counterFactor, counterKind: counterKind,
     PATH_SPACING: PATH_SPACING, PATH_MAX_POINTS: PATH_MAX_POINTS, LANE_SPACING: LANE_SPACING,

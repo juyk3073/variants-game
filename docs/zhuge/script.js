@@ -455,6 +455,11 @@
       }
     }
     c.restore();
+    /* v10: 여기서 월드 원점 translate(ox, oy0)를 반드시 풀어야 한다.
+     * 빠지면 이 뒤에 그리는 전장 테두리·그룹 상자·경로·병사·배지가 전부 (ox, oy)만큼
+     * 오른쪽 아래로 밀려 그려져 격자와 어긋나고, 손가락 판정(무보정 view 좌표)과도 싱크가 깨진다.
+     * (drawRivers도 이름표 앞에서 같은 이유로 c.restore()를 한다) */
+    c.restore();
 
     var minC = 99, maxC = -1, minR = 99, maxR = -1;
     for (var q = 0; q < tiles.length; q++) {
@@ -1801,6 +1806,8 @@
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     ctx.clearRect(0, 0, view.w, view.h);
     drawTerrain(ctx, view, terrain, clock);
+    // v10: 지형 그리기가 변환을 남겼더라도 테두리 이후 모든 요소는 항상 이 원점에서 그린다
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     if (currentScreen === 'prep') {
       drawGroupZones();
       drawWaypoints(getPlans());
@@ -1883,6 +1890,7 @@
     c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     c.clearRect(0, 0, V.w, V.h);
     drawTerrain(c, V, menuScene.terrain, clock);
+    c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     // 해
     c.save();
     c.fillStyle = 'rgba(255,238,200,0.85)';

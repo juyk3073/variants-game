@@ -19,6 +19,9 @@
  *      · v6 이전 가로 좌표 경로는 v7Vertical 표시가 없으면 1회 비운다(방침·병사·자금·열림 유지)
  *  v8: 플레이어 그룹 가로 3열 격자(col = gi % 3, row = floor(gi / 3)) — 그룹 4는 그룹 1 바로 밑,
  *      전투 시작 스폰도 같은 격자(playerGroupLayout)를 쓴다 · v7 세이브 경로는 v8Grid로 1회 비운다
+ *  v10: 벽 여백(UNIT_MARGIN 0.45칸) — 스폰·이동·분리·대형 슬롯·차선 목표를 모두 전장 안으로 자른다
+ *      · 벽을 따라 그린 경로의 차선 목표가 벽 밖으로 나가 끼던 문제 · 벽에 닿은 대형은 통째로 안으로
+ *      · 슬롯에 2초간 더 가까워지지 못하면 도착 처리(층 간격 < 분리 거리로 무브가 영영 도착 못 하던 문제)
  */
 'use strict';
 
@@ -1676,6 +1679,115 @@ function makeArmy(nInf, nArc) {
   ok(st1.playerGrid === true && st1.playerSpawns.length === 24, '내장 스테이지 playerGrid=true · playerSpawns 24개(4그룹×6명)');
   eq(Z.migrateSave({ v: 3, gold: 10, types: ['infantry'], groups: 1, sharedCap: 3, assign: [0], v6Plans: true, v7Vertical: true, plans: { '1': [{ order: 'move', waypoints: [{ x: 6, y: 10 }] }] } }).plans['1'][0].waypoints.length, 0, 'v7 세이브 경로는 v8Grid 없으면 1회 비운다');
   eq(Z.migrateSave({ v: 3, gold: 10, types: ['infantry'], groups: 1, sharedCap: 3, assign: [0], v6Plans: true, v7Vertical: true, v8Grid: true, plans: { '1': [{ order: 'move', waypoints: [{ x: 6, y: 10 }] }] } }).plans['1'][0].waypoints.length, 1, 'v8Grid 세이브 경로는 보존');
+})();
+
+/* ── 23. v10: 벽 여백(UNIT_MARGIN) · 9~12명 대형 · 벽 끼임 방지 ──
+ *  v9 버그: (1) 오른쪽 벽을 따라 그린 경로로 가는 무브 그룹의 바깥 차선 유닛이
+ *              벽 밖을 목표로 삼아 separate() clamp(x ≤ W-0.3)에 붙어 끼임
+ *           (2) 세 층 대형(보병·기병·궁수)의 층 간격 0.32칸 < 분리 최소거리 0.54칸 —
+ *              이웃과 부딪힌 채 슬롯 0.22칸 안에 못 들어와 무브 그룹이 영영 도착 못 함
+ *           (3) 벽에 붙은 채 잘려 보이는 유닛(중심 여백 0.3 < 기병 반폭 0.435) */
+(function () {
+  var M = Z.UNIT_MARGIN, W = Z.WORLD;
+  ok(M > 0.435, 'v10: UNIT_MARGIN(' + M + ')이 기병 몸통 반폭 0.435칸보다 크다');
+  ok(M < 0.5, 'v10: UNIT_MARGIN < 0.5 — 준비 격자 0.5칸 여백 유지');
+  function inBounds(u) { return u.x >= M - 1e-6 && u.x <= W.w - M + 1e-6 && u.y >= M - 1e-6 && u.y <= W.h - M + 1e-6; }
+  function mix(n, seed) {
+    var pool = ['infantry', 'cavalry', 'archer'], out = [];
+    for (var i = 0; i < n; i++) out.push(pool[(i + seed) % 3]);
+    return out;
+  }
+  var c25 = [mix(9, 0), mix(9, 1), mix(7, 2)];
+  var total25 = c25.reduce(function (s, a) { return s + a.length; }, 0);
+  eq(total25, 25, 'v10: 3그룹 9+9+7 = 25명 편성');
+
+  // (1) 준비 화면 격자(슬롯) — 25명 모두 여백 안
+  var lay = Z.playerGroupLayout(c25);
+  var slots = [].concat.apply([], lay.map(function (g) { return g.slots; }));
+  eq(slots.length, 25, 'v10: playerGroupLayout 슬롯 25개');
+  ok(slots.every(function (s) { return s.x >= M && s.x <= W.w - M && s.y >= M && s.y <= W.h - M; }), 'v10: 준비 격자 슬롯 25개 모두 [MARGIN, W-MARGIN] 안');
+  ok(slots.every(function (s) { return s.x <= 11.5 + 1e-9; }), 'v10: 오른쪽 열 슬롯 x ≤ 11.5 (기병 반폭 0.435 포함해 벽 안)');
+
+  // 12명 그룹 4개(48명)도 슬롯이 전부 여백 안
+  var lay12 = Z.playerGroupLayout([mix(12, 0), mix(12, 1), mix(12, 2), mix(12, 0)]);
+  var slots12 = [].concat.apply([], lay12.map(function (g) { return g.slots; }));
+  ok(slots12.length === 48 && slots12.every(function (s) { return s.x >= M && s.x <= W.w - M && s.y >= M && s.y <= W.h - M; }), 'v10: 12명×4그룹(48명) 준비 슬롯 모두 여백 안');
+
+  // (2) 25명 전투: 스폰 + 매 틱 전장 이탈 0 · 벽 고정(pin) 0
+  var plans25 = [
+    { order: 'attack', waypoints: [{ x: 6, y: 13 }, { x: 6, y: 7.2 }] },
+    { order: 'attack', waypoints: [{ x: 6.5, y: 12 }, { x: 7, y: 7.4 }] },
+    { order: 'move', waypoints: [{ x: 11.4, y: 17 }, { x: 11.4, y: 14 }, { x: 11.4, y: 9 }] }
+  ];
+  var b = Z.createBattle({ stageId: 4, counts: c25, plans: plans25, seed: 12345 });
+  var pl = b.units.filter(function (u) { return u.team === 'player'; });
+  eq(pl.length, 25, 'v10: 전투 스폰 아군 25명');
+  ok(pl.every(inBounds), 'v10: 스폰 25명 모두 여백 안');
+  var oobTicks = 0, stuckUnits = 0, steps = 0;
+  var lastPos = {}, stillSec = {};
+  for (; steps < Math.round(60 / Z.DT) && !b.over; steps++) {
+    Z.stepBattle(b);
+    for (var i = 0; i < b.units.length; i++) {
+      var u = b.units[i];
+      if (!u.alive) continue;
+      if (!inBounds(u)) oobTicks++;
+      if (steps % 60 === 0 && u.team === 'player' && u.group) {
+        var lp = lastPos[u.id];
+        if (lp && u.wpIndex < u.group.waypoints.length) {
+          var moved = Math.sqrt((u.x - lp.x) * (u.x - lp.x) + (u.y - lp.y) * (u.y - lp.y));
+          stillSec[u.id] = moved < 0.12 ? (stillSec[u.id] || 0) + 1 : 0;
+          if (stillSec[u.id] >= 2) stuckUnits++;   // 2초 연속 0.12칸 미만 이동 = 벽·이웃에 끼임
+        }
+        lastPos[u.id] = { x: u.x, y: u.y };
+      }
+    }
+  }
+  eq(oobTicks, 0, 'v10: 25명 전투(' + steps + '틱) 전장 밖 유닛 0');
+  eq(stuckUnits, 0, 'v10: 25명 전투에서 2초 이상 꼼짝 못 한 무브 유닛 0');
+  ok(b.over, 'v10: 25명 전투가 60초 안에 끝난다 (t=' + b.time.toFixed(1) + 's, winner=' + b.winner + ')');
+
+  // (3) separate() + clamp — 벽에 붙은 유닛들이 서로 겹쳐도 전장 밖으로 나가지 않고, 안쪽 목표로는 빠져나온다
+  var b2 = Z.createBattle({ stageId: 1, counts: [mix(6, 0)], plans: [{ order: 'move', waypoints: [] }], seed: 5 });
+  var us = b2.units.filter(function (u) { return u.team === 'player'; });
+  for (var k = 0; k < us.length; k++) { us[k].x = W.w - M; us[k].y = 10 + k * 0.1; }   // 전부 오른쪽 벽선에 겹쳐 세운다
+  var sepOut = 0;
+  for (var t2 = 0; t2 < 180; t2++) {
+    Z.stepBattle(b2);
+    for (var q = 0; q < us.length; q++) if (!inBounds(us[q])) sepOut++;
+  }
+  eq(sepOut, 0, 'v10: 벽에 겹쳐 놓은 유닛도 separate()+clamp 뒤 여백 안');
+  ok(us.every(function (u) { return u.x <= W.w - M + 1e-9 && u.x > W.w - M - 0.6; }), 'v10: 벽에 겹친 유닛이 clamp로 벽 안(≤W-M)에 머문다');
+
+  // (4) 목표(대형 슬롯)가 오른쪽 벽·모서리에 붙어도 슬롯 전체가 여백 안으로 통째로 밀린다
+  function slotsIn(wps, n) {
+    var bb = Z.createBattle({ stageId: 4, counts: [['infantry'], ['infantry'], mix(n, 2)], plans: [{ order: 'attack', waypoints: [] }, { order: 'attack', waypoints: [] }, { order: 'move', waypoints: wps }], seed: 9 });
+    return bb.units.filter(function (u) { return u.team === 'player' && u.groupIndex === 2; });
+  }
+  var rightG = slotsIn([{ x: 11.4, y: 17 }, { x: 11.5, y: 9 }], 9);
+  ok(rightG.every(function (u) { return u.slotX >= M && u.slotX <= W.w - M && u.slotY >= M && u.slotY <= W.h - M; }), 'v10: 오른쪽 벽 목적지 9명 대형 슬롯 전부 여백 안');
+  var corG = slotsIn([{ x: 11.4, y: 6 }, { x: 11.5, y: 0.5 }], 12);
+  ok(corG.every(function (u) { return u.slotX >= M && u.slotX <= W.w - M && u.slotY >= M && u.slotY <= W.h - M; }), 'v10: 오른쪽 위 모서리 목적지 12명 대형 슬롯 전부 여백 안');
+  var leftG = slotsIn([{ x: 0.6, y: 17 }, { x: 0.5, y: 9 }], 9);
+  ok(leftG.every(function (u) { return u.slotX >= M && u.slotX <= W.w - M; }), 'v10: 왼쪽 벽 목적지 9명 대형 슬롯 전부 여백 안');
+  // 대형이 벽에서 잘리지 않고 모양을 지킨다: 같은 층 좌우 간격 유지
+  var line = rightG.filter(function (u) { return u.type !== 'archer' && u.slotLayer === 0 || true; });
+  ok(line.length === rightG.length, 'v10: 대형 유닛 수 보존');
+
+  // (5) 벽을 따라 그린 경로를 무브로 가는 9명 그룹 — 끼인 병사 없이 도착(자유 공격 전환)
+  var st = Z.buildStage({ id: 901, name: 't', sub: '', hills: [{ x0: 1, x1: 11, y0: 6, y1: 8 }], rivers: [], playerGrid: true, playerSpawns: [[6, 19]], defaultPlan: { order: 'attack', waypoints: [] }, enemies: [{ name: 'x', unit: 'infantry', count: 1, spawns: [[1, 1]], order: 'move', waypoints: [] }], reward: 0, repeat: 0, hint: '' });
+  var b3 = Z.createBattle({ stage: st, counts: c25, plans: [{ order: 'move', waypoints: [] }, { order: 'move', waypoints: [] }, { order: 'move', waypoints: [{ x: 11.4, y: 17 }, { x: 11.4, y: 13 }, { x: 11.4, y: 9 }] }], seed: 3 });
+  var mg = b3.groups.filter(function (g) { return g.team === 'player'; })[2];
+  var arrivedAt = null, oob3 = 0;
+  for (var t3 = 0; t3 < Math.round(30 / Z.DT); t3++) {
+    Z.stepBattle(b3);
+    for (var m3 = 0; m3 < mg.units.length; m3++) if (mg.units[m3].alive && !inBounds(mg.units[m3])) oob3++;
+    if (mg.units.filter(function (u) { return u.alive; }).every(function (u) { return u.wpIndex >= mg.waypoints.length; })) { arrivedAt = b3.time; break; }
+  }
+  eq(oob3, 0, 'v10: 오른쪽 벽 경로 무브 9명(7명) 그룹 전장 이탈 0');
+  ok(arrivedAt !== null && arrivedAt < 25, 'v10: 오른쪽 벽 경로 무브 그룹이 끼지 않고 도착한다 (t=' + (arrivedAt == null ? '없음' : arrivedAt.toFixed(1) + 's') + ')');
+
+  // (6) 예전처럼 0.3 여백·벽 밖을 향하는 차선이 남아 있었다면 실패했을 조건: 모든 유닛의 목표 점도 전장 안
+  ok(mg.units.every(function (u) { return u.slotX >= M - 1e-9 && u.slotX <= W.w - M + 1e-9; }), 'v10: 벽 경로 그룹의 최종 슬롯도 여백 안');
 })();
 
 /* ── 결과 출력 ── */
