@@ -1,7 +1,7 @@
 /* 제갈량 v2 — sound.js · Web Audio API 프로시저럴 BGM + 효과음
  * 외부 음원 파일 없이 오실레이터·노이즈로 직접 합성한다(오프라인·CORS 문제 없음).
  *  · BGM 2곡: menu(잔잔한 동양풍 5음계 전략 음악) / battle(템포가 오른 경쾌한 전장 음악)
- *  · SFX: click·back·buy·place·battleStart·swordHit·lanceHit·shieldHit·maceHit·spearHit·merge·hoofBeat·bowShoot·arrowHit·evade·splash·death·victory·defeat
+ *  · SFX: click·back·buy·place·battleStart·swordHit·lanceHit·shieldHit·maceHit·spearHit·merge·hoofBeat·bowShoot·arrowHit·evade·splash·death·victory·defeat·fireShot·fireIgnite·fireCrackle
  *  · 브라우저 자동재생 정책: 첫 사용자 입력(pointerdown/keydown)에서 AudioContext를 연다.
  *  · 설정(BGM/SFX ON·OFF, 볼륨)은 localStorage 'zhuge.settings.v2'에 저장.
  */
@@ -373,6 +373,22 @@
         break;
       case 'evade':
         noise(b, t, 0.17, 0.26, 'bandpass', 950, 1.6, { freqTo: 320 });
+        break;
+      case 'fireShot':
+        // v14 화공: 불화살이 날아가 작렬하는 저음 화염 + 바람
+        noise(b, t, 0.34, 0.30, 'bandpass', 1700, 1.1, { freqTo: 380 });
+        tone(b, 'sawtooth', 430, 90, t, 0.30, 0.20, { lowpass: 1200 });
+        tone(b, 'sine', 110, 48, t + 0.02, 0.32, 0.28, { lowpass: 380 });
+        break;
+      case 'fireIgnite':
+        // v14 수풀 발화: 지글지글 타오르기 시작
+        noise(b, t, 0.22, 0.20, 'bandpass', 900, 0.9, { freqTo: 300 });
+        tone(b, 'triangle', 190, 70, t, 0.22, 0.20, { lowpass: 700 });
+        break;
+      case 'fireCrackle':
+        // v14 연소 중 지글: 짧은 고주파 탁탁
+        noise(b, t, 0.07, 0.11, 'highpass', 1800, 0.8);
+        tone(b, 'sine', 140, 70, t, 0.08, 0.10, { lowpass: 500 });
         break;
       case 'splash':
         noise(b, t, 0.28, 0.24, 'lowpass', 820, 0.7, { freqTo: 280 });

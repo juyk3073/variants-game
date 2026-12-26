@@ -1,7 +1,7 @@
 /* 화면 꺼짐·앱 전환·백그라운드에서 게임 소리 자동 정지/복귀 — 정적 배선 검사
  * 실행: node tests/audio-background.test.js
  *
- *  대상: 제갈량(v13)·안개 체스(v7)·1인용 홀덤(v29)·MIT 블랙잭(v13)
+ *  대상: 제갈량(v14)·안개 체스(v7)·1인용 홀덤(v29)·MIT 블랙잭(v13)
  *  · visibilitychange·pagehide·blur → 일시정지 / pageshow·focus·visibilitychange(표시) → 재개
  *  · AudioContext suspend + 마스터 게인 0 · 재개 시 게인 복원 · 사용자 음소거 설정 불변
  *  · 소리가 없는 게임(육목·투기장 베터·나선 시뮬레이터)은 건드리지 않음
@@ -33,7 +33,7 @@ function checkCommon(name, file, htmlFile, version) {
 }
 
 /* 제갈량 */
-checkCommon('zhuge', 'zhuge/sound.js', 'zhuge/index.html', 13);
+checkCommon('zhuge', 'zhuge/sound.js', 'zhuge/index.html', 14);
 var zh = read('zhuge/sound.js');
 hasAll(zh, [
   "root.document.addEventListener('visibilitychange', onVisibilityChange);",
@@ -45,7 +45,8 @@ hasAll(zh, [
   'if (root.document && root.document.hidden) return;',
   'if (settings.bgmOn && currentTrack && unlocked && pageActive) startScheduler()',
   "root.addEventListener('pointerdown', unlock, true);",
-  "case 'shieldHit':", "case 'maceHit':", "case 'spearHit':", "case 'merge':"
+  "case 'shieldHit':", "case 'maceHit':", "case 'spearHit':", "case 'merge':",
+  "case 'fireShot':", "case 'fireIgnite':", "case 'fireCrackle':"
 ], 'zhuge');
 
 /* 안개 체스 */

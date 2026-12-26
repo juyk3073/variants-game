@@ -130,7 +130,7 @@ function makeArmy(nInf, nArc) {
   eq(arc.ranged, true, '궁수는 원거리');
   eq(arc.baseCost, 15, '궁수 기본 비용 15');
   ok(Object.keys(Z.UNIT_TYPES).length >= 2, '병과 표 구조(향후 확장 가능)');
-  eq(Z.STAGES.length, 5, '스테이지 5개 유지');
+  eq(Z.STAGES.length, 10, 'v14: 스테이지 10개 (1~5 고정 + 6~10 랜덤)');
   // v7: 세로 전장 — 가로 < 세로
   ok(Z.WORLD.w < Z.WORLD.h, 'v7 세로 전장: 가로 < 세로 (' + Z.WORLD.w + '×' + Z.WORLD.h + ')');
   eq(Z.WORLD.w, 12, 'v7 전장 가로 12칸');
@@ -368,9 +368,9 @@ function makeArmy(nInf, nArc) {
   eq(save2.cleared[0], true, '클리어 기록');
   var rw2 = Z.grantReward(save2, 1);
   ok(!rw2.first && rw2.amount === Z.stageById(1).repeat && rw2.amount < rw.amount, '반복 클리어는 소액 보상');
-  var rw3 = Z.grantReward(save2, 5);
-  eq(save2.unlocked, 2, '5스테이지 클리어가 열린 스테이지를 넘어서지 않음');
-  ok(rw3.first, '5스테이지 보상');
+  var rw3 = Z.grantReward(save2, 10);
+  eq(save2.unlocked, 2, 'v14: 마지막(10) 스테이지 클리어가 열린 스테이지를 넘어서지 않음');
+  ok(rw3.first, '10스테이지 보상');
   for (var st = 1; st <= 5; st++) {
     ok(Z.stageById(st).repeat <= 10 && Z.stageById(st).reward >= 40, 'S' + st + ' 보상표(첫 40~100 · 반복 10)');
   }
@@ -2094,10 +2094,10 @@ function makeArmy(nInf, nArc) {
   var sg6 = Z.newSave(); sg6.gold = 999999; sg6.groups = 6; sg6.groupUps = 5;
   eq(Z.buyGroup(sg6).reason, 'max', 'v11: 그룹 6에서 buyGroup → max');
   eq(Z.recruitUnit(Z.newSave(), 0, function () { return 0.1; }).ok, false, '시작 정원 3 가득이면 고용 불가 유지');
-  // index.html (v13)
-  ok(html.indexOf('?v=13') >= 0 && html.indexOf('?v=12') < 0, 'v13: index.html 캐시 ?v=13 (v12 없음)');
-  ok(/style\.css\?v=13/.test(html) && /engine\.js\?v=13/.test(html) && /sound\.js\?v=13/.test(html) && /script\.js\?v=13/.test(html), 'v13: 4개 리소스 모두 ?v=13');
-  ok(html.indexOf('<span class="ver">v13</span>') >= 0, 'v13 화면 버전 표시');
+  // index.html (v14)
+  ok(html.indexOf('?v=14') >= 0 && html.indexOf('?v=13') < 0, 'v14: index.html 캐시 ?v=14 (v13 없음)');
+  ok(/style\.css\?v=14/.test(html) && /engine\.js\?v=14/.test(html) && /sound\.js\?v=14/.test(html) && /script\.js\?v=14/.test(html), 'v14: 4개 리소스 모두 ?v=14');
+  ok(html.indexOf('<span class="ver">v14</span>') >= 0, 'v14 화면 버전 표시');
   ok(html.indexOf('id="reserveDock"') >= 0 && html.indexOf('id="reserveHead"') >= 0 && html.indexOf('id="reserveBody"') >= 0 && html.indexOf('id="reserveCount"') >= 0, 'v11 유지: 보관함 DOM이 prepDock 안에 있다');
   ok(html.indexOf('여기로 끌어 놓기') >= 0, 'v11 유지: 빈 보관함 안내 문구');
   ok(html.indexOf('u-shd') >= 0 && html.indexOf('u-mac') >= 0 && html.indexOf('u-spr') >= 0, 'v11 유지: 상성 범례에 방·철·창 색');
@@ -2760,8 +2760,435 @@ function makeArmy(nInf, nArc) {
   ok(scr13.indexOf('ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);') >= 0, 'v13 유지: drawFieldScene setTransform 좌표 싱크');
 })();
 
+/* ── 27. v14: 절벽 단일 선 · 수풀 은신 · 화공 연소 · 6~10 랜덤 지형/적/전투력 · 전장의 안개 ── */
+(function () {
+  var fs = require('fs');
+  var ROOT14 = path.join(__dirname, '..', 'docs', 'zhuge');
+  function read14(f) { return fs.readFileSync(path.join(ROOT14, f), 'utf8'); }
+  var html14 = read14('index.html'), scr14 = read14('script.js'), css14 = read14('style.css'), eng14 = read14('engine.js');
+  var W = Z.WORLD.w, H = Z.WORLD.h;
+
+  /* ── 27-1. 절벽 — 단일 진한 선, 빗살/틱 완전 제거 ── */
+  var ci = scr14.indexOf('function drawCliffs(');
+  var cj = scr14.indexOf('그리기: 경로', ci);
+  var cliffSrc = scr14.slice(ci, cj);
+  ok(ci > 0 && cj > ci, 'v14: drawCliffs 함수 존재');
+  ok(cliffSrc.indexOf("'#2e2214'") >= 0 || cliffSrc.indexOf("'#3d2f1a'") >= 0, 'v14: 절벽은 진한 단일 색');
+  ok(!/tick|tlw|빗살/i.test(cliffSrc), 'v14: 절벽 빗살/틱 코드 완전 제거');
+  ok(cliffSrc.indexOf("c.lineCap = 'round'") >= 0, 'v14: 절벽 선 lineCap round');
+  ok(/Math\.max\(3\.5,\s*Math\.min\(4\.5/.test(cliffSrc), 'v14: 절벽 선 굵기 3.5~4.5px');
+  ok(cliffSrc.split('c.stroke()').length - 1 === 1, 'v14: 절벽 선은 단일 stroke() — 한붓그리기');
+  ok(scr14.indexOf('py - tick') < 0 && scr14.indexOf('px - tick') < 0, 'v14: 바깥쪽 빗살 좌표 코드 없음');
+
+  /* ── 27-2. 수풀 지형 표 · buildTerrain 우선순위 ── */
+  var bs = Z.TERRAIN.bush;
+  ok(!!bs, 'v14: TERRAIN.bush 존재');
+  eq(bs.id, 'bush', 'v14: 수풀 id'); eq(bs.name, '수풀', 'v14: 수풀 이름'); eq(bs.glyph, 'b', 'v14: 수풀 글자');
+  eq(bs.stealth, true, 'v14: 수풀 stealth 표시');
+  eq(bs.dmgMul, 1, 'v14: 수풀 주는 피해 보정 없음'); eq(bs.vuln, 1, 'v14: 수풀 기본 받는 피해 1');
+  eq(Z.terrainAtXY(['............', '.....b......'], 5.5, 1.5).id, 'bush', 'v14: terrainAtXY → bush');
+  var terr14 = Z.buildTerrain(
+    [{ x0: 2, x1: 5, y0: 5, y1: 7 }],
+    [{ x0: 0, x1: 12, y0: 6, y1: 8 }],
+    [{ x0: 4, x1: 6, y0: 4, y1: 8 }],
+    [{ x0: 3, x1: 8, y0: 5, y1: 9 }]
+  );
+  eq(terr14[5].charAt(3), '^', 'v14 우선순위: 언덕 > 수풀');
+  eq(terr14[4].charAt(4), '/', 'v14 우선순위: 오르막 > 수풀');
+  eq(terr14[6].charAt(6), 'b', 'v14 우선순위: 수풀 > 강 (강 위 수풀)');
+  eq(terr14[6].charAt(0), '~', 'v14 우선순위: 강 > 평지');
+  eq(terr14[8].charAt(7), 'b', 'v14 우선순위: 수풀 > 평지');
+  eq(terr14[8].charAt(0), '.', 'v14: 빈 칸 평지');
+  var terrOld14 = Z.buildTerrain([{ x0: 1, x1: 3, y0: 1, y1: 2 }], [], []);
+  eq(terrOld14[1].charAt(1), '^', 'v14: buildTerrain 3인자 호환(언덕)');
+  eq(terrOld14[0].charAt(0), '.', 'v14: buildTerrain 3인자 호환(평지)');
+
+  /* ── 27-3. 1~5 고정 스테이지에 수풀 — 2~5곳 ── */
+  var bushStages14 = [];
+  for (var s14 = 1; s14 <= 5; s14++) {
+    var st14 = Z.stageById(s14);
+    var nb14 = 0;
+    for (var r14 = 0; r14 < H; r14++) for (var c14 = 0; c14 < W; c14++) if (st14.terrain[r14].charAt(c14) === 'b') nb14++;
+    if (nb14 > 0) bushStages14.push(s14);
+    ok(st14.terrain.length === H && st14.terrain.every(function (row) { return row.length === W; }), 'v14: ' + s14 + '스테이지 지형 크기 12×22');
+  }
+  eq(bushStages14.join(','), '2,3,4,5', 'v14: 수풀은 2~5스테이지에 배치(1스테이지 입문은 수풀 없음)');
+  for (var bi14 = 0; bi14 < bushStages14.length; bi14++) {
+    var bsId = bushStages14[bi14];
+    ok(Z.stageById(bsId).bushes.length > 0, 'v14: ' + bsId + '스테이지 bushes 정의 있음');
+    var spawnClear = true;
+    var gridSp = Z.playerGridSpawns();
+    for (var sb14 = 0; sb14 < gridSp.length; sb14++) {
+      if (Z.terrainAtXY(Z.stageById(bsId).terrain, gridSp[sb14][0], gridSp[sb14][1]).id === 'bush') spawnClear = false;
+    }
+    ok(spawnClear, 'v14: ' + bsId + '스테이지 아군 기본 스폰 칸은 수풀이 아니다');
+  }
+
+  /* 공용: 작은 테스트 스테이지 */
+  function testStage14(opts) {
+    opts = opts || {};
+    return Z.buildStage({
+      id: 1, name: 'test', sub: '', hills: opts.hills || [], rivers: opts.rivers || [], slopes: opts.slopes || [], bushes: opts.bushes || [],
+      fogOfWar: !!opts.fogOfWar, playerGrid: false,
+      playerSpawns: opts.playerSpawns || [[5.5, 15], [6.5, 15], [7.5, 15]],
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6, y: 8 }] },
+      enemies: opts.enemies || [{ name: 'e', count: 1, unit: 'infantry', spawns: [[5.5, 8.5]], order: 'attack', waypoints: [] }],
+      reward: 1, repeat: 1
+    });
+  }
+
+  /* ── 27-4. 수풀 은신 — 타겟팅 숨김 · 공격 노출 · 인접 1칸 노출 · 양쪽 공정 ── */
+  var stHide = testStage14({ bushes: [{ x0: 5, x1: 8, y0: 8, y1: 10 }], enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[5.5, 8.5]], order: 'move', waypoints: [] }] });
+  var bHide = Z.createBattle({ stage: stHide, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 11 });
+  var eHide = bHide.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  var pHide = bHide.units.filter(function (u) { return u.team === 'player'; })[0];
+  ok(eHide.stealthed === true, 'v14 은신: 수풀 위 적은 시작부터 은신');
+  ok(Z.isUnitStealthed(bHide, eHide) === true, 'v14 은신: isUnitStealthed true');
+  ok(Z.isUnitStealthed(bHide, pHide) === false, 'v14 은신: 평지 위 아군은 은신 아님');
+  var evHide = collectEvents(bHide, Math.round(1.5 / Z.DT));
+  ok(!evHide.some(function (e) { return e.type === 'swing' && e.id === pHide.id; }), 'v14 은신: 멀리 있는 아군(자유 공격)은 수풀 은신 적을 타겟하지 못한다');
+  ok(!pHide.targetId, 'v14 은신: 아군 targetId 없음');
+  eq(eHide.hp, eHide.maxHp, 'v14 은신: 1.5초 동안 피해 없음');
+  // 양쪽 공정 — 아군이 수풀에 숨으면 적도 못 본다
+  var stSym = testStage14({ bushes: [{ x0: 5, x1: 8, y0: 8, y1: 10 }], playerSpawns: [[5.5, 8.5]], enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[5.5, 11.5]], order: 'attack', waypoints: [] }] });
+  var bSym = Z.createBattle({ stage: stSym, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 12 });
+  var pSym = bSym.units.filter(function (u) { return u.team === 'player'; })[0];
+  var eSym = bSym.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  ok(pSym.stealthed === true, 'v14 은신(공정): 수풀 위 아군도 은신');
+  var evSym = collectEvents(bSym, Math.round(1.5 / Z.DT));
+  ok(!evSym.some(function (e) { return e.type === 'swing' && e.id === eSym.id; }), 'v14 은신(공정): 적도 수풀 속 아군을 타겟하지 못한다');
+  eq(pSym.hp, pSym.maxHp, 'v14 은신(공정): 아군도 피해 없음');
+
+  // 인접 1칸(유클리드 1.5칸) 경계
+  var stAdj = testStage14({ bushes: [{ x0: 5, x1: 8, y0: 8, y1: 10 }], enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[5.5, 8.5]], order: 'move', waypoints: [] }] });
+  var bEdge = Z.createBattle({ stage: stAdj, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 13 });
+  var pEdge = bEdge.units.filter(function (u) { return u.team === 'player'; })[0];
+  var eEdge = bEdge.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  pEdge.x = 5.5; pEdge.y = 10.1;   // 거리 1.6 > 1.5 — 아직 안 보임
+  Z.stepBattle(bEdge);
+  ok(eEdge.stealthed === true, 'v14 은신: 1.6칸 거리(1.5칸 밖)는 아직 은신');
+  pEdge.x = 5.5; pEdge.y = 9.9;    // 거리 1.4 ≤ 1.5 — 즉시 보임
+  Z.stepBattle(bEdge);
+  ok(eEdge.stealthed === false && Z.isUnitStealthed(bEdge, eEdge) === false, 'v14 은신: 1.4칸(인접 1칸)으로 오면 즉시 노출');
+  var bAdj = Z.createBattle({ stage: stAdj, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 14 });
+  var pAdj = bAdj.units.filter(function (u) { return u.team === 'player'; })[0];
+  var eAdj = bAdj.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  pAdj.x = 5.5; pAdj.y = 9.7;      // 거리 1.2
+  var evAdj = collectEvents(bAdj, Math.round(0.7 / Z.DT));
+  ok(evAdj.some(function (e) { return e.type === 'swing' && e.id === pAdj.id; }), 'v14 은신: 인접 1칸으로 다가가면 아군이 타겟해 공격');
+  ok(eAdj.hp < eAdj.maxHp, 'v14 은신: 인접 노출 후 실제 피해');
+
+  // 공격 시 노출(revealTimer) — 수풀 속 궁수가 2.8칸 밖 아군을 쏘면 드러나고, 멈추면 다시 숨는다
+  var stAtk = testStage14({ bushes: [{ x0: 5, x1: 8, y0: 8, y1: 10 }], enemies: [{ name: 'e', count: 1, unit: 'archer', spawns: [[5.5, 8.5]], order: 'attack', waypoints: [] }] });
+  var bAtk = Z.createBattle({ stage: stAtk, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 15 });
+  var eAtk = bAtk.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  var pAtk = bAtk.units.filter(function (u) { return u.team === 'player'; })[0];
+  pAtk.x = 5.5; pAtk.y = 11.3;     // 거리 2.8 — 인접 아님, 궁수 사거리 3.5 안
+  ok(Z.isUnitStealthed(bAtk, eAtk) === true, 'v14 노출: 공격 전에는 2.8칸 밖 아군에게도 숨어 있다');
+  var evAtk = collectEvents(bAtk, Math.round(0.7 / Z.DT));
+  ok(evAtk.some(function (e) { return e.type === 'swing' && e.id === eAtk.id; }), 'v14 노출: 수풀 속 궁수가 원거리에서 공격을 시작');
+  ok(eAtk.revealTimer > 0, 'v14 노출: 공격 시 revealTimer > 0');
+  near(Z.REVEAL_SECONDS, 1.6, 1e-9, 'v14: revealTimer 1.6초');
+  ok(eAtk.stealthed === false, 'v14 노출: 공격을 실행하면 은신 해제');
+  eq(pAtk.targetId, eAtk.id, 'v14 노출: 드러난 적을 아군이 타겟한다');
+  // 궁수를 멀리 보내고 공격을 멈춘 뒤 1.6초가 지나면 다시 숨는다
+  pAtk.x = 5.5; pAtk.y = 18.0; pAtk.targetId = null;
+  eAtk.group.order = 'move'; eAtk.group.waypoints = []; eAtk.targetId = 0;
+  collectEvents(bAtk, Math.round(2.0 / Z.DT));
+  ok(eAtk.revealTimer === 0, 'v14 노출: 1.6초 지나면 revealTimer 0');
+  ok(eAtk.stealthed === true && Z.isUnitStealthed(bAtk, eAtk) === true, 'v14 노출: 다시 수풀 은신 상태로 돌아간다');
+
+  /* ── 27-5. 화공 — 발화 · 번짐 · DoT · 받는 피해 ×1.25 · 은신 해제 · burned ── */
+  var stFire = testStage14({ bushes: [{ x0: 5, x1: 9, y0: 8, y1: 10 }, { x0: 0, x1: 2, y0: 8, y1: 10 }], enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[9.5, 20.5]], order: 'move', waypoints: [] }] });
+  var bFire = Z.createBattle({ stage: stFire, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 16 });
+  var pf = bFire.units.filter(function (u) { return u.team === 'player'; })[0];
+  pf.x = 5.5; pf.y = 8.5;
+  Z.stepBattle(bFire);
+  ok(pf.stealthed === true, 'v14 화공: 수풀 위 아군 은신 중');
+  var fr1 = Z.useFireAttack(bFire, 5.5, 8.5);
+  ok(fr1.ok === true && fr1.ignited === true, 'v14 화공: 수풀 타일 착탄 → 발화');
+  eq(fr1.usesLeft, 0, 'v14 화공: 전투당 1회 소모');
+  eq(Z.FIRE_ATTACK_USES, 1, 'v14: 화공 사용 횟수 1');
+  eq(Z.cellFireState(bFire, 5, 8), 'burning', 'v14 화공: burning 상태');
+  eq(Z.fireStateAt(bFire, 5.5, 8.5), 'burning', 'v14: fireStateAt burning');
+  eq(Z.isUnitStealthed(bFire, pf), false, 'v14 화공: 불타는 수풀에서는 은신 즉시 해제');
+  near(pf.hp, pf.maxHp - Z.FIRE_STRIKE_DMG, 1e-9, 'v14 화공: 착탄 칸 유닛 직접 화염 피해 1.2');
+  var fr2 = Z.useFireAttack(bFire, 6.5, 8.5);
+  ok(fr2.ok === false && fr2.reason === 'empty', 'v14 화공: 두 번째 사용은 empty');
+  var evFire = collectEvents(bFire, Math.round(1.2 / Z.DT));
+  eq(Z.cellFireState(bFire, 6, 8), 'burning', 'v14 화공: 0.35초 뒤 인접 수풀(오른쪽)로 번짐');
+  eq(Z.cellFireState(bFire, 5, 9), 'burning', 'v14 화공: 인접 수풀(아래)로 번짐');
+  eq(Z.cellFireState(bFire, 6, 9), 'burning', 'v14 화공: 연결된 수풀로 연쇄 번짐');
+  eq(Z.cellFireState(bFire, 0, 8), null, 'v14 화공: 떨어진 수풀 패치로는 번지지 않는다');
+  ok(evFire.some(function (e) { return e.type === 'ignite'; }), 'v14 화공: ignite 이벤트');
+  ok(evFire.some(function (e) { return e.type === 'hit' && e.kind === 'burn' && e.targetId === pf.id && e.dmg === Z.BURN_DOT_TICK; }), 'v14 화공: 불타는 수풀 위 유닛은 지속 피해(0.6/틱)');
+  ok(pf.hp <= pf.maxHp - Z.FIRE_STRIKE_DMG - Z.BURN_DOT_TICK + 1e-9, 'v14 화공: 지속 피해가 체력에 반영');
+  near(Z.BURN_VULN, 1.25, 1e-9, 'v14: 불타는 수풀 받는 피해 ×1.25');
+  near(Z.BURN_SECONDS, 5.5, 1e-9, 'v14: 연소 5.5초');
+  // 5.5초가 지나면 잿더미 — 은신·재발화 불가
+  collectEvents(bFire, Math.round(5.0 / Z.DT));
+  eq(Z.cellFireState(bFire, 5, 8), 'burned', 'v14 화공: 연소가 끝나면 burned(잿더미)');
+  eq(Z.cellFireState(bFire, 6, 8), 'burned', 'v14 화공: 번진 수풀도 연소 후 burned');
+  ok(Z.isUnitStealthed(bFire, pf) === false, 'v14 화공: 잿더미에서는 은신 불가');
+  bFire.fireUsesLeft = 1;
+  var fr3 = Z.useFireAttack(bFire, 5.5, 8.5);
+  ok(fr3.ok === true && fr3.ignited === false, 'v14 화공: burned 수풀은 재발화되지 않는다');
+  eq(Z.cellFireState(bFire, 5, 8), 'burned', 'v14 화공: 재발화 후에도 burned 유지');
+  // 수풀이 아닌 칸 — 착탄은 되지만 발화 없음
+  var stNoBush = testStage14({ enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[9.5, 20.5]], order: 'move', waypoints: [] }] });
+  var bNoBush = Z.createBattle({ stage: stNoBush, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 17 });
+  var frNb = Z.useFireAttack(bNoBush, 5.5, 10.5);
+  ok(frNb.ok === true && frNb.ignited === false, 'v14 화공: 평지 착탄은 발화 없음');
+  eq(bNoBush.fireUsesLeft, 0, 'v14 화공: 평지 착탄도 횟수 소모');
+
+  // 받는 피해 ×1.25 — 불타는 수풀 위 대상
+  var stVuln = testStage14({ bushes: [{ x0: 5, x1: 6, y0: 8, y1: 11 }], enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[5.5, 9.7]], order: 'attack', waypoints: [] }] });
+  var bVuln = Z.createBattle({ stage: stVuln, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 18 });
+  var pV = bVuln.units.filter(function (u) { return u.team === 'player'; })[0];
+  pV.x = 5.5; pV.y = 8.5;
+  Z.useFireAttack(bVuln, 5.5, 8.5);
+  var evV = collectEvents(bVuln, Math.round(0.5 / Z.DT));
+  var meleeOnP = evV.filter(function (e) { return e.type === 'hit' && e.kind === 'melee' && e.targetId === pV.id; });
+  ok(meleeOnP.length >= 1, 'v14 화공: 불타는 수풀 위 아군이 근접 공격을 받음');
+  if (meleeOnP.length) near(meleeOnP[0].dmg, 1.25, 1e-9, 'v14 화공: 불타는 수풀 위 대상은 받는 피해 ×1.25 (1 → 1.25)');
+
+  /* ── 27-6. 6~10 랜덤 지형 — 100시드 도달성·다양성·고립 언덕 0 · 랜덤 적 전투력 고정 ── */
+  eq(Z.MAX_STAGES, 10, 'v14: MAX_STAGES 10');
+  eq(Z.STAGES.length, 10, 'v14: STAGES 10개');
+  var powersByStage14 = { 6: 1150, 7: 1350, 8: 1550, 9: 1750, 10: 2000 };
+  for (var sid14 = 6; sid14 <= 10; sid14++) {
+    var std = Z.stageById(sid14);
+    ok(std.randomTerrain === true, 'v14: ' + sid14 + '스테이지 randomTerrain');
+    ok(std.fogOfWar === true, 'v14: ' + sid14 + '스테이지 fogOfWar');
+    eq(std.targetPower, powersByStage14[sid14], 'v14: ' + sid14 + '스테이지 targetPower ' + powersByStage14[sid14]);
+    eq(Z.computeTeamPower(std.enemies), std.targetPower, 'v14: ' + sid14 + '스테이지 초기 적 전투력 = targetPower');
+  }
+  for (var sFix = 1; sFix <= 5; sFix++) {
+    var sf = Z.stageById(sFix);
+    ok(!sf.randomTerrain && !sf.fogOfWar, 'v14: ' + sFix + '스테이지 고정 지형·안개 없음(학습용)');
+  }
+  ok(Z.stageById(10).reward > Z.stageById(6).reward && Z.stageById(6).reward > Z.stageById(5).reward, 'v14: 6~10 보상이 5스테이지보다 크고 스테이지순으로 증가');
+  eq(Z.computeUnitPower('infantry'), 100, 'v14 전투력: 보병 100');
+  eq(Z.computeUnitPower('archer'), 135, 'v14 전투력: 궁수 135');
+  eq(Z.computeUnitPower('cavalry'), 120, 'v14 전투력: 기병 120');
+  eq(Z.computeUnitPower('shield'), 105, 'v14 전투력: 방패병 105');
+  eq(Z.computeUnitPower('mace'), 110, 'v14 전투력: 철퇴병 110');
+  eq(Z.computeUnitPower('spear'), 110, 'v14 전투력: 창병 110');
+  eq(Z.computeTeamPower(['infantry', 'archer']), 235, 'v14 전투력: 배열 합산');
+  eq(Z.computeTeamPower(Z.stageById(1).enemies), 300, 'v14: 1스테이지 적 보병 3 = 전투력 300');
+  ok(eng14.indexOf('function generateRandomStageTerrain') >= 0 && eng14.indexOf('function generateRandomEnemies') >= 0 && eng14.indexOf('function computeTeamPower') >= 0, 'v14 engine: 랜덤 지형·적 생성기·전투력 함수');
+
+  for (var sidT = 6; sidT <= 10; sidT++) {
+    var seenMaps = {}, seenEnemies = {}, seenSpawns = {}, fbCount = 0, maxAtt = 0, unreachTotal = 0, hillsIsolated = 0;
+    var safeBad = 0, powerBad = 0, countBad = 0, typeBad = 0, enemySpawnsBad = 0;
+    var minCnt14 = [9, 10, 12, 14, 15][sidT - 6], maxCnt14 = [11, 13, 15, 17, 20][sidT - 6], minTypes14 = [3, 4, 4, 5, 5][sidT - 6];
+    for (var sd = 1; sd <= 100; sd++) {
+      var seedVal = sd * 131 + sidT;
+      var g = Z.generateRandomStageTerrain(sidT, seedVal);
+      if (sd === 1) {
+        var g2 = Z.generateRandomStageTerrain(sidT, seedVal);
+        ok(g.terrain.join('|') === g2.terrain.join('|'), 'v14: ' + sidT + '스테이지 같은 시드 → 같은 지형(결정적)');
+      }
+      seenMaps[g.terrain.join('')] = true;
+      if (g.fallback) fbCount++;
+      if (g.attempts > maxAtt) maxAtt = g.attempts;
+      if (g.terrain.length !== H || !g.terrain.every(function (row) { return row.length === W; })) { unreachTotal++; continue; }
+      var safeOK = true;
+      for (var rr = 0; rr < H; rr++) for (var cc = 0; cc < W; cc++) {
+        var ch = g.terrain[rr].charAt(cc);
+        if ((rr < 5 || rr >= 17) && ch !== '.') safeOK = false;
+      }
+      if (!safeOK) safeBad++;
+      var f = Z.cliffField(g.terrain, 5, 19);
+      var unreach = 0, isolatedH = 0;
+      for (var rr2 = 0; rr2 < H; rr2++) for (var cc2 = 0; cc2 < W; cc2++) {
+        var idx = rr2 * W + cc2;
+        if (f[idx] < 0) { unreach++; if (g.terrain[rr2].charAt(cc2) === '^') isolatedH++; }
+      }
+      if (unreach > 0) unreachTotal++;
+      hillsIsolated += isolatedH;
+      var en = Z.generateRandomEnemies(sidT, seedVal);
+      var pw = Z.computeTeamPower(en);
+      if (pw !== powersByStage14[sidT]) powerBad++;
+      var us = en[0].units;
+      var cnts = {};
+      us.forEach(function (u) { cnts[u] = (cnts[u] || 0) + 1; });
+      var nUnits = us.length;
+      if (nUnits < minCnt14 || nUnits > maxCnt14) countBad++;
+      if (Object.keys(cnts).length < minTypes14) typeBad++;
+      seenEnemies[us.slice().sort().join(',')] = true;
+      seenSpawns[en[0].spawns.map(function (p) { return p.join(','); }).join('|')] = true;
+      if (en[0].spawns.length !== nUnits) enemySpawnsBad++;
+      en[0].spawns.forEach(function (sp) {
+        if (!(sp[0] > 0 && sp[0] < W && sp[1] > 0 && sp[1] < 5)) enemySpawnsBad++;
+        if (f[Z.cellRow(sp[1]) * W + Z.cellCol(sp[0])] < 0) enemySpawnsBad++;
+      });
+    }
+    ok(Object.keys(seenMaps).length >= 95, 'v14: ' + sidT + '스테이지 100시드 지형 다양성 (서로 다른 맵 ' + Object.keys(seenMaps).length + '/100)');
+    ok(fbCount === 0, 'v14: ' + sidT + '스테이지 100시드 모두 규칙 만족 지형(폴백 0 · 최대 시도 ' + maxAtt + ')');
+    eq(safeBad, 0, 'v14: ' + sidT + '스테이지 스폰 안전 구역(0~4행·17~21행)은 늘 평지');
+    eq(unreachTotal, 0, 'v14: ' + sidT + '스테이지 100시드 도달성 — 아군 기준칸에서 모든 칸이 이어짐(고립 절벽 섬 0)');
+    eq(hillsIsolated, 0, 'v14: ' + sidT + '스테이지 100시드 고립된 언덕 칸 0개');
+    eq(powerBad, 0, 'v14: ' + sidT + '스테이지 100시드 적 전투력 = targetPower 100%');
+    eq(countBad, 0, 'v14: ' + sidT + '스테이지 적 병력 수 범위(' + minCnt14 + '~' + maxCnt14 + ') 준수');
+    eq(typeBad, 0, 'v14: ' + sidT + '스테이지 적 병과 다양성 최소 ' + minTypes14 + '유형 이상');
+    eq(enemySpawnsBad, 0, 'v14: ' + sidT + '스테이지 적 스폰 수·위치(상단 안전 구역·도달 가능)');
+    ok(Object.keys(seenEnemies).length >= 10, 'v14: ' + sidT + '스테이지 100시드 적 병과 조합 다양성 (' + Object.keys(seenEnemies).length + '종)');
+    ok(Object.keys(seenSpawns).length >= 50, 'v14: ' + sidT + '스테이지 100시드 적 배치 다양성 (' + Object.keys(seenSpawns).length + '종)');
+  }
+  // 시드 0·음수·큰 수 같은 경계 시드도 전투력 정확
+  var edgeSeeds = [0, 1, 2, 2147483647, 4294967295, 123456789];
+  for (var es = 0; es < edgeSeeds.length; es++) {
+    for (var sidE = 6; sidE <= 10; sidE++) {
+      eq(Z.computeTeamPower(Z.generateRandomEnemies(sidE, edgeSeeds[es])), powersByStage14[sidE], 'v14: 경계 시드 ' + edgeSeeds[es] + ' · ' + sidE + '스테이지 전투력 일치');
+    }
+  }
+
+  // rollStageTerrain — 준비·전투 같은 지형/적, 새 시드 → 새 맵, 고정 스테이지는 대상 아님
+  Z.rollStageTerrain(6, 777);
+  var keyA = Z.stageById(6).terrain.join('');
+  var bR6 = Z.createBattle({ stageId: 6, counts: [['infantry', 'infantry', 'infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 5 });
+  eq(bR6.terrain.join(''), keyA, 'v14: rollStageTerrain 뒤 createBattle이 같은 지형 사용');
+  eq(Z.computeTeamPower(bR6.stage.enemies), 1150, 'v14: roll 뒤 적 전투력 1150');
+  eq(Z.computeTeamPower(bR6.units.filter(function (u) { return u.team === 'enemy'; }).map(function (u) { return u.type; })), 1150, 'v14: 실제 스폰된 적 전투력도 1150');
+  Z.rollStageTerrain(6, 778);
+  var keyB = Z.stageById(6).terrain.join('');
+  ok(keyA !== keyB, 'v14: 새 시드 → 6스테이지 지형이 바뀐다');
+  ok(Z.rollStageTerrain(2, 1) === null, 'v14: 고정 스테이지는 rollStageTerrain 대상 아님');
+  var enA = Z.generateRandomEnemies(8, 1234), enB = Z.generateRandomEnemies(8, 1234);
+  ok(JSON.stringify(enA) === JSON.stringify(enB), 'v14: 같은 시드 적 편성·배치 결정적');
+  eq(Z.computeTeamPower(enA), 1550, 'v14: 8스테이지 랜덤 적 전투력 1550');
+
+  /* ── 27-7. 전장의 안개 — 초기 미공개 · 시야 공개(영구) · 수풀 은신 연동 ── */
+  Z.rollStageTerrain(6, 2024);
+  var bFog0 = Z.createBattle({ stageId: 6, counts: [['infantry', 'infantry', 'archer']], plans: [{ order: 'move', waypoints: [] }], seed: 21 });
+  ok(bFog0.fogEnabled === true, 'v14 안개: 6스테이지 전투 fogEnabled');
+  var topVisible = 0, bottomHidden = 0;
+  for (var rF = 0; rF < H; rF++) for (var cF = 0; cF < W; cF++) {
+    var ex = bFog0.explored[rF * W + cF];
+    if (rF < Z.FOG_BOUNDARY_ROW - 1 && ex) topVisible++;
+    if (rF >= Z.FOG_BOUNDARY_ROW && !ex) bottomHidden++;
+  }
+  eq(topVisible, 0, 'v14 안개: 시작 시 적 진영(0~9행)은 미공개');
+  eq(bottomHidden, 0, 'v14 안개: 아군 진영(11~21행)은 항상 공개');
+  ok(Z.FOG_BOUNDARY_ROW === 11, 'v14 안개: 경계 11행');
+  ok(Z.isCellExplored(bFog0, 5.5, 4.5) === false, 'v14 안개: 상단 칸 미탐사');
+  ok(Z.isCellExplored(bFog0, 5.5, 18.5) === true, 'v14 안개: 하단 칸 탐사됨');
+  var bNoFog = Z.createBattle({ stageId: 2, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 2 });
+  ok(bNoFog.fogEnabled === false && Z.isCellExplored(bNoFog, 5.5, 2.5) === true, 'v14 안개: 1~5 고정 스테이지는 안개 없음(항상 공개)');
+
+  // 이동으로 시야 안 칸이 영구 공개
+  var bFog1 = Z.createBattle({ stageId: 6, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 22 });
+  var puF = bFog1.units.filter(function (u) { return u.team === 'player'; })[0];
+  puF.x = 5.5; puF.y = 11.8;
+  Z.stepBattle(bFog1);
+  ok(Z.isCellExplored(bFog1, 5.5, 8.5) === true, 'v14 안개: 아군이 11.8행에 서면 시야(3.8칸) 안 8행 칸이 공개');
+  ok(Z.isCellExplored(bFog1, 5.5, 4.5) === false, 'v14 안개: 시야 밖 먼 칸은 여전히 미공개');
+  puF.x = 5.5; puF.y = 21.0;   // 뒤로 물러나도 한번 밝힌 칸은 유지
+  Z.stepBattle(bFog1);
+  ok(Z.isCellExplored(bFog1, 5.5, 8.5) === true, 'v14 안개: 한번 밝힌 칸은 영구 탐사 유지');
+  ok(Z.VISION_RADIUS >= 3.5 && Z.VISION_RADIUS <= 4.5 && Z.VISION_ARCHER_BONUS > 0 && Z.VISION_HILL_BONUS > 0, 'v14 안개: 시야 반경 상수(기본 3.5~4.5 · 궁수/언덕 보너스)');
+
+  // 궁수·언덕 시야가 더 넓다
+  var stFogCmp = testStage14({ fogOfWar: true, bushes: [{ x0: 5, x1: 6, y0: 8, y1: 10 }] });
+  function exploredTopCount(b) { var n = 0; for (var r = 0; r < Z.FOG_BOUNDARY_ROW; r++) for (var c = 0; c < W; c++) if (b.explored[r * W + c]) n++; return n; }
+  var bVisInf = Z.createBattle({ stage: stFogCmp, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 23 });
+  var bVisArc = Z.createBattle({ stage: stFogCmp, counts: [['archer']], plans: [{ order: 'move', waypoints: [] }], seed: 23 });
+  var vi = bVisInf.units.filter(function (u) { return u.team === 'player'; })[0];
+  var va = bVisArc.units.filter(function (u) { return u.team === 'player'; })[0];
+  vi.x = 6; vi.y = 12; va.x = 6; va.y = 12;
+  Z.stepBattle(bVisInf); Z.stepBattle(bVisArc);
+  ok(exploredTopCount(bVisArc) > exploredTopCount(bVisInf), 'v14 안개: 궁수 시야가 보병보다 넓다 (' + exploredTopCount(bVisInf) + ' → ' + exploredTopCount(bVisArc) + '칸)');
+  var stFogHill = testStage14({ fogOfWar: true, hills: [{ x0: 4, x1: 7, y0: 8, y1: 10 }], slopes: [{ x0: 5, x1: 7, y0: 9, y1: 11 }] });
+  var bHillTop = Z.createBattle({ stage: stFogHill, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 24 });
+  var bFlatTop = Z.createBattle({ stage: stFogHill, counts: [['infantry']], plans: [{ order: 'move', waypoints: [] }], seed: 24 });
+  var vh = bHillTop.units.filter(function (u) { return u.team === 'player'; })[0];
+  var vf = bFlatTop.units.filter(function (u) { return u.team === 'player'; })[0];
+  vh.x = 5.5; vh.y = 9.5;      // 언덕 위
+  vf.x = 5.5; vf.y = 12.5;     // 평지
+  Z.stepBattle(bHillTop); Z.stepBattle(bFlatTop);
+  ok(exploredTopCount(bHillTop) > exploredTopCount(bFlatTop), 'v14 안개: 언덕 위 시야가 평지보다 넓다 (' + exploredTopCount(bFlatTop) + ' → ' + exploredTopCount(bHillTop) + '칸)');
+
+  // 안개 × 수풀 은신 — 안개가 걷힌 수풀의 적도 인접/공격 전까지 은신 유지
+  var stFogBush = testStage14({ fogOfWar: true, bushes: [{ x0: 5, x1: 7, y0: 8, y1: 10 }], enemies: [{ name: 'e', count: 1, unit: 'infantry', spawns: [[5.5, 8.5]], order: 'move', waypoints: [] }] });
+  var bFB = Z.createBattle({ stage: stFogBush, counts: [['infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 25 });
+  var pfB = bFB.units.filter(function (u) { return u.team === 'player'; })[0];
+  var efB = bFB.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  ok(Z.isCellExplored(bFB, 5.5, 8.5) === false, 'v14 안개×수풀: 시작 시 수풀 칸은 안개');
+  pfB.x = 5.5; pfB.y = 11.5;   // 거리 3.0 > 1.5, 시야 3.8 안
+  Z.stepBattle(bFB);
+  ok(Z.isCellExplored(bFB, 5.5, 8.5) === true, 'v14 안개×수풀: 시야 안이라 수풀 칸의 안개는 걷힌다');
+  ok(Z.isUnitStealthed(bFB, efB) === true && efB.stealthed === true, 'v14 안개×수풀: 안개가 걷혀도 수풀 안 적은 은신 유지');
+  ok(!pfB.targetId, 'v14 안개×수풀: 아군은 아직 수풀 속 적을 타겟하지 못한다');
+  var evFB = collectEvents(bFB, Math.round(0.6 / Z.DT));
+  ok(!evFB.some(function (e) { return e.type === 'swing' && e.id === pfB.id; }), 'v14 안개×수풀: 0.6초 동안 공격 없음');
+  pfB.x = 5.5; pfB.y = 9.6;    // 거리 1.1 ≤ 1.5
+  var evFB2 = collectEvents(bFB, Math.round(0.6 / Z.DT));
+  ok(efB.stealthed === false && Z.isUnitStealthed(bFB, efB) === false, 'v14 안개×수풀: 인접 1칸(1.5칸) 안으로 오면 은신 해제');
+  ok(evFB2.some(function (e) { return e.type === 'swing' && e.id === pfB.id; }), 'v14 안개×수풀: 인접하면 아군이 타겟해 공격');
+
+  /* ── 27-8. 랜덤 스테이지 실제 전투 감사 — 절벽 넘나듦 0 · 끝까지 진행 ── */
+  function openEd14(t, c1, r1, c2, r2) { return !Z.cliffBlocked(t, c1, r1, c2, r2); }
+  function legalMove14(t, x0, y0, x1, y1) {
+    var pc = Z.cellCol(x0), pr = Z.cellRow(y0), c = Z.cellCol(x1), r = Z.cellRow(y1);
+    if (pc === c && pr === r) return true;
+    if (pc === c || pr === r) return openEd14(t, pc, pr, c, r);
+    return (openEd14(t, pc, pr, c, pr) && openEd14(t, c, pr, c, r)) || (openEd14(t, pc, pr, pc, r) && openEd14(t, pc, r, c, r));
+  }
+  var cross14 = 0, endBad14 = 0, randomBattles14 = 0, timeout14 = 0;
+  var pl14 = [['infantry', 'shield', 'mace', 'cavalry', 'spear', 'archer', 'infantry', 'cavalry', 'archer'], ['infantry', 'shield', 'cavalry', 'archer', 'spear', 'infantry', 'mace', 'archer', 'cavalry']];
+  var plansB14 = [
+    { order: 'attack', waypoints: Z.resamplePath([{ x: 2.0, y: 19.0 }, { x: 2.0, y: 14.0 }, { x: 6.0, y: 8.0 }]) },
+    { order: 'attack', waypoints: Z.resamplePath([{ x: 10.0, y: 19.0 }, { x: 10.0, y: 14.0 }, { x: 6.0, y: 8.0 }]) }
+  ];
+  for (var sidB = 6; sidB <= 10; sidB++) {
+    for (var seedB = 1; seedB <= 2; seedB++) {
+      Z.rollStageTerrain(sidB, 9000 + sidB * 101 + seedB * 17);
+      var bAud = Z.createBattle({ stageId: sidB, counts: pl14, plans: plansB14, seed: 500 + seedB * 7919 });
+      var prv14 = {};
+      Z.stepBattle(bAud);
+      bAud.units.forEach(function (u) { prv14[u.id] = { x: u.x, y: u.y }; });
+      for (var stpB = 0; stpB < Math.round((Z.MAX_BATTLE_SECONDS + 2) / Z.DT) && !bAud.over; stpB++) {
+        Z.stepBattle(bAud);
+        for (var uiB = 0; uiB < bAud.units.length; uiB++) {
+          var auB = bAud.units[uiB];
+          if (!auB.alive) continue;
+          var pvB = prv14[auB.id];
+          if (pvB.x !== auB.x || pvB.y !== auB.y) {
+            if (!legalMove14(bAud.terrain, pvB.x, pvB.y, auB.x, auB.y)) cross14++;
+            prv14[auB.id] = { x: auB.x, y: auB.y };
+          }
+        }
+      }
+      randomBattles14++;
+      if (!bAud.over) endBad14++;
+      if (bAud.endReason === 'timeout') timeout14++;
+    }
+  }
+  eq(cross14, 0, 'v14 랜덤 지형 전투 감사 — 절벽을 넘은 이동 0건 (' + randomBattles14 + '전투)');
+  eq(endBad14, 0, 'v14 랜덤 지형 전투 감사 — 모든 전투 종료');
+  ok(timeout14 <= 1, 'v14 랜덤 지형 전투 감사 — 타임아웃(240초) 극히 드묾 (' + timeout14 + '/' + randomBattles14 + ')');
+
+  /* ── 27-9. v14 UI 정적 배선 ── */
+  ok(html14.indexOf('id="btnFire"') >= 0 && html14.indexOf('id="fireLeft"') >= 0, 'v14 html: 하단 플로팅 화공 버튼');
+  ok(html14.indexOf('전장의 안개') >= 0 && html14.indexOf('랜덤 지형') >= 0 && html14.indexOf('6:1150') >= 0, 'v14 도움말: 전장의 안개·랜덤 지형·고정 전투력');
+  ok(scr14.indexOf('function drawBushes') >= 0 && scr14.indexOf('🌿 수풀 · 은신') >= 0, 'v14 script: 수풀 타일·이름표');
+  ok(scr14.indexOf('function drawFog') >= 0 && scr14.indexOf('function drawFogNotice') >= 0 && scr14.indexOf('안개 · 출격 후 탐색') >= 0, 'v14 script: 전장의 안개 블러·안내 문구');
+  ok(scr14.indexOf("c.filter = 'blur('") >= 0, 'v14 script: 안개 블러 필터');
+  ok(scr14.indexOf('function drawFireTiles') >= 0 && scr14.indexOf('function drawFireFlames') >= 0 && scr14.indexOf('function drawFireAim') >= 0, 'v14 script: 화공 타일·불길·조준 연출');
+  ok(scr14.indexOf('function drawStealthBadge') >= 0 && scr14.indexOf('function updateFireUI') >= 0 && scr14.indexOf('function rollRandomStage') >= 0, 'v14 script: 은신 배지·화공 UI·랜덤 스테이지 롤');
+  ok(scr14.indexOf('Z.useFireAttack(battle, wpt.x, wpt.y)') >= 0 && scr14.indexOf("Snd.play('fireShot')") >= 0, 'v14 script: 화공 사용·효과음 연결');
+  ok(scr14.indexOf('badge random') >= 0 && scr14.indexOf('🎲 랜덤 지형') >= 0 && scr14.indexOf('badge bush') >= 0 && scr14.indexOf('badge power') >= 0, 'v14 script: 스테이지 카드 랜덤·수풀·전투력 배지');
+  ok(scr14.indexOf('if (!prepMode && stealthed) continue;') >= 0 && scr14.indexOf('Z.isCellExplored(fogB, ua.x, ua.y)') >= 0, 'v14 script: 전투 중 은신 적·안개 속 적 숨김');
+  ok(scr14.indexOf('rollRandomStage();') >= 0 && scr14.indexOf('save.plans[String(curStage)] = Z.initialPlans(save)') >= 0, 'v14 script: 랜덤 스테이지 진입 시 새 시드·경로 초기화');
+  ok(scr14.indexOf('fmtPower(Z.computeTeamPower(st.enemies))') >= 0, 'v14 script: 적 총전투력 표시');
+  ok(css14.indexOf('.fire-pill') >= 0 && css14.indexOf('.fire-pill.armed') >= 0 && css14.indexOf('.badge.bush') >= 0 && css14.indexOf('.badge.random') >= 0 && css14.indexOf('.badge.power') >= 0, 'v14 css: 화공 버튼·새 배지 스타일');
+  ok(scr14.indexOf('function terrainPatchBox') >= 0 && scr14.indexOf('seenCount') >= 0, 'v14 script: 이름표는 가장 큰 이어진 지형 덩어리에 배치(랜덤 지형 겹침 방지)');
+  ok(scr14.indexOf('function drawHills') >= 0 && scr14.indexOf('function drawSlopes') >= 0, 'v14 유지: 오르막·언덕 그리기');
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v13 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v14 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);

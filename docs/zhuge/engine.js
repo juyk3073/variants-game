@@ -1,13 +1,20 @@
-/* 제갈량 · ZHUGE v13 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v14 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
  *  · 지형 표(TERRAIN): flat(평지) · hill(언덕: 피해 +10% · 회피 +10% · 사거리 +10%)
  *                      · slope(오르막: 언덕의 절반 — 피해 +5% · 회피 +5% · 사거리 +5%, 이동 -5%)
+ *                      · bush(수풀: 은신 — 공격하거나 적이 인접 1칸(유클리드 ≤1.5칸)까지 오면 드러남)
  *                      · river(강: 모든 능력 -10% — 피해·이속·공속·사거리 ×0.9, 받는 피해 ×1.1)
  *  · v13 절벽: 언덕(^)과 그 밖의 칸 사이는 그 밖의 칸이 오르막(/)일 때만 오르내릴 수 있다.
  *      오르막이 닿지 않은 언덕 가장자리는 절벽(cliff) — 진입·이탈 모두 막힌다.
  *      직선이 절벽에 막히면 오르막 칸을 경유하는 BFS 거리장(flow field)을 따라 우회한다(navStepTo).
+ *  · v14 수풀·화공:
+ *      · 수풀(b) 안 유닛은 은신(stealthed) — 상대 타겟팅(자동 공격·추격·사거리 탐색)에서 숨는다. 양쪽 공정.
+ *      · 은신 해제: 공격을 실행하면 revealTimer(1.6초) 동안 노출 · 상대가 1.5칸 안으로 오면 즉시 노출
+ *      · 화공(useFireAttack, 전투당 1회): 고른 칸에 불화살 착탄 — 수풀이면 burning, 인접(상하좌우) 수풀로 번짐
+ *      · burning 5.5초: 그 위 모든 유닛(피아 구분 없음)은 받는 피해 ×1.25 + 초당 0.6 지속 피해, 은신 즉시 해제
+ *      · 연소가 끝나면 burned(탄 잿더미) — 은신·재발화 불가
  *  · 병사 표(UNIT_TYPES): infantry(보병) · archer(궁수 — 원거리, 화살 투사체) · cavalry(기병 — 빠른 근접)
  *      + v11: shield(방패병 — 단단한 앞줄) · mace(철퇴병 — 묵직한 파괴) · spear(창병 — 긴 사거리 1.65)
  *  · 상성 삼각형(COUNTER_RING): 보병 > 기병 > 궁수 > 보병  ·  v11 두 번째: 철퇴병 > 방패병 > 창병 > 철퇴병
@@ -68,9 +75,11 @@
     hill: { id: 'hill', name: '언덕', glyph: '^', dmgMul: 1.1, eva: 0.1, rangeMul: 1.1, moveMul: 1, atkSpeedMul: 1, vuln: 1, desc: '피해 +10% · 회피 +10% · 사거리 +10%' },
     /* v13: 오르막 — 언덕 버프(피해·회피·사거리 +10%)의 절반(+5%)만 받고, 오르는 길이라 이동 -5% */
     slope: { id: 'slope', name: '오르막', glyph: '/', dmgMul: 1.05, eva: 0.05, rangeMul: 1.05, moveMul: 0.95, atkSpeedMul: 1, vuln: 1, desc: '오르막: 피해 +5% · 회피 +5% · 사거리 +5% · 이동 -5%' },
+    /* v14: 수풀 — 안에 있으면 은신. 능력치 보정은 없고, 불타는 수풀 위에서는 받는 피해만 ×1.25 */
+    bush: { id: 'bush', name: '수풀', glyph: 'b', dmgMul: 1, eva: 0, rangeMul: 1, moveMul: 1, atkSpeedMul: 1, vuln: 1, stealth: true, desc: '수풀: 은신 — 공격하거나 적이 인접 1칸까지 다가오면 드러남' },
     river: { id: 'river', name: '강', glyph: '~', dmgMul: 0.9, eva: 0, rangeMul: 0.9, moveMul: 0.9, atkSpeedMul: 0.9, vuln: 1.1, desc: '모든 능력 -10% (주는 피해·이동·공격 속도·사거리 ×0.9, 받는 피해 ×1.1)' }
   };
-  var GLYPH_TO_TERRAIN = { '.': 'flat', '^': 'hill', '/': 'slope', '~': 'river' };
+  var GLYPH_TO_TERRAIN = { '.': 'flat', '^': 'hill', '/': 'slope', 'b': 'bush', '~': 'river' };
 
   /* ── 병사 표 ─────────────────────────────────────────────
    * 새 병사(방패병·기병 등)는 여기에 추가하면 된다.
@@ -164,6 +173,17 @@
   var MAX_BATTLE_SECONDS = 240;   // 강제 종료(남은 HP 비교)
   var ARROW_SPEED = 8.5;      // 화살 투사체 속도(칸/초)
 
+  /* ── v14: 수풀 은신 · 화공 ── */
+  var STEALTH_ADJACENT_DIST = 1.5;  // 유클리드 1.5칸 (= 인접 1칸, 대각 포함) — 상대가 이 안으로 오면 즉시 드러남
+  var REVEAL_SECONDS = 1.6;         // 공격을 실행한 유닛이 드러나 있는 시간(공격마다 갱신)
+  var BURN_SECONDS = 5.5;           // 수풀 연소 지속 시간
+  var BURN_SPREAD_DELAY = 0.35;     // 불길이 인접(상하좌우) 수풀로 번지는 간격
+  var BURN_VULN = 1.25;             // 불타는 수풀 위 유닛이 받는 피해 배율
+  var BURN_DOT_PER_SEC = 0.6;       // 불타는 수풀 위 유닛의 초당 지속 피해
+  var BURN_DOT_TICK = 0.6;          // 지속 피해 1회 적용량(0.6 = 1초마다 1틱)
+  var FIRE_ATTACK_USES = 1;         // 전투당 화공 사용 횟수
+  var FIRE_STRIKE_DMG = 1.2;        // 화공 착탄 칸의 유닛에게 바로 주는 화염 피해
+
   /* ── 자유 곡선 경로 ── */
   var PATH_SPACING = 0.5;     // 경로 웨이포인트 간격(칸) — 0.45~0.6 범위
   var PATH_MAX_POINTS = 24;   // 경로 최대 웨이포인트 수(18~24)
@@ -190,7 +210,7 @@
   var MAX_RESERVE = 60;       // v11: 보관함 최대 인원 (세이브 마이그레이션은 인원을 잃지 않도록 제한 없이 보관)
   var MAX_STAR = 3;           // v11: 최대 3성 (3성 3개는 더 이상 합성되지 않는다)
   var STAR_MULT = [0, 1, 2, 4]; // 별 → 체력·공격 배율 (1★ ×1 · 2★ ×2 · 3★ ×4)
-  var MAX_STAGES = 5;
+  var MAX_STAGES = 10;       // v14: 1~5 고정 + 6~10 랜덤 지형
 
   /* ── v8: 플레이어 그룹 가로 3열 격자 (1 2 3 / 4 5 6) ─────────────
    *   col = gi % 3, row = Math.floor(gi / 3)  — 그룹 4는 그룹 1 바로 밑, 5는 2 밑, 6은 3 밑.
@@ -288,9 +308,10 @@
     };
   }
 
-  /* ── 지형 만들기: 언덕·강·오르막 사각형 목록 → 12×22 글자 지도 ──
-   * 겹침 우선순위: hill > slope > river > flat
+  /* ── 지형 만들기: 언덕·강·오르막·수풀 사각형 목록 → 12×22 글자 지도 ──
+   * 겹침 우선순위: hill > slope > bush > river > flat
    *  (언덕 띠를 가로지르는 오르막 사각형은 언덕 안쪽이 언덕으로 남고 가장자리에만 오르막이 생긴다)
+   *  v14: bushes는 맨 뒤 선택 인자 — 예전 buildTerrain(hills, rivers, slopes) 호출과 호환된다.
    */
   function inRects(rects, c, r) {
     for (var i = 0; i < (rects || []).length; i++) {
@@ -299,19 +320,326 @@
     }
     return false;
   }
-  function buildTerrain(hills, rivers, slopes) {
+  function buildTerrain(hills, rivers, slopes, bushes) {
     var rows = [];
     for (var r = 0; r < WORLD.h; r++) {
       var row = '';
       for (var c = 0; c < WORLD.w; c++) {
         if (inRects(hills, c, r)) row += '^';
         else if (inRects(slopes, c, r)) row += '/';
+        else if (inRects(bushes, c, r)) row += 'b';
         else if (inRects(rivers, c, r)) row += '~';
         else row += '.';
       }
       rows.push(row);
     }
     return rows;
+  }
+
+  /* ═════════════════════════════════════════════════════════
+   *  v14: 6~10 스테이지 랜덤 지형 생성기
+   *   · generateRandomStageTerrain(stageId, seed) — 같은 (stageId, seed) → 항상 같은 지형(결정적)
+   *   · 위쪽 5줄(0~4행)·아래쪽 5줄(17~21행)은 스폰 안전 구역이라 항상 평지.
+   *     가운데 5~16행에만 언덕·오르막·수풀·강을 놓는다.
+   *   · 생성 뒤 아군 기준칸(5,19)에서 BFS 거리장(cliffField)으로 모든 칸(언덕·적 스폰·오솔길 포함)이
+   *     이어졌는지 검사한다 — 고립된 절벽 섬·갇힌 빈 칸 0개.
+   *   · 연결 안 된 칸이 있으면 경계의 비언덕 칸을 오르막으로 뚫어 잇는다.
+   *     그래도 규칙을 못 맞추면 최대 30번 다시 시드하고, 마지막에는 안전한 폴백 지형.
+   * ═════════════════════════════════════════════════════════ */
+  var RANDOM_SAFE_TOP = 5;        // 0~4행 평지(적 스폰)
+  var RANDOM_SAFE_BOTTOM = 17;    // 17~21행 평지(아군 스폰)
+  var RANDOM_REF_CELL = { c: 5, r: 19 };
+  function hashSeed(stageId, seed) {
+    var h = ((stageId | 0) * 2654435761) >>> 0;
+    h = (h ^ Math.imul(((seed | 0) + 0x9e3779b9) >>> 0, 2246822519)) >>> 0;
+    h = (h ^ (h >>> 15)) >>> 0;
+    h = Math.imul(h, 2246822519) >>> 0;
+    return (h ^ (h >>> 13)) >>> 0;
+  }
+  function _randInt(rng, n) { return Math.floor(rng() * n); }
+  function _countGlyph(terrain, ch) {
+    var n = 0;
+    for (var r = 0; r < WORLD.h; r++) for (var c = 0; c < WORLD.w; c++) if (terrain[r].charAt(c) === ch) n++;
+    return n;
+  }
+  function _rollRawRandomTerrain(rng, stageId) {
+    var hills = [], rivers = [], slopes = [], bushes = [];
+    var i, q;
+    /* 언덕 1~3 덩어리 — 5~16행 안, 크기 2~5 × 1~3 */
+    var nHill = 1 + _randInt(rng, stageId >= 9 ? 3 : 2);
+    for (i = 0; i < nHill; i++) {
+      var hw = 2 + _randInt(rng, 4), hh = 1 + _randInt(rng, 3);
+      if (hw > WORLD.w) hw = WORLD.w;
+      var hx = _randInt(rng, WORLD.w - hw + 1);
+      var hy = RANDOM_SAFE_TOP + _randInt(rng, (RANDOM_SAFE_BOTTOM - RANDOM_SAFE_TOP) - hh + 1);
+      hills.push({ x0: hx, x1: hx + hw, y0: hy, y1: hy + hh });
+    }
+    /* 강 1줄 또는 2줄 띠 — 절반은 전장을 가로지르고, 절반은 한쪽만 */
+    if (rng() < (stageId >= 8 ? 0.75 : 0.6)) {
+      var rh = 1 + _randInt(rng, 2);
+      var ry = RANDOM_SAFE_TOP + 1 + _randInt(rng, (RANDOM_SAFE_BOTTOM - RANDOM_SAFE_TOP - 2) - rh + 1);
+      if (rng() < 0.5) rivers.push({ x0: 0, x1: WORLD.w, y0: ry, y1: ry + rh });
+      else {
+        var rw = 4 + _randInt(rng, 5);
+        var rx = _randInt(rng, WORLD.w - rw + 1);
+        rivers.push({ x0: rx, x1: rx + rw, y0: ry, y1: ry + rh });
+      }
+    }
+    /* 수풀 2~4 패치 — 2~4 × 1~2 */
+    var nBush = 2 + _randInt(rng, 3);
+    for (i = 0; i < nBush; i++) {
+      var bw = 2 + _randInt(rng, 3), bh = 1 + _randInt(rng, 2);
+      var bx = _randInt(rng, WORLD.w - bw + 1);
+      var by = RANDOM_SAFE_TOP + _randInt(rng, (RANDOM_SAFE_BOTTOM - RANDOM_SAFE_TOP) - bh + 1);
+      bushes.push({ x0: bx, x1: bx + bw, y0: by, y1: by + bh });
+    }
+    /* 오르막 — 언덕마다 1~2개를 가로질러 놓아 양쪽(또는 한쪽) 가장자리에 등로를 낸다 */
+    for (i = 0; i < hills.length; i++) {
+      q = hills[i];
+      var nRamp = 1 + _randInt(rng, 2);
+      for (var k = 0; k < nRamp; k++) {
+        if (rng() < 0.5) {
+          /* 세로로 가로지름(위·아래 가장자리에 등로) — 폭 1~2 */
+          var sw = 1 + _randInt(rng, 2);
+          var sxx = q.x0 + _randInt(rng, (q.x1 - q.x0) - sw + 1);
+          slopes.push({ x0: sxx, x1: sxx + sw, y0: Math.max(0, q.y0 - 1), y1: Math.min(WORLD.h, q.y1 + 1) });
+        } else {
+          /* 가로로 가로지름(좌·우 가장자리에 등로) — 높이 1~2 */
+          var sh = 1 + _randInt(rng, 2);
+          var syy = q.y0 + _randInt(rng, (q.y1 - q.y0) - sh + 1);
+          slopes.push({ x0: Math.max(0, q.x0 - 1), x1: Math.min(WORLD.w, q.x1 + 1), y0: syy, y1: syy + sh });
+        }
+      }
+    }
+    return { hills: hills, rivers: rivers, slopes: slopes, bushes: bushes };
+  }
+  /* 연결 안 된 칸이 있으면 경계의 비언덕 칸을 오르막으로 뚫어 잇는다 */
+  function _repairRandomTerrain(raw) {
+    var hills = raw.hills, rivers = raw.rivers, bushes = raw.bushes;
+    var slopes = raw.slopes.slice();
+    var terrain = buildTerrain(hills, rivers, slopes, bushes);
+    for (var iter = 0; iter < 20; iter++) {
+      terrain = buildTerrain(hills, rivers, slopes, bushes);
+      var f = cliffField(terrain, RANDOM_REF_CELL.c, RANDOM_REF_CELL.r);
+      var carved = null;
+      for (var r = 0; r < WORLD.h && !carved; r++) for (var c = 0; c < WORLD.w && !carved; c++) {
+        if (f[r * WORLD.w + c] >= 0) continue;
+        for (var d = 0; d < 4 && !carved; d++) {
+          var nc = c + (d === 0 ? 1 : d === 1 ? -1 : 0);
+          var nr = r + (d === 2 ? 1 : d === 3 ? -1 : 0);
+          if (nc < 0 || nc >= WORLD.w || nr < 0 || nr >= WORLD.h) continue;
+          if (f[nr * WORLD.w + nc] < 0) continue;
+          if (!cliffBlocked(terrain, c, r, nc, nr)) continue;
+          var uHill = terrain[r].charAt(c) === '^';
+          var sc = uHill ? nc : c, sr = uHill ? nr : r;
+          var rect = { x0: sc, x1: sc + 1, y0: sr, y1: sr + 1 };
+          var dup = false;
+          for (var si = 0; si < slopes.length; si++) {
+            if (slopes[si].x0 === rect.x0 && slopes[si].x1 === rect.x1 && slopes[si].y0 === rect.y0 && slopes[si].y1 === rect.y1) dup = true;
+          }
+          if (!dup) carved = rect;
+          break;
+        }
+      }
+      if (!carved) break;
+      slopes.push(carved);
+    }
+    terrain = buildTerrain(hills, rivers, slopes, bushes);
+    return { hills: hills, rivers: rivers, slopes: slopes, bushes: bushes, terrain: terrain };
+  }
+  function _validateRandomTerrain(terrain, stageId) {
+    var i, c, r;
+    /* 스폰 안전 구역(위 5줄·아래 5줄)은 반드시 평지 */
+    for (r = 0; r < WORLD.h; r++) {
+      if (r >= RANDOM_SAFE_TOP && r < RANDOM_SAFE_BOTTOM) continue;
+      for (c = 0; c < WORLD.w; c++) if (terrain[r].charAt(c) !== '.') return { ok: false, why: 'safe' };
+    }
+    var f = cliffField(terrain, RANDOM_REF_CELL.c, RANDOM_REF_CELL.r);
+    var unreachable = 0;
+    for (i = 0; i < WORLD.w * WORLD.h; i++) if (f[i] < 0) unreachable++;
+    if (unreachable > 0) return { ok: false, why: 'reach', unreachable: unreachable };
+    /* 적 스폰·적 웨이포인트도 같은 거리장으로 닿아야 한다 */
+    var st = STAGE_DEFS[stageId - 1];
+    if (st) {
+      var miss = 0;
+      (st.enemies || []).forEach(function (eg) {
+        (eg.spawns || []).forEach(function (sp) { if (f[cellRow(sp[1]) * WORLD.w + cellCol(sp[0])] < 0) miss++; });
+        (eg.waypoints || []).forEach(function (wp) { if (f[cellRow(wp.y) * WORLD.w + cellCol(wp.x)] < 0) miss++; });
+      });
+      if (miss > 0) return { ok: false, why: 'enemy', unreachable: miss };
+    }
+    var hills = _countGlyph(terrain, '^'), slopes = _countGlyph(terrain, '/'), bushes = _countGlyph(terrain, 'b');
+    if (hills < 3) return { ok: false, why: 'nohill' };
+    if (slopes < 1) return { ok: false, why: 'noramp' };
+    if (bushes < 3) return { ok: false, why: 'nobush' };
+    if (hills > 60) return { ok: false, why: 'toohill' };
+    return { ok: true, why: '', hills: hills, slopes: slopes, bushes: bushes, rivers: _countGlyph(terrain, '~'), unreachable: 0 };
+  }
+  function _fallbackRandomRects(stageId) {
+    var hills = [{ x0: 1, x1: 11, y0: 10, y1: 12 }];
+    var slopes = [{ x0: 2, x1: 4, y0: 9, y1: 13 }];
+    var bushes = [{ x0: 8, x1: 11, y0: 14, y1: 16 }, { x0: 0, x1: 2, y0: 14, y1: 16 }];
+    var rivers = stageId >= 7 ? [{ x0: 0, x1: 12, y0: 5, y1: 6 }] : [];
+    return { hills: hills, rivers: rivers, slopes: slopes, bushes: bushes };
+  }
+  /* 6~10 스테이지용 랜덤 지형 생성 — 순수 함수(부작용 없음). 같은 (stageId, seed) → 같은 결과 */
+  function generateRandomStageTerrain(stageId, seed) {
+    stageId = Math.max(6, Math.min(MAX_STAGES, stageId | 0)) || 6;
+    if (seed == null) seed = 1;
+    seed = seed >>> 0;
+    var h0 = hashSeed(stageId, seed);
+    var attempt, lastWhy = '';
+    for (attempt = 0; attempt < 30; attempt++) {
+      var rng = mulberry32((h0 + attempt * 7919 + 1) >>> 0);
+      var raw = _rollRawRandomTerrain(rng, stageId);
+      var fixed = _repairRandomTerrain(raw);
+      var v = _validateRandomTerrain(fixed.terrain, stageId);
+      if (v.ok) {
+        return { stageId: stageId, seed: seed, terrain: fixed.terrain, hills: fixed.hills, rivers: fixed.rivers, slopes: fixed.slopes, bushes: fixed.bushes, attempts: attempt + 1, fallback: false, reachable: true };
+      }
+      lastWhy = v.why || '';
+    }
+    var fb = _fallbackRandomRects(stageId);
+    var fbTerrain = buildTerrain(fb.hills, fb.rivers, fb.slopes, fb.bushes);
+    return { stageId: stageId, seed: seed, terrain: fbTerrain, hills: fb.hills, rivers: fb.rivers, slopes: fb.slopes, bushes: fb.bushes, attempts: 30, fallback: true, reachable: true, why: lastWhy };
+  }
+  /* 현재 스테이지 탭(STAGES[stageId-1])에 새 랜덤 지형(과 랜덤 적 편성·배치)을 적용한다 — 준비·전투가 같은 지형을 쓴다 */
+  function rollStageTerrain(stageId, seed) {
+    var st = STAGES[stageId - 1];
+    if (!st || !st.randomTerrain) return null;
+    if (seed == null) seed = (stageId * 7919 + 17) >>> 0;
+    var g = generateRandomStageTerrain(stageId, seed);
+    st.terrainSeed = g.seed; st.terrain = g.terrain;
+    st.hills = g.hills; st.rivers = g.rivers; st.slopes = g.slopes; st.bushes = g.bushes;
+    st.terrainAttempts = g.attempts; st.terrainFallback = g.fallback;
+    if (st.randomEnemies) {
+      st.enemies = generateRandomEnemies(stageId, g.seed);
+      st.enemyPower = computeTeamPower(st.enemies);
+    }
+    return g;
+  }
+
+  /* 랜덤 스테이지(6~10) 적 스폰표 — 위쪽 안전 구역(0~4행), y ≤ 4.0 */
+  var RANDOM_TOP_SPAWNS = [[5.1, 2.4], [6.0, 2.4], [6.9, 2.4], [5.1, 3.2], [6.0, 3.2], [6.9, 3.2], [4.2, 2.4], [7.8, 2.4], [4.2, 3.2], [7.8, 3.2], [5.1, 4.0], [6.0, 4.0], [6.9, 4.0], [4.2, 4.0], [7.8, 4.0], [3.3, 2.4], [8.7, 2.4], [3.3, 3.2], [8.7, 3.2], [5.1, 1.6], [6.0, 1.6], [6.9, 1.6]];
+  var RANDOM_ENEMY_WP = [{ x: 6.0, y: 14.0 }, { x: 6.0, y: 19.0 }];
+
+  /* ═════════════════════════════════════════════════════════
+   *  v14: 전투력 점수 · 6~10스테이지 랜덤 적 편성(전투력 항상 같음)
+   *   · 병과별 전투력(투명 공식): hp × atk × 공속 × (1 + 0.25×(사거리-1)) × (0.85 + 0.15×이속) × 10,
+   *     5점 단위로 반올림 — 보병 100 · 궁수 135 · 기병 120 · 방패병 105 · 철퇴병 110 · 창병 110.
+   *   · 스테이지 6~10은 targetPower가 고정 — 매번 지형·적 배치·병과 조합이 달라져도
+   *     computeTeamPower(stage.enemies) === targetPower 이다.
+   * ═════════════════════════════════════════════════════════ */
+  var POWER_TYPE_ORDER = ['infantry', 'archer', 'cavalry', 'shield', 'mace', 'spear'];
+  function computeUnitPower(typeId, star) {
+    var t = UNIT_TYPES[typeId];
+    if (!t) return 0;
+    var raw = t.hp * t.atk * t.attackSpeed * (1 + 0.25 * Math.max(0, t.range - 1)) * (0.85 + 0.15 * t.moveSpeed) * 10;
+    var base = Math.round(raw / 5) * 5;
+    var m = star ? starMult(star) : 1;
+    return base * m;
+  }
+  function computeTeamPower(enemies) {
+    var total = 0;
+    (enemies || []).forEach(function (eg) {
+      if (typeof eg === 'string') { total += computeUnitPower(eg, 1); return; }
+      if (Array.isArray(eg)) {
+        eg.forEach(function (u) {
+          if (typeof u === 'string') total += computeUnitPower(u, 1);
+          else if (u && u.type) total += computeUnitPower(u.type, u.star || 1);
+        });
+        return;
+      }
+      if (Array.isArray(eg.units)) {
+        eg.units.forEach(function (u) {
+          if (typeof u === 'string') total += computeUnitPower(u, 1);
+          else if (u && u.type) total += computeUnitPower(u.type, u.star || 1);
+        });
+      } else if (eg.count) {
+        total += computeUnitPower(eg.unit || 'infantry', 1) * Math.max(0, Math.floor(eg.count));
+      }
+    });
+    return total;
+  }
+  var _powerComboCache = {};
+  /* targetPower가 되는 모든 병과별 인원 벡터 [inf,arc,cav,shield,mace,spear] (폴백용) */
+  function _powerCombos(target) {
+    if (_powerComboCache[target]) return _powerComboCache[target];
+    var w = POWER_TYPE_ORDER.map(function (k) { return computeUnitPower(k, 1); });
+    var out = [];
+    function rec(i, rem, arr) {
+      if (i === 5) {
+        var c = rem / w[5];
+        if (c >= 0 && Math.floor(c) === c) { arr[5] = c; out.push(arr.slice()); }
+        return;
+      }
+      var maxC = Math.floor(rem / w[i]);
+      for (var c2 = 0; c2 <= maxC; c2++) { arr[i] = c2; rec(i + 1, rem - c2 * w[i], arr); }
+    }
+    rec(0, target, [0, 0, 0, 0, 0, 0]);
+    _powerComboCache[target] = out;
+    return out;
+  }
+  function _enemyComboValid(cnt, def) {
+    var n = 0, i, types = 0;
+    for (i = 0; i < 6; i++) { n += cnt[i]; if (cnt[i] > 0) types++; }
+    if (n < def.enemyCountRange[0] || n > def.enemyCountRange[1]) return false;
+    if (types < def.minEnemyTypes) return false;
+    if (cnt[1] < 1 || cnt[0] < 1) return false;                     // 궁수·보병 최소 1
+    var front = cnt[0] + cnt[3] + cnt[4] + cnt[5];
+    if (front < Math.ceil(n / 2)) return false;                      // 앞줄이 절반 이상
+    var mx = Math.max(cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5]);
+    if (mx > Math.ceil(n * 0.5) + 1) return false;                    // 한 병과가 과반을 넘지 않게
+    return true;
+  }
+  /* 6~10 스테이지 랜덤 적 편성 — 같은 (stageId, seed) → 같은 편성. 병과 총전투력은 항상 def.targetPower */
+  function generateRandomEnemies(stageId, seed) {
+    stageId = Math.max(6, Math.min(MAX_STAGES, stageId | 0)) || 6;
+    if (seed == null) seed = 1;
+    seed = seed >>> 0;
+    var def = STAGE_DEFS[stageId - 1];
+    var target = def.targetPower || 1150;
+    var range = def.enemyCountRange || [8, 12];
+    var rng = mulberry32(hashSeed(stageId * 97 + 13, seed));
+    var weights = POWER_TYPE_ORDER.map(function (k) { return computeUnitPower(k, 1); });
+    var chosen = null;
+    var attempt, i, k;
+    for (attempt = 0; attempt < 900; attempt++) {
+      var N = range[0] + Math.floor(rng() * (range[1] - range[0] + 1));
+      var cnt = [0, 0, 0, 0, 0, 0];
+      for (i = 0; i < N; i++) cnt[Math.floor(rng() * 6)]++;
+      var p = 0;
+      for (k = 0; k < 6; k++) p += cnt[k] * weights[k];
+      if (p !== target) continue;
+      if (!_enemyComboValid(cnt, def)) continue;
+      chosen = cnt;
+      break;
+    }
+    if (!chosen) {
+      /* 폴백: 전수 조합에서 규칙에 맞는 것을 고르고(균형 잡힌 것 우선), 없으면 제약을 풀고 고른다 */
+      var all = _powerCombos(target);
+      var ok = all.filter(function (a) { return _enemyComboValid(a, def); });
+      if (!ok.length) ok = all.filter(function (a) {
+        var n = 0; for (var j = 0; j < 6; j++) n += a[j];
+        return n >= 1;
+      });
+      if (!ok.length) ok = all;
+      chosen = ok[Math.floor(rng() * ok.length)] || [0, 0, 0, 0, 0, 0];
+    }
+    var units = [];
+    for (k = 0; k < 6; k++) for (i = 0; i < chosen[k]; i++) units.push(POWER_TYPE_ORDER[k]);
+    /* 배치 랜덤화: 상단 스폰표를 섞어 유닛 수만큼 앞에서 쓴다 */
+    var pool = RANDOM_TOP_SPAWNS.slice();
+    for (i = pool.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1));
+      var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+    var spawns = pool.slice(0, Math.max(1, units.length));
+    return [{
+      name: def.enemyName || ('랜덤 적군 ' + stageId),
+      units: units, spawns: spawns, order: 'attack',
+      waypoints: RANDOM_ENEMY_WP.map(function (w) { return { x: w.x, y: w.y }; })
+    }];
   }
 
   /* ═════════════════════════════════════════════════════════
@@ -330,7 +658,7 @@
       id: 1,
       name: '평지 3 vs 3',
       sub: '기본기 — 아래에서 출발해 위의 적을 향해 경로를 그리고 어택땅',
-      hills: [], rivers: [], slopes: [],
+      hills: [], rivers: [], slopes: [], bushes: [],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.1, 19.4], [6.0, 19.4], [6.9, 19.4], [5.1, 20.2], [6.0, 20.2], [6.9, 20.2], [4.2, 19.4], [7.8, 19.4], [4.2, 20.2], [7.8, 20.2], [3.3, 19.4], [8.7, 19.4], [3.3, 20.2], [8.7, 20.2], [5.1, 21.0], [6.0, 21.0], [6.9, 21.0], [4.2, 21.0], [7.8, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 2.0, y: 14.0 }, { x: 4.0, y: 8.0 }, { x: 6.0, y: 3.6 }] },
@@ -347,6 +675,8 @@
       hills: [{ x0: 1, x1: 11, y0: 11, y1: 13 }], rivers: [],
       /* v13: 능선 서쪽(2~3열)의 앞뒤(10·13행)가 오르막 — 이 오르막으로만 능선에 오르내린다 */
       slopes: [{ x0: 2, x1: 4, y0: 10, y1: 14 }],
+      /* v14: 능선 앞 동쪽(13~14행 8~10열)과 뒤 서쪽(6~7행 0~1열)에 수풀 — 매복 자리 (행 15+는 최대 편성 아군 스폰과 겹치지 않게 피한다) */
+      bushes: [{ x0: 8, x1: 11, y0: 13, y1: 15 }, { x0: 0, x1: 2, y0: 6, y1: 8 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 16.4 }, { x: 6.0, y: 11.8 }] },
@@ -364,6 +694,8 @@
       rivers: [{ x0: 0, x1: 12, y0: 8, y1: 10 }],
       /* v13: 언덕 남쪽(2~3열 17행)과 동쪽(5열 15~16행)이 오르막 */
       slopes: [{ x0: 2, x1: 4, y0: 16, y1: 18 }, { x0: 5, x1: 6, y0: 15, y1: 17 }],
+      /* v14: 강 남쪽 오른편(13~14행 7~10열)과 왼쪽 둑(12~13행 0~1열) 수풀 */
+      bushes: [{ x0: 7, x1: 11, y0: 13, y1: 15 }, { x0: 0, x1: 2, y0: 12, y1: 14 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[3.0, 19.6], [3.6, 19.6], [4.2, 19.6], [3.0, 20.4], [3.6, 20.4], [4.2, 20.4], [2.4, 19.4], [4.8, 19.4], [3.3, 18.8], [3.9, 18.8]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.2, y: 17.4 }, { x: 3.0, y: 16.0 }] },
@@ -381,6 +713,8 @@
       hills: [{ x0: 1, x1: 11, y0: 6, y1: 8 }], rivers: [],
       /* v13: 적 언덕 앞뒤(5·8행) 4~7열이 오르막 — 적 능선으로 통하는 유일한 등로 */
       slopes: [{ x0: 4, x1: 8, y0: 5, y1: 9 }],
+      /* v14: 적 능선 아래 좌우(9~10행)와 왼쪽 아래(14행 0~1열) 수풀 — 등로 양옆 매복 */
+      bushes: [{ x0: 0, x1: 3, y0: 9, y1: 11 }, { x0: 9, x1: 12, y0: 9, y1: 11 }, { x0: 0, x1: 2, y0: 14, y1: 15 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 7.0 }] },
@@ -400,6 +734,8 @@
       /* v13: 언덕 동쪽(6~7열 12~13행)이 오르막 — 북·서·남 가장자리는 절벽이고
        *   적은 강(10~11행)을 건너온 그대로(=강 -10% 상태) 동쪽 오르막으로 언덕에 올라선다 */
       slopes: [{ x0: 6, x1: 8, y0: 12, y1: 14 }],
+      /* v14: 강 남쪽 서쪽·동쪽 둑(12~14행)과 오른쪽 아래(14행 7~9열) 수풀 */
+      bushes: [{ x0: 0, x1: 2, y0: 13, y1: 15 }, { x0: 8, x1: 12, y0: 12, y1: 14 }, { x0: 7, x1: 10, y0: 14, y1: 15 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[3.2, 19.6], [3.8, 19.6], [4.4, 19.6], [3.2, 20.4], [3.8, 20.4], [4.4, 20.4], [2.6, 19.4], [5.0, 19.4], [3.5, 18.8], [4.1, 18.8], [2.6, 20.6], [5.0, 20.6], [5.6, 19.8], [6.2, 20.6], [2.8, 21.2], [3.8, 21.2], [5.0, 21.2], [6.8, 19.8], [7.4, 20.6]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 16.0 }, { x: 4.0, y: 13.0 }] },
@@ -409,6 +745,74 @@
       ],
       reward: 100, repeat: 10,
       hint: '강둑 언덕은 북·서·남 가장자리가 절벽이에요 — 동쪽에 붙은 오르막(↗)으로만 오르내릴 수 있어요. 언덕으로 가는 경로를 [어택땅]으로 그리세요. 적은 강을 건너느라 10% 약해져요. 보병으로 적 기병을 막고, 궁수로 적 보병을 쓰러뜨리세요.'
+    },
+    /* ── v14: 6~10 스테이지 — 들어갈 때마다 새 시드로 지형·적 편성·배치를 다시 만드는 랜덤 스테이지 ──
+     *   targetPower 고정: 지형·적 배치·병과 조합이 바뀌어도 총 전투력은 항상 같다.
+     *   fogOfWar: 상단 0~10행은 적 진영 안개 — 아군 시야(약 3.8칸)로만 걷힌다. */
+    {
+      id: 6,
+      name: '산길 매복',
+      sub: '랜덤 지형 — 매번 달라지는 산길',
+      randomTerrain: true, randomEnemies: true, fogOfWar: true,
+      targetPower: 1150, enemyCountRange: [9, 11], minEnemyTypes: 3, enemyName: '산길 적군',
+      hills: [], rivers: [], slopes: [], bushes: [],
+      playerGrid: true,
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 8.0 }] },
+      enemies: [],
+      reward: 120, repeat: 12,
+      hint: '들어갈 때마다 지형·적 배치·병과 조합이 새로 바뀌는 랜덤 스테이지예요. 적 전투력은 항상 1150으로 같아요. 상단은 안개 — 아군이 다가가야 걷히고, 수풀에 숨은 적은 가까이 가거나 화공(🔥)으로 불태워 드러내세요.'
+    },
+    {
+      id: 7,
+      name: '강 건너 기습',
+      sub: '랜덤 지형 — 강과 수풀이 매번 새로',
+      randomTerrain: true, randomEnemies: true, fogOfWar: true,
+      targetPower: 1350, enemyCountRange: [10, 13], minEnemyTypes: 4, enemyName: '기습대',
+      hills: [], rivers: [], slopes: [], bushes: [],
+      playerGrid: true,
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 8.0 }] },
+      enemies: [],
+      reward: 140, repeat: 14,
+      hint: '랜덤 지형 스테이지예요. 적 전투력은 항상 1350으로 같고 병과 조합·배치만 달라져요. 안개는 아군 시야로 걷히고, 수풀에 들어가면 은신 — 화공(🔥)으로 불태우면 그 위 유닛 모두가 더 큰 피해를 받아요.'
+    },
+    {
+      id: 8,
+      name: '험로 돌파',
+      sub: '랜덤 지형 — 적이 더 많고 다양해짐',
+      randomTerrain: true, randomEnemies: true, fogOfWar: true,
+      targetPower: 1550, enemyCountRange: [12, 15], minEnemyTypes: 4, enemyName: '험로 수비대',
+      hills: [], rivers: [], slopes: [], bushes: [],
+      playerGrid: true,
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 8.0 }] },
+      enemies: [],
+      reward: 160, repeat: 16,
+      hint: '랜덤 지형 스테이지예요. 적 전투력은 항상 1550으로 같아요. 두 삼각형 상성(보▶기▶궁▶보 · 철▶방▶창▶철)을 섞어 편성하고, 화공(🔥)은 수풀에 숨은 적이나 몰린 적에게 아껴 쓰세요.'
+    },
+    {
+      id: 9,
+      name: '포위망',
+      sub: '랜덤 지형 — 수적 열세를 지형으로 이겨라',
+      randomTerrain: true, randomEnemies: true, fogOfWar: true,
+      targetPower: 1750, enemyCountRange: [14, 17], minEnemyTypes: 5, enemyName: '포위군',
+      hills: [], rivers: [], slopes: [], bushes: [],
+      playerGrid: true,
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 8.0 }] },
+      enemies: [],
+      reward: 180, repeat: 18,
+      hint: '랜덤 지형 스테이지예요. 적 전투력은 항상 1750으로 같아요. 언덕 위에서 받으면 피해·회피·사거리 +10%, 오르막은 그 절반 — 수풀 은신과 화공(🔥)으로 지형을 내 편으로 만드세요.'
+    },
+    {
+      id: 10,
+      name: '최후의 결전',
+      sub: '랜덤 지형 — 모든 병과가 총출동',
+      randomTerrain: true, randomEnemies: true, fogOfWar: true,
+      targetPower: 2000, enemyCountRange: [15, 20], minEnemyTypes: 5, enemyName: '결전 대군',
+      hills: [], rivers: [], slopes: [], bushes: [],
+      playerGrid: true,
+      defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 8.0 }] },
+      enemies: [],
+      reward: 200, repeat: 20,
+      hint: '마지막 랜덤 지형 스테이지예요. 적 전투력은 항상 2000으로 같고 매번 지형·배치·조합이 새로 바뀌어요. 6병과 상성과 수풀·오르막·절벽·화공을 모두 활용하세요.'
     }
   ];
 
@@ -419,10 +823,25 @@
     copy.hills = def.hills || [];
     copy.rivers = def.rivers || [];
     copy.slopes = def.slopes || [];
-    copy.terrain = buildTerrain(copy.hills, copy.rivers, copy.slopes);
+    copy.bushes = def.bushes || [];
     /* v8: 내장 스테이지(playerGrid)는 3열 가로 격자로 아군을 스폰한다 —
      * playerSpawns 표도 같은 격자(최대 편성 기준)에서 만들어 둔다. */
     if (def.playerGrid) copy.playerSpawns = playerGridSpawns();
+    if (def.randomTerrain) {
+      /* 처음에도 유효한 지형으로 시작한다 — 실제 진입 때 script가 rollStageTerrain으로 새 시드를 준다 */
+      var seed0 = def.defaultSeed != null ? def.defaultSeed : (1000 + def.id * 97);
+      var g = generateRandomStageTerrain(def.id, seed0);
+      copy.terrainSeed = g.seed; copy.terrain = g.terrain;
+      copy.hills = g.hills; copy.rivers = g.rivers; copy.slopes = g.slopes; copy.bushes = g.bushes;
+      copy.terrainFallback = g.fallback;
+      if (def.randomEnemies) {
+        copy.enemies = generateRandomEnemies(def.id, g.seed);
+        copy.enemyPower = computeTeamPower(copy.enemies);
+      }
+    } else {
+      copy.terrain = buildTerrain(copy.hills, copy.rivers, copy.slopes, copy.bushes);
+      copy.enemyPower = computeTeamPower(copy.enemies);
+    }
     return copy;
   }
   var STAGES = STAGE_DEFS.map(buildStage);
@@ -436,6 +855,176 @@
     if (r < 0) r = 0; else if (r >= WORLD.h) r = WORLD.h - 1;
     var g = terrain[r].charAt(c);
     return TERRAIN[GLYPH_TO_TERRAIN[g] || 'flat'];
+  }
+
+  /* ═════════════════════════════════════════════════════════
+   *  v14: 수풀 은신 · 화공(연소) 규칙
+   *   · battle.fire['c,r'] = { state: 'burning' | 'burned', t, spread } — 전장마다 별도(지형 글자는 그대로 'b')
+   *   · 은신: 수풀 위 + 불타지/타지 않은 수풀 + revealTimer 0 + 1.5칸 안에 적 없음
+   *   · 공격 시작 시 revealTimer = REVEAL_SECONDS(1.6) — 공격마다 갱신
+   *   · 화공: useFireAttack(battle, x, y) — 착탄 칸 유닛에 FIRE_STRIKE_DMG, 수풀이면 burning
+   *     burning 칸은 BURN_SPREAD_DELAY마다 상하좌우 수풀로 번지고 BURN_SECONDS 뒤 burned
+   * ═════════════════════════════════════════════════════════ */
+  function cellFireState(battle, c, r) {
+    if (!battle || !battle.fire) return null;
+    var f = battle.fire[c + ',' + r];
+    return f ? f.state : null;
+  }
+  function fireStateAt(battle, x, y) {
+    return cellFireState(battle, cellCol(x), cellRow(y));
+  }
+  function _bushGlyphAt(terrain, c, r) {
+    if (c < 0 || r < 0 || c >= WORLD.w || r >= WORLD.h) return false;
+    return terrain[r].charAt(c) === 'b';
+  }
+  function isUnitStealthed(battle, u) {
+    if (!u || !u.alive || !battle || !battle.terrain) return false;
+    if ((u.revealTimer || 0) > 0) return false;
+    if (terrainAtXY(battle.terrain, u.x, u.y).id !== 'bush') return false;
+    var fs = cellFireState(battle, cellCol(u.x), cellRow(u.y));
+    if (fs === 'burning' || fs === 'burned') return false;
+    for (var i = 0; i < battle.units.length; i++) {
+      var o = battle.units[i];
+      if (!o.alive || o.team === u.team) continue;
+      if (dist(u.x, u.y, o.x, o.y) <= STEALTH_ADJACENT_DIST) return false;
+    }
+    return true;
+  }
+  function _refreshStealth(battle) {
+    var us = battle.units;
+    for (var i = 0; i < us.length; i++) {
+      var u = us[i];
+      if (u.revealTimer > 0) u.revealTimer = Math.max(0, u.revealTimer - DT);
+    }
+    for (var j = 0; j < us.length; j++) {
+      var v = us[j];
+      v.stealthed = v.alive ? isUnitStealthed(battle, v) : false;
+    }
+  }
+  function _terrainVuln(battle, x, y) {
+    var v = terrainAtXY(battle.terrain, x, y).vuln;
+    if (fireStateAt(battle, x, y) === 'burning') v *= BURN_VULN;
+    return v;
+  }
+  function _igniteBushCell(battle, c, r) {
+    if (!_bushGlyphAt(battle.terrain, c, r)) return false;
+    var key = c + ',' + r;
+    if (battle.fire[key]) return false;
+    battle.fire[key] = { state: 'burning', t: BURN_SECONDS, spread: BURN_SPREAD_DELAY };
+    /* 불 속에서는 바로 드러난다 */
+    for (var i = 0; i < battle.units.length; i++) {
+      var u = battle.units[i];
+      if (u.alive && cellCol(u.x) === c && cellRow(u.y) === r) u.stealthed = false;
+    }
+    battle.events.push({ type: 'ignite', c: c, r: r, x: c + 0.5, y: r + 0.5, t: battle.time });
+    return true;
+  }
+  /* 화공 — 전투 중 화면에서 고른 타일 (x,y)에 불화살 착탄 */
+  function useFireAttack(battle, x, y) {
+    if (!battle || battle.over) return { ok: false, reason: 'over' };
+    if ((battle.fireUsesLeft || 0) <= 0) return { ok: false, reason: 'empty' };
+    var c = cellCol(x), r = cellRow(y);
+    var cx = c + 0.5, cy = r + 0.5;
+    battle.fireUsesLeft--;
+    battle.events.push({ type: 'fireStrike', x: cx, y: cy, c: c, r: r, t: battle.time });
+    /* 착탄 칸의 모든 유닛(피아 구분 없이)에게 바로 화염 피해 */
+    for (var i = 0; i < battle.units.length; i++) {
+      var u = battle.units[i];
+      if (!u.alive) continue;
+      if (cellCol(u.x) !== c || cellRow(u.y) !== r) continue;
+      applyDamage(battle, 0, u, FIRE_STRIKE_DMG, cx, cy, 'fire', 'even');
+    }
+    var ignited = _igniteBushCell(battle, c, r);
+    return { ok: true, c: c, r: r, ignited: ignited, usesLeft: battle.fireUsesLeft };
+  }
+  function _updateFire(battle) {
+    if (!battle.fire) return;
+    var keys = Object.keys(battle.fire);
+    var spreadTo = [];
+    for (var i = 0; i < keys.length; i++) {
+      var f = battle.fire[keys[i]];
+      if (!f || f.state !== 'burning') continue;
+      var parts = keys[i].split(','), c = Number(parts[0]), r = Number(parts[1]);
+      f.t -= DT;
+      if (f.spread > 0) {
+        f.spread -= DT;
+        if (f.spread <= 0) {
+          f.spread = 0;
+          var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (var d = 0; d < 4; d++) {
+            var nc = c + dirs[d][0], nr = r + dirs[d][1];
+            if (!_bushGlyphAt(battle.terrain, nc, nr)) continue;
+            if (battle.fire[nc + ',' + nr]) continue;
+            spreadTo.push([nc, nr]);
+          }
+        }
+      }
+      if (f.t <= 0) {
+        f.t = 0; f.state = 'burned'; delete f.spread;
+        battle.events.push({ type: 'burnout', c: c, r: r, x: c + 0.5, y: r + 0.5, t: battle.time });
+      }
+    }
+    for (var s = 0; s < spreadTo.length; s++) _igniteBushCell(battle, spreadTo[s][0], spreadTo[s][1]);
+  }
+  function _applyBurnDot(battle) {
+    for (var i = 0; i < battle.units.length; i++) {
+      var u = battle.units[i];
+      if (!u.alive) continue;
+      if (cellFireState(battle, cellCol(u.x), cellRow(u.y)) !== 'burning') { u._burnAcc = 0; continue; }
+      u._burnAcc = (u._burnAcc || 0) + BURN_DOT_PER_SEC * DT;
+      while (u._burnAcc >= BURN_DOT_TICK - 1e-9 && u.alive) {
+        u._burnAcc -= BURN_DOT_TICK;
+        applyDamage(battle, 0, u, BURN_DOT_TICK, u.x, u.y, 'burn', 'even');
+      }
+    }
+  }
+
+  /* ═════════════════════════════════════════════════════════
+   *  v14: 전장의 안개(fogOfWar) — 6~10 랜덤 스테이지
+   *   · enemy zone: 0~FOG_BOUNDARY_ROW-1행(0~10행)은 처음엔 안개. 아래 셈(11~21행)은 항상 보인다.
+   *   · 전투 중 아군 유닛의 시야 반경(기본 3.8칸 · 궁수 +0.8 · 언덕/오르막 위 +0.6) 안의 칸이
+   *     영구히 밝아진다(battle.explored). 시야는 엔진의 수풀 은신과 별개 — 안개가 걷힌 수풀의 적도
+   *     수풀 은신(인접 1.5칸 또는 공격 시 노출)을 그대로 따른다.
+   * ═════════════════════════════════════════════════════════ */
+  var VISION_RADIUS = 3.8;
+  var VISION_ARCHER_BONUS = 0.8;
+  var VISION_HILL_BONUS = 0.6;
+  var FOG_BOUNDARY_ROW = 11;
+  function _unitVisionRadius(battle, u) {
+    var r = VISION_RADIUS;
+    if (u.type === 'archer') r += VISION_ARCHER_BONUS;
+    var t = terrainAtXY(battle.terrain, u.x, u.y);
+    if (t.id === 'hill' || t.id === 'slope') r += VISION_HILL_BONUS;
+    return r;
+  }
+  function _updateFog(battle) {
+    if (!battle || !battle.fogEnabled || !battle.explored) return;
+    var W = WORLD.w, H = WORLD.h, ex = battle.explored;
+    for (var i = 0; i < battle.units.length; i++) {
+      var u = battle.units[i];
+      if (!u.alive || u.team !== 'player') continue;
+      var rad = _unitVisionRadius(battle, u);
+      var rr = rad * rad;
+      var r0 = Math.max(0, Math.floor(u.y - rad)), r1 = Math.min(H - 1, Math.floor(u.y + rad));
+      var c0 = Math.max(0, Math.floor(u.x - rad)), c1 = Math.min(W - 1, Math.floor(u.x + rad));
+      for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+        var dx = (c + 0.5) - u.x, dy = (r + 0.5) - u.y;
+        if (dx * dx + dy * dy <= rr) ex[r * W + c] = 1;
+      }
+    }
+  }
+  function _initFog(battle) {
+    if (!battle.fogEnabled) { battle.explored = null; return; }
+    var W = WORLD.w, H = WORLD.h;
+    var ex = new Uint8Array(W * H);
+    for (var r = FOG_BOUNDARY_ROW; r < H; r++) for (var c = 0; c < W; c++) ex[r * W + c] = 1;
+    battle.explored = ex;
+    _updateFog(battle);
+  }
+  function isCellExplored(battle, x, y) {
+    if (!battle || !battle.fogEnabled) return true;
+    if (!battle.explored) return false;
+    return !!battle.explored[cellRow(y) * WORLD.w + cellCol(x)];
   }
 
   /* ═════════════════════════════════════════════════════════
@@ -649,7 +1238,7 @@
       assign: [0, 0, 0],             // 병사별 소속 그룹
       reserve: [],                   // v11: 보관함(예비 병력) — 출전 그룹 밖, 전투에 나가지 않는다
       unlocked: 1,                   // 열린 최대 스테이지
-      cleared: [false, false, false, false, false],
+      cleared: [false, false, false, false, false, false, false, false, false, false],
       stage: 1,                      // 현재 보고 있는 스테이지
       plans: {},                     // { stageId: [{order, waypoints}] } — v3에는 hold 없음
       v6Plans: true,                  // v6: 경로는 처음에 아무것도 없게(예전 세이브의 자동 경로 1회 비우기 표시)
@@ -867,7 +1456,7 @@
     if (rawPlans && typeof rawPlans === 'object' && !Array.isArray(rawPlans)) {
       for (var pk in rawPlans) {
         if (!Object.prototype.hasOwnProperty.call(rawPlans, pk)) continue;
-        if (!/^[1-9]$/.test(pk)) continue;
+        if (!/^([1-9]|10)$/.test(pk)) continue;
         var arr = rawPlans[pk];
         if (!Array.isArray(arr)) continue;
         var clean = [];
@@ -1516,6 +2105,10 @@
       groups: [],
       projectiles: [],
       events: [],
+      fire: {},                    // v14: 수풀 연소 상태 { 'c,r': {state:'burning'|'burned', t, spread} }
+      fireUsesLeft: FIRE_ATTACK_USES,
+      fogEnabled: !!stage.fogOfWar,
+      explored: null,
       rng: mulberry32(seed),
       alivePlayer: 0,
       aliveEnemy: 0,
@@ -1547,6 +2140,8 @@
         flash: 0,
         kick: 0, kickX: 0, kickY: 0,
         moving: false,
+        /* v14: 수풀 은신·화공 */
+        revealTimer: 0, stealthed: false, _burnAcc: 0,
         /* v13: 절벽 우회 캐시 — 오르막 경유 판단을 매 틱 새로 하지 않게(숨은 필드는 여기서 미리 선언) */
         _navKey: -1, _navBlocked: false, _wpBlockT: 0
       };
@@ -1642,6 +2237,8 @@
         });
       } else if (g3.order === 'hold') { g3.holdLeft = HOLD_SECONDS; }
     });
+    _refreshStealth(battle);   // v14: 시작부터 수풀 위 유닛은 은신 상태
+    _initFog(battle);          // v14: 전장의 안개 — 아래 쪽(11행~)은 보이고 위는 아군 시야로만
     return battle;
   }
 
@@ -1695,7 +2292,7 @@
     var best = null, bestD = maxDist == null ? Infinity : maxDist;
     for (var i = 0; i < battle.units.length; i++) {
       var o = battle.units[i];
-      if (!o.alive || o.team === u.team) continue;
+      if (!o.alive || o.team === u.team || o.stealthed) continue;   // v14: 수풀에 은신한 적은 보이지 않는다
       var d = dist(u.x, u.y, o.x, o.y);
       if (d < bestD) { bestD = d; best = o; }
     }
@@ -1790,9 +2387,9 @@
       battle.events.push({ type: 'miss', id: u.id, targetId: tgt.id, x: tgt.x, y: tgt.y, kind: 'melee', t: battle.time });
       return;
     }
-    // 주는 피해 × 지형 배율(강 -10%) × 대상이 받는 피해 배율(강 +10%) × 상성 배율(보>기>궁>보)
+    // 주는 피해 × 지형 배율(강 -10%) × 대상이 받는 피해 배율(강 +10% · v14 불타는 수풀 ×1.25) × 상성 배율(보>기>궁>보)
     var cf = counterFactor(u.type, tgt.type);
-    var dmg = Math.round(u.atk * uTerr.dmgMul * tTerr.vuln * cf * 100) / 100;
+    var dmg = Math.round(u.atk * uTerr.dmgMul * _terrainVuln(battle, tgt.x, tgt.y) * cf * 100) / 100;
     applyDamage(battle, u.id, tgt, dmg, u.x, u.y, 'melee', counterKind(u.type, tgt.type));
   }
 
@@ -1823,7 +2420,7 @@
     }
     var atkType = p.attackerType || (function () { var o = unitById(battle, p.ownerId); return o ? o.type : null; })();
     var cf = counterFactor(atkType, tgt.type);
-    var dmg = Math.round(p.atk * tTerr.vuln * cf * 100) / 100;
+    var dmg = Math.round(p.atk * _terrainVuln(battle, tgt.x, tgt.y) * cf * 100) / 100;
     applyDamage(battle, p.ownerId, tgt, dmg, p.sx, p.sy, 'arrow', counterKind(atkType, tgt.type));
   }
 
@@ -1912,6 +2509,9 @@
         // 공격 속도 × 지형 배율(강 -10%)
         u.cooldown = 1 / (u.attackSpeed * terr.atkSpeedMul);
         u.swing = 0; u.swingTx = target.x; u.swingTy = target.y; u.swingTargetId = target.id;
+        /* v14: 공격을 실행하면 잠시 노출 — 수풀 은신이 풀린다(공격할 때마다 1.6초 갱신) */
+        u.revealTimer = REVEAL_SECONDS;
+        u.stealthed = false;
         // 같은 순간에 걸친 일격도 미세한 템포 차이로 갈린다(동시 타격 편향 방지)
         // v5: 폭을 넓혀 같은 틱에 격돌하는 '락스텝'을 줄이고 미러전을 공정하게
         var windup = WINDUP + battle.rng() * 0.12;
@@ -2056,6 +2656,12 @@
     var dt = DT;
     battle.time = Math.round((battle.time + dt) * 1e6) / 1e6;
 
+    /* 0. v14: 노출 타이머·수풀 은신 갱신 · 화공 연소 진행/번짐 · 불타는 수풀 지속 피해 */
+    _refreshStealth(battle);
+    _updateFire(battle);
+    _applyBurnDot(battle);
+    if (battle.over) return battle;
+
     /* 1. 홀드 타이머(holdEnabled일 때만) & 시간 초과 규칙 */
     for (var gi = 0; gi < battle.groups.length; gi++) {
       var g = battle.groups[gi];
@@ -2112,6 +2718,9 @@
 
     /* 3. 겹침 분리 */
     separate(battle);
+
+    /* 3.5 v14: 아군 시야로 전장의 안개를 걷는다(영구 탐사) */
+    _updateFog(battle);
 
     /* 4. 그룹 도착 판정 */
     for (var gk = 0; gk < battle.groups.length; gk++) {
@@ -2224,6 +2833,14 @@
     randomUnitCost: randomUnitCost, capCost: capCost, groupCost: groupCost,
     resamplePath: resamplePath,
     buildTerrain: buildTerrain, buildStage: buildStage, terrainAtXY: terrainAtXY, stageById: stageById,
+    generateRandomStageTerrain: generateRandomStageTerrain, rollStageTerrain: rollStageTerrain,
+    computeUnitPower: computeUnitPower, computeTeamPower: computeTeamPower, generateRandomEnemies: generateRandomEnemies,
+    VISION_RADIUS: VISION_RADIUS, VISION_ARCHER_BONUS: VISION_ARCHER_BONUS, VISION_HILL_BONUS: VISION_HILL_BONUS,
+    FOG_BOUNDARY_ROW: FOG_BOUNDARY_ROW, isCellExplored: isCellExplored,
+    cellFireState: cellFireState, fireStateAt: fireStateAt, isUnitStealthed: isUnitStealthed, useFireAttack: useFireAttack,
+    STEALTH_ADJACENT_DIST: STEALTH_ADJACENT_DIST, REVEAL_SECONDS: REVEAL_SECONDS,
+    BURN_SECONDS: BURN_SECONDS, BURN_SPREAD_DELAY: BURN_SPREAD_DELAY, BURN_VULN: BURN_VULN,
+    BURN_DOT_PER_SEC: BURN_DOT_PER_SEC, BURN_DOT_TICK: BURN_DOT_TICK, FIRE_ATTACK_USES: FIRE_ATTACK_USES, FIRE_STRIKE_DMG: FIRE_STRIKE_DMG,
     cliffBlocked: cliffBlocked, canStep: canStep, cliffField: cliffField, flowNextCell: flowNextCell, terrainInfo: terrainInfo,
     cellCol: cellCol, cellRow: cellRow,
     newSave: newSave, migrateSave: migrateSave, unitCount: unitCount, groupCount: groupCount,

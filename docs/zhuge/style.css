@@ -1,4 +1,4 @@
-/* 제갈량 · ZHUGE v13 — style.css
+/* 제갈량 · ZHUGE v14 — style.css
  * 손에 잡히는 모바일 전략 게임 느낌: 스프링 눌림, 부드러운 전환, 한지/옥/금 포인트 */
 :root {
   --paper: #efe8d8;
@@ -138,6 +138,9 @@ h1, h2, h3, p { margin: 0; }
 .badge.hill { color: #6b5316; background: #f6ecd2; border-color: #dfcb96; }
 .badge.slope { color: #7a5512; background: #f8ecd0; border-color: #e0c88f; }
 .badge.river { color: #255f86; background: #e2f0f8; border-color: #b5d6e8; }
+.badge.bush { color: #2f6b3a; background: #e6f2dc; border-color: #bcd6a8; }
+.badge.random { color: #6a3d86; background: #f1e8f8; border-color: #d6bfe8; }
+.badge.power { color: #7a3413; background: #fbeadb; border-color: #e6c09a; }
 .badge.archer { color: #23604f; background: #e2f3ec; border-color: #b0dccb; }
 .badge.enemy { color: var(--crimson-2); background: #f8eae6; border-color: #e4c3ba; }
 .badge.gold { color: #6b4c14; background: var(--gold-bg); border-color: #dfcb96; }
@@ -474,6 +477,21 @@ h1, h2, h3, p { margin: 0; }
 .float-top.battle-top { padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 8px; }
 .float-top.battle-top .battle-clock { font-size: 14px; }
 .float-top.battle-top .qbtn { width: 28px; height: 28px; }
+
+/* v14: 전투 중 하단 플로팅 화공 버튼 — 도크 바로 위 오른쪽 */
+.fire-pill {
+  position: absolute; right: 8px; bottom: calc(100% + 8px); z-index: 5;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 7px 12px; border-radius: 999px; border: 1.5px solid #c76a2c;
+  background: linear-gradient(180deg, #fff4e2, #ffd9a8); color: #7a3413;
+  font-size: 12px; font-weight: 800; letter-spacing: -0.01em;
+  box-shadow: 0 4px 12px rgba(160, 70, 20, 0.25);
+  transition: transform .3s var(--spring), box-shadow .2s ease, background-color .2s ease;
+}
+.fire-pill small { font-size: 10px; font-weight: 800; color: #fff; background: #c0561f; border-radius: 999px; padding: 1px 6px; line-height: 1.4; }
+.fire-pill.armed { background: linear-gradient(180deg, #ffd08a, #ff9a3c); border-color: #a8431a; color: #4d1d08; box-shadow: 0 0 0 3px rgba(255, 140, 40, 0.35), 0 4px 14px rgba(160, 70, 20, 0.4); animation: firePillPulse .7s ease-in-out infinite alternate; }
+.fire-pill:disabled { opacity: .45; filter: saturate(.5); cursor: default; }
+@keyframes firePillPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
 
 /* 준비 화면 위 작은 안내들 — 상단 바 아래로 */
 .prep-screen .counter-legend { top: calc(52px + env(safe-area-inset-top, 0px)); bottom: auto; right: 8px; }
