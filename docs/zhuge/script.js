@@ -1,4 +1,6 @@
-/* 제갈량 · ZHUGE v12 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병·방패병·철퇴병·창병) · 전장 직접 조작 · 보관함 · 수동 합성 · 스탯 카드 · 소리 UI · 세이브
+/* 제갈량 · ZHUGE v13 — 화면 전환 · 치비 캐릭터 렌더러(보병·궁수·기병·방패병·철퇴병·창병) · 전장 직접 조작 · 보관함 · 수동 합성 · 스탯 카드 · 소리 UI · 세이브
+ *  · v13: 오르막(slope) 지형(계단·빗금 타일 + ↗ 이름표)과 절벽(cliff) — 오르막이 닿지 않은
+ *        언덕 가장자리에 두꺼운 암벽 선과 절벽 빗살을 그린다. 전투 중 절벽 우회는 엔진(engine.js)이 맡는다.
  * 엔진(engine.js)의 순수 시뮬레이션 위에 60fps Canvas 2D 렌더링과 상태 기반 화면을 얹는다.
  * 화면: menu → stages → prep → battle → result  (+ settings)
  *  · v8: 그룹을 가로 3열(1 2 3 / 4 5 6)로 배치하고 번호 배지를 그룹 상자 윗부분 가운데에 둔다.
@@ -288,19 +290,39 @@
     for (var row = 1; row < Z.WORLD.h; row++) { c.moveTo(ox, oy + row * sy + 0.5); c.lineTo(ox + mw, oy + row * sy + 0.5); }
     c.stroke();
 
+    /* v13: 지형 이름표 배치용 — 이번 프레임의 지형별 패치 경계와 이미 그린 이름표 자리 */
+    terrainLabelRects.length = 0;
+    terrainPatchBoxes = { hill: terrainPatchBox(terrain, '^'), slope: terrainPatchBox(terrain, '/'), river: terrainPatchBox(terrain, '~') };
+
     drawRivers(c, V, terrain, t);
     drawHills(c, V, terrain);
+    drawSlopes(c, V, terrain);
+    drawCliffs(c, V, terrain);   // v13: 오르막이 닿지 않은 언덕 가장자리 = 절벽
 
     c.strokeStyle = 'rgba(96,80,52,0.28)';
     c.lineWidth = 1.5;
     c.strokeRect(ox + 0.75, oy + 0.75, mw - 1.5, mh - 1.5);
   }
 
-  /* 지형 이름표를 패치 가장자리 바깥에 작은 알약 배경으로 — 병사 머리와 겹치지 않는다 */
-  function drawTerrainLabel(c, V, text, color, bg, patch) {
+  /* 지형 이름표를 패치 가장자리 바깥에 작은 알약 배경으로 — 병사 머리와 겹치지 않는다
+   *  v13: 다른 지형 패치(언덕·오르막·강)나 다른 이름표와 겹치면 다음 자리 후보로 옮긴다
+   *  (후보: 아래 오른쪽 → 아래 왼쪽 → 위 오른쪽 → 위 왼쪽 → 오른쪽 → 왼쪽 가운데). gap: 절벽 빗살을 피하는 여백(px) */
+  var terrainLabelRects = [];
+  var terrainPatchBoxes = {};
+  function terrainPatchBox(terrain, ch) {
+    var minC = 99, maxC = -1, minR = 99, maxR = -1;
+    for (var r = 0; r < Z.WORLD.h; r++) for (var c = 0; c < Z.WORLD.w; c++) if (terrain[r].charAt(c) === ch) {
+      if (c < minC) minC = c; if (c > maxC) maxC = c; if (r < minR) minR = r; if (r > maxR) maxR = r;
+    }
+    return maxC < 0 ? null : { minC: minC, maxC: maxC, minR: minR, maxR: maxR };
+  }
+  function rectsOverlap13(a, b) { return !(a.x1 <= b.x0 || a.x0 >= b.x1 || a.y1 <= b.y0 || a.y0 >= b.y1); }
+
+  function drawTerrainLabel(c, V, text, color, bg, patch, kind, gap) {
     var sc = V.scale;
     var tx = V.sx || sc, ty = V.sy || sc;
     var ox = V.ox || 0, oy = V.oy != null ? V.oy : (V.padTop || 0);
+    gap = gap || 0;
     c.save();
     c.font = '700 ' + Math.max(9, Math.round(sc * 0.36)) + 'px system-ui, sans-serif';
     c.textBaseline = 'middle';
@@ -308,21 +330,45 @@
     var tw = c.measureText(text).width;
     var padX = Math.max(3, sc * 0.14), hh = Math.max(13, sc * 0.54);
     var bw = tw + padX * 2;
-    // 패치 오른쪽 아래 가장자리 바깥 (그룹 배지가 왼쪽에 서 있으므로 오른쪽이 덜 가린다)
-    var x0 = ox + (patch.maxC + 1) * tx - bw - sc * 0.10;
-    var yTop = oy + patch.minR * ty;            // 패치 맨 윗줄 윗변
-    var yBot = oy + (patch.maxR + 1) * ty;      // 패치 맨 아랫줄 아랫변
-    if (x0 > ox + Z.WORLD.w * tx - bw - 2) x0 = ox + Z.WORLD.w * tx - bw - 2;
-    if (x0 < ox + 2) x0 = ox + 2;
-    // 기본: 패치 바로 아래 왼쪽 가장자리 밖. 아래 공간이 없으면 패치 위 바깥.
-    var yIn, yMid;
-    if (yBot + hh * 0.5 + 2 <= oy + Z.WORLD.h * ty) { yMid = yBot + hh * 0.5 + 1; yIn = yBot + 1; }
-    else { yMid = Math.max(oy + hh * 0.5 + 1, yTop - hh * 0.5 - 1); yIn = yTop - hh; }
-    roundRect(c, x0, yIn, bw, hh, hh / 2);
+    var mapX0 = ox + 2, mapX1 = ox + Z.WORLD.w * tx - 2;
+    var mapY0 = oy + 1, mapY1 = oy + Z.WORLD.h * ty - hh - 1;
+    var pX0 = ox + patch.minC * tx, pX1 = ox + (patch.maxC + 1) * tx;
+    var pY0 = oy + patch.minR * ty, pY1 = oy + (patch.maxR + 1) * ty;
+    var cands = [
+      { x: pX1 - bw - sc * 0.10, y: pY1 + gap + 1 },
+      { x: pX0 + sc * 0.10, y: pY1 + gap + 1 },
+      { x: pX1 - bw - sc * 0.10, y: pY0 - gap - hh - 1 },
+      { x: pX0 + sc * 0.10, y: pY0 - gap - hh - 1 },
+      { x: pX1 + sc * 0.16, y: (pY0 + pY1) / 2 - hh / 2 },
+      { x: pX0 - bw - sc * 0.16, y: (pY0 + pY1) / 2 - hh / 2 }
+    ];
+    var others = [];
+    for (var kk in terrainPatchBoxes) {
+      var bb = terrainPatchBoxes[kk];
+      if (!bb || kk === kind) continue;
+      others.push({ x0: ox + bb.minC * tx, x1: ox + (bb.maxC + 1) * tx, y0: oy + bb.minR * ty, y1: oy + (bb.maxR + 1) * ty });
+    }
+    var best = null;
+    for (var i = 0; i < cands.length; i++) {
+      var r = { x0: cands[i].x, y0: cands[i].y, x1: cands[i].x + bw, y1: cands[i].y + hh };
+      if (r.x0 < mapX0 || r.x1 > mapX1 || r.y0 < mapY0 || r.y1 > mapY1) continue;
+      var hit = false;
+      for (var li = 0; li < terrainLabelRects.length; li++) if (rectsOverlap13(r, terrainLabelRects[li])) { hit = true; break; }
+      if (!hit) for (var bi = 0; bi < others.length; bi++) if (rectsOverlap13(r, others[bi])) { hit = true; break; }
+      if (!hit) { best = r; break; }
+    }
+    if (!best) {
+      var fx0 = Math.max(mapX0, Math.min(mapX1 - bw, pX1 - bw - sc * 0.10));
+      var fy0 = pY1 + gap + 1;
+      if (fy0 > mapY1) fy0 = Math.max(mapY0, pY0 - gap - hh - 1);
+      best = { x0: fx0, y0: fy0, x1: fx0 + bw, y1: fy0 + hh };
+    }
+    terrainLabelRects.push(best);
+    roundRect(c, best.x0, best.y0, bw, hh, hh / 2);
     c.fillStyle = bg; c.fill();
     c.strokeStyle = hexA(color, 0.28); c.lineWidth = 1; c.stroke();
     c.fillStyle = color;
-    c.fillText(text, x0 + padX, yMid + 0.5);
+    c.fillText(text, best.x0 + padX, best.y0 + hh / 2 + 0.5);
     c.restore();
   }
 
@@ -405,7 +451,7 @@
       if (tc < minC) minC = tc; if (tc > maxC) maxC = tc;
       if (tr < minR) minR = tr; if (tr > maxR) maxR = tr;
     }
-    drawTerrainLabel(c, V, '▼ 강 -10%', '#1c5878', 'rgba(228,242,250,0.92)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR });
+    drawTerrainLabel(c, V, '▼ 강 -10%', '#1c5878', 'rgba(228,242,250,0.92)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR }, 'river', 0);
   }
 
   function isHillGlyph(terrain, k, r) { return cellGlyph(terrain, k, r) === '^'; }
@@ -484,7 +530,130 @@
       if (qc < minC) minC = qc; if (qc > maxC) maxC = qc;
       if (qr < minR) minR = qr; if (qr > maxR) maxR = qr;
     }
-    drawTerrainLabel(c, V, '▲ 언덕 +10%', '#5c4e2c', 'rgba(246,238,214,0.92)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR });
+    drawTerrainLabel(c, V, '▲ 언덕 +10%', '#5c4e2c', 'rgba(246,238,214,0.92)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR }, 'hill', sc * 0.30 + 1);
+  }
+
+  /* ── v13: 오르막 — 모래빛 계단 타일(빗금 + 위쪽 꺾쇠), 언덕과 구분되는 색 ── */
+  function isSlopeGlyph(terrain, k, r) { return cellGlyph(terrain, k, r) === '/'; }
+
+  function drawSlopes(c, V, terrain) {
+    var tx = V.sx || V.scale, ty = V.sy || V.scale, sc = V.scale;
+    var ox = V.ox || 0, oy0 = V.oy != null ? V.oy : (V.padTop || 0);
+    var tiles = [];
+    for (var r = 0; r < Z.WORLD.h; r++) for (var k = 0; k < Z.WORLD.w; k++) if (isSlopeGlyph(terrain, k, r)) tiles.push([k, r]);
+    if (!tiles.length) return;
+    c.save();
+    c.translate(ox, oy0);
+    var oy = 0;
+    /* 바탕: 살짝 들뜬 모래빛 판 */
+    c.save();
+    c.shadowColor = 'rgba(96, 72, 32, 0.26)';
+    c.shadowBlur = Math.max(3, sc * 0.16);
+    c.shadowOffsetY = Math.max(1.5, sc * 0.08);
+    c.fillStyle = '#c6ad78';
+    for (var i = 0; i < tiles.length; i++) c.fillRect(tiles[i][0] * tx - 0.4, oy + tiles[i][1] * ty - 0.4, tx + 0.8, ty + 0.8);
+    c.restore();
+    var inset = sc * 0.10;
+    for (var j = 0; j < tiles.length; j++) {
+      var x = tiles[j][0], y = tiles[j][1];
+      var px = x * tx, py = oy + y * ty;
+      var grd = c.createLinearGradient(px, py, px, py + ty);
+      grd.addColorStop(0, '#f0dfb2');
+      grd.addColorStop(1, '#e0c791');
+      c.fillStyle = grd;
+      c.fillRect(px + inset, py + inset, tx - inset * 2, ty - inset * 2);
+      /* 빗금 3줄 — 경사·계단 느낌 */
+      c.save();
+      c.beginPath(); c.rect(px + inset, py + inset, tx - inset * 2, ty - inset * 2); c.clip();
+      c.strokeStyle = 'rgba(150,112,48,0.42)';
+      c.lineWidth = Math.max(1, sc * 0.05);
+      for (var s = -2; s <= 2; s++) {
+        var hx = px + tx * (0.02 + s * 0.26);
+        c.beginPath();
+        c.moveTo(hx, py + ty - inset * 0.4);
+        c.lineTo(hx + tx * 0.55, py + inset * 0.4);
+        c.stroke();
+      }
+      c.restore();
+      /* 위쪽을 향하는 꺾쇠(∧) — 오르막 */
+      c.strokeStyle = '#7c5a1e';
+      c.lineWidth = Math.max(1.3, sc * 0.075);
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      var cx = px + tx * 0.5, cy = py + ty * 0.54;
+      var aw = tx * 0.22, ah = ty * 0.2;
+      c.beginPath(); c.moveTo(cx - aw, cy + ah * 0.5); c.lineTo(cx, cy - ah * 0.8); c.lineTo(cx + aw, cy + ah * 0.5); c.stroke();
+      c.beginPath(); c.moveTo(cx - aw, cy + ah * 1.7); c.lineTo(cx, cy + ah * 0.4); c.lineTo(cx + aw, cy + ah * 1.7); c.stroke();
+    }
+    c.restore();
+    var minC = 99, maxC = -1, minR = 99, maxR = -1;
+    for (var q = 0; q < tiles.length; q++) {
+      var qc = tiles[q][0], qr = tiles[q][1];
+      if (qc < minC) minC = qc; if (qc > maxC) maxC = qc;
+      if (qr < minR) minR = qr; if (qr > maxR) maxR = qr;
+    }
+    drawTerrainLabel(c, V, '↗ 오르막 +5% · 이속 -5%', '#7a5512', 'rgba(250,240,212,0.94)', { minC: minC, maxC: maxC, minR: minR, maxR: maxR }, 'slope', 0);
+  }
+
+  /* ── v13: 절벽 — 오르막이 닿지 않은 언덕 가장자리를 두꺼운 암벽 선 + 빗살로 그린다 ──
+   *   언덕 이웃이 오르막(/)이면 오를 수 있는 가장자리라 그리지 않는다. */
+  function isCliffSide(terrain, k, r, nk, nr) {
+    if (nk < 0 || nr < 0 || nk >= Z.WORLD.w || nr >= Z.WORLD.h) return false;
+    var g = cellGlyph(terrain, nk, nr);
+    return g !== '^' && g !== '/';
+  }
+  function drawCliffs(c, V, terrain) {
+    var tx = V.sx || V.scale, ty = V.sy || V.scale, sc = V.scale;
+    var ox = V.ox || 0, oy0 = V.oy != null ? V.oy : (V.padTop || 0);
+    c.save();
+    c.translate(ox, oy0);
+    var any = false;
+    for (var r = 0; r < Z.WORLD.h; r++) for (var k = 0; k < Z.WORLD.w; k++) if (cellGlyph(terrain, k, r) === '^') { any = true; break; }
+    if (!any) { c.restore(); return; }
+    var lw = Math.max(2.2, sc * 0.16), tlw = Math.max(1.3, sc * 0.075), tick = sc * 0.30;
+    var step = 0.25;
+    c.lineCap = 'round';
+    for (var y2 = 0; y2 < Z.WORLD.h; y2++) for (var x2 = 0; x2 < Z.WORLD.w; x2++) {
+      if (cellGlyph(terrain, x2, y2) !== '^') continue;
+      var px = x2 * tx, py = y2 * ty;
+      var i, hx;
+      /* 북쪽 변 */
+      if (isCliffSide(terrain, x2, y2, x2, y2 - 1)) {
+        c.strokeStyle = '#3d2f1a'; c.lineWidth = lw;
+        c.beginPath(); c.moveTo(px, py); c.lineTo(px + tx, py); c.stroke();
+        c.strokeStyle = 'rgba(61,47,26,0.7)'; c.lineWidth = tlw;
+        c.beginPath();
+        for (i = 0; i < 4; i++) { hx = px + tx * (0.125 + i * step); c.moveTo(hx, py); c.lineTo(hx, py - tick); }
+        c.stroke();
+      }
+      /* 남쪽 변 */
+      if (isCliffSide(terrain, x2, y2, x2, y2 + 1)) {
+        c.strokeStyle = '#3d2f1a'; c.lineWidth = lw;
+        c.beginPath(); c.moveTo(px, py + ty); c.lineTo(px + tx, py + ty); c.stroke();
+        c.strokeStyle = 'rgba(61,47,26,0.7)'; c.lineWidth = tlw;
+        c.beginPath();
+        for (i = 0; i < 4; i++) { hx = px + tx * (0.125 + i * step); c.moveTo(hx, py + ty); c.lineTo(hx, py + ty + tick); }
+        c.stroke();
+      }
+      /* 서쪽 변 */
+      if (isCliffSide(terrain, x2, y2, x2 - 1, y2)) {
+        c.strokeStyle = '#3d2f1a'; c.lineWidth = lw;
+        c.beginPath(); c.moveTo(px, py); c.lineTo(px, py + ty); c.stroke();
+        c.strokeStyle = 'rgba(61,47,26,0.7)'; c.lineWidth = tlw;
+        c.beginPath();
+        for (i = 0; i < 4; i++) { hx = py + ty * (0.125 + i * step); c.moveTo(px, hx); c.lineTo(px - tick, hx); }
+        c.stroke();
+      }
+      /* 동쪽 변 */
+      if (isCliffSide(terrain, x2, y2, x2 + 1, y2)) {
+        c.strokeStyle = '#3d2f1a'; c.lineWidth = lw;
+        c.beginPath(); c.moveTo(px + tx, py); c.lineTo(px + tx, py + ty); c.stroke();
+        c.strokeStyle = 'rgba(61,47,26,0.7)'; c.lineWidth = tlw;
+        c.beginPath();
+        for (i = 0; i < 4; i++) { hx = py + ty * (0.125 + i * step); c.moveTo(px + tx, hx); c.lineTo(px + tx + tick, hx); }
+        c.stroke();
+      }
+    }
+    c.restore();
   }
 
   /* ───────────────────────── 그리기: 경로 (자유 곡선 점선 화살표) ───────────────────────── */
@@ -1828,15 +1997,22 @@
   }
 
   function drawTerrainBadge(c, px, py, r, terr, isCav) {
-    if (terr.id !== 'hill' && terr.id !== 'river') return;
+    if (terr.id !== 'hill' && terr.id !== 'river' && terr.id !== 'slope') return;
     var bxx = px + r * (isCav ? 1.25 : 1.02), byy = py - r * (isCav ? 2.75 : 2.3);
     var br = Math.max(4.4, r * 0.62);
     c.beginPath(); c.arc(bxx, byy, br, 0, Math.PI * 2);
-    c.fillStyle = terr.id === 'hill' ? '#f3e3bd' : '#dceef8';
+    c.fillStyle = terr.id === 'hill' ? '#f3e3bd' : (terr.id === 'slope' ? '#f7e7bf' : '#dceef8');
     c.fill();
-    c.lineWidth = 1; c.strokeStyle = terr.id === 'hill' ? '#b0832f' : '#3f86b8'; c.stroke();
+    c.lineWidth = 1; c.strokeStyle = terr.id === 'hill' ? '#b0832f' : (terr.id === 'slope' ? '#a17b2c' : '#3f86b8'); c.stroke();
     c.beginPath();
-    if (terr.id === 'hill') {
+    if (terr.id === 'slope') {
+      /* ↗ 오르막: 위오른쪽 화살표 */
+      c.strokeStyle = '#8a6420'; c.lineWidth = Math.max(1, br * 0.26); c.lineCap = 'round'; c.lineJoin = 'round';
+      c.moveTo(bxx - br * 0.42, byy + br * 0.42); c.lineTo(bxx + br * 0.38, byy - br * 0.38);
+      c.moveTo(bxx + br * 0.40, byy - br * 0.40); c.lineTo(bxx - br * 0.06, byy - br * 0.40);
+      c.moveTo(bxx + br * 0.40, byy - br * 0.40); c.lineTo(bxx + br * 0.40, byy + br * 0.06);
+      c.stroke();
+    } else if (terr.id === 'hill') {
       c.moveTo(bxx, byy - br * 0.55);
       c.lineTo(bxx + br * 0.52, byy + br * 0.42);
       c.lineTo(bxx - br * 0.52, byy + br * 0.42);
@@ -2073,7 +2249,8 @@
 
   /* ───────────────────────── 메뉴 미리보기 씬 (v7 세로 12×22) ───────────────────────── */
   function buildMenuScene() {
-    var terrain = Z.buildTerrain([{ x0: 0, x1: 3, y0: 13, y1: 16 }], [{ x0: 10, x1: 12, y0: 0, y1: 22 }]);
+    /* v13: 메뉴 배경에도 오르막(2열)과 절벽을 둔다 — 언덕(0~15행)의 동쪽 끝이 오르막 */
+    var terrain = Z.buildTerrain([{ x0: 0, x1: 3, y0: 13, y1: 16 }], [{ x0: 10, x1: 12, y0: 0, y1: 22 }], [{ x0: 2, x1: 3, y0: 12, y1: 17 }]);
     function mk(id, team, type, x, y, facing, gi, moving) {
       return { id: id, team: team, type: type, x: x, y: y, hx: x, facing: facing, groupIndex: gi, moving: !!moving, swing: -1, flash: 0, kick: 0, hp: 10, maxHp: 10, alive: true, deathT: 0 };
     }
@@ -2269,8 +2446,10 @@
       var done = !!save.cleared[i - 1];
       var hasHill = st.hills && st.hills.length > 0;
       var hasRiver = st.rivers && st.rivers.length > 0;
+      var hasSlope = st.slopes && st.slopes.length > 0;
       var badges = '';
       if (hasHill) badges += '<span class="badge hill">▲ 언덕</span>';
+      if (hasSlope) badges += '<span class="badge slope">↗ 오르막</span>';
       if (hasRiver) badges += '<span class="badge river">▼ 강</span>';
       badges += '<span class="badge enemy">' + escapeHtml(Z.enemySummary(st)) + '</span>';
       badges += '<span class="badge gold">' + (done ? '재도전 +' + st.repeat : '첫 클리어 +' + st.reward) + '원</span>';

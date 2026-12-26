@@ -1,9 +1,13 @@
-/* 제갈량 · ZHUGE v12 — 전략 자동 전투 시뮬레이션 코어
+/* 제갈량 · ZHUGE v13 — 전략 자동 전투 시뮬레이션 코어
  * 브라우저(window.ZHUGE)와 Node(module.exports) 양쪽에서 쓴다.
  * 테스트: tests/zhuge-engine.test.js
  *
  *  · 지형 표(TERRAIN): flat(평지) · hill(언덕: 피해 +10% · 회피 +10% · 사거리 +10%)
+ *                      · slope(오르막: 언덕의 절반 — 피해 +5% · 회피 +5% · 사거리 +5%, 이동 -5%)
  *                      · river(강: 모든 능력 -10% — 피해·이속·공속·사거리 ×0.9, 받는 피해 ×1.1)
+ *  · v13 절벽: 언덕(^)과 그 밖의 칸 사이는 그 밖의 칸이 오르막(/)일 때만 오르내릴 수 있다.
+ *      오르막이 닿지 않은 언덕 가장자리는 절벽(cliff) — 진입·이탈 모두 막힌다.
+ *      직선이 절벽에 막히면 오르막 칸을 경유하는 BFS 거리장(flow field)을 따라 우회한다(navStepTo).
  *  · 병사 표(UNIT_TYPES): infantry(보병) · archer(궁수 — 원거리, 화살 투사체) · cavalry(기병 — 빠른 근접)
  *      + v11: shield(방패병 — 단단한 앞줄) · mace(철퇴병 — 묵직한 파괴) · spear(창병 — 긴 사거리 1.65)
  *  · 상성 삼각형(COUNTER_RING): 보병 > 기병 > 궁수 > 보병  ·  v11 두 번째: 철퇴병 > 방패병 > 창병 > 철퇴병
@@ -62,9 +66,11 @@
   var TERRAIN = {
     flat: { id: 'flat', name: '평지', glyph: '.', dmgMul: 1, eva: 0, rangeMul: 1, moveMul: 1, atkSpeedMul: 1, vuln: 1, desc: '기본 지형' },
     hill: { id: 'hill', name: '언덕', glyph: '^', dmgMul: 1.1, eva: 0.1, rangeMul: 1.1, moveMul: 1, atkSpeedMul: 1, vuln: 1, desc: '피해 +10% · 회피 +10% · 사거리 +10%' },
+    /* v13: 오르막 — 언덕 버프(피해·회피·사거리 +10%)의 절반(+5%)만 받고, 오르는 길이라 이동 -5% */
+    slope: { id: 'slope', name: '오르막', glyph: '/', dmgMul: 1.05, eva: 0.05, rangeMul: 1.05, moveMul: 0.95, atkSpeedMul: 1, vuln: 1, desc: '오르막: 피해 +5% · 회피 +5% · 사거리 +5% · 이동 -5%' },
     river: { id: 'river', name: '강', glyph: '~', dmgMul: 0.9, eva: 0, rangeMul: 0.9, moveMul: 0.9, atkSpeedMul: 0.9, vuln: 1.1, desc: '모든 능력 -10% (주는 피해·이동·공격 속도·사거리 ×0.9, 받는 피해 ×1.1)' }
   };
-  var GLYPH_TO_TERRAIN = { '.': 'flat', '^': 'hill', '~': 'river' };
+  var GLYPH_TO_TERRAIN = { '.': 'flat', '^': 'hill', '/': 'slope', '~': 'river' };
 
   /* ── 병사 표 ─────────────────────────────────────────────
    * 새 병사(방패병·기병 등)는 여기에 추가하면 된다.
@@ -282,8 +288,9 @@
     };
   }
 
-  /* ── 지형 만들기: 언덕·강 사각형 목록 → 12×22 글자 지도 ──
-   * 겹침 우선순위: hill > river > flat
+  /* ── 지형 만들기: 언덕·강·오르막 사각형 목록 → 12×22 글자 지도 ──
+   * 겹침 우선순위: hill > slope > river > flat
+   *  (언덕 띠를 가로지르는 오르막 사각형은 언덕 안쪽이 언덕으로 남고 가장자리에만 오르막이 생긴다)
    */
   function inRects(rects, c, r) {
     for (var i = 0; i < (rects || []).length; i++) {
@@ -292,12 +299,13 @@
     }
     return false;
   }
-  function buildTerrain(hills, rivers) {
+  function buildTerrain(hills, rivers, slopes) {
     var rows = [];
     for (var r = 0; r < WORLD.h; r++) {
       var row = '';
       for (var c = 0; c < WORLD.w; c++) {
         if (inRects(hills, c, r)) row += '^';
+        else if (inRects(slopes, c, r)) row += '/';
         else if (inRects(rivers, c, r)) row += '~';
         else row += '.';
       }
@@ -311,6 +319,8 @@
    *   1 평지 입문 · 2 중앙 언덕 · 3 강가 우회 · 4 적 언덕 매복 · 5 강 건너 방어전
    *   플레이어는 아래쪽(남쪽)에서 위(북쪽)를 향해, 적은 위쪽(북쪽)에서 아래로 내려온다.
    *   3·5스테이지에 강(가로 띠) — 강을 건너는 적은 모든 능력 -10%, 받는 피해 +10%
+   *   v13: 언덕이 있는 2~5스테이지에는 언덕 띠를 가로지르는 오르막(slopes)을 둔다.
+   *        오르막으로 닿지 않은 언덕 가장자리는 절벽이라 오르내릴 수 없다 — 오르막은 유일한 등로.
    *   2스테이지부터 적 기병이 섞여 들어와 세 병과를 모두 만난다. 적 구성은
    *   '같은 수·평지' 상성(보 > 기 > 궁 > 보)과 자연 편성(보병3 + 랜덤 1:1:1) 시뮬레이션으로 정했다
    *   v3: 홀드 제거 — 적도 홀드 없이 어택땅/무브로만 움직인다
@@ -320,7 +330,7 @@
       id: 1,
       name: '평지 3 vs 3',
       sub: '기본기 — 아래에서 출발해 위의 적을 향해 경로를 그리고 어택땅',
-      hills: [], rivers: [],
+      hills: [], rivers: [], slopes: [],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.1, 19.4], [6.0, 19.4], [6.9, 19.4], [5.1, 20.2], [6.0, 20.2], [6.9, 20.2], [4.2, 19.4], [7.8, 19.4], [4.2, 20.2], [7.8, 20.2], [3.3, 19.4], [8.7, 19.4], [3.3, 20.2], [8.7, 20.2], [5.1, 21.0], [6.0, 21.0], [6.9, 21.0], [4.2, 21.0], [7.8, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 2.0, y: 14.0 }, { x: 4.0, y: 8.0 }, { x: 6.0, y: 3.6 }] },
@@ -335,6 +345,8 @@
       name: '중앙 언덕',
       sub: '가운데 능선을 먼저 차지 — 기병 첫 등장',
       hills: [{ x0: 1, x1: 11, y0: 11, y1: 13 }], rivers: [],
+      /* v13: 능선 서쪽(2~3열)의 앞뒤(10·13행)가 오르막 — 이 오르막으로만 능선에 오르내린다 */
+      slopes: [{ x0: 2, x1: 4, y0: 10, y1: 14 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 16.4 }, { x: 6.0, y: 11.8 }] },
@@ -342,7 +354,7 @@
         { name: '적 본대', units: ['infantry', 'infantry', 'infantry', 'cavalry'], spawns: [[5.1, 2.7], [6.0, 2.7], [6.9, 2.7], [6.0, 3.9], [4.2, 2.7], [7.8, 2.7], [4.2, 3.9], [7.8, 3.9]], order: 'attack', waypoints: [{ x: 6.0, y: 19.0 }] }
       ],
       reward: 55, repeat: 10,
-      hint: '적 기병은 빠르게 내려오지만 우리 보병이 기병에게 강해요. 적은 평지로 내려와요 — 가운데 능선으로 경로를 그려 먼저 올라가 받아 치면 유리해요.'
+      hint: '적 기병은 빠르게 내려오지만 우리 보병이 기병에게 강해요. 능선은 가장자리가 절벽이라 서쪽 오르막(↗)으로만 오르내릴 수 있어요. 오르막은 피해·회피·사거리 +5%, 이동 -5%예요 — 오르막으로 경로를 그려 먼저 올라가 받아 치면 유리해요.'
     },
     {
       id: 3,
@@ -350,6 +362,8 @@
       sub: '강을 건너 내려오는 적을 언덕에서 맞이하기',
       hills: [{ x0: 1, x1: 5, y0: 15, y1: 17 }],
       rivers: [{ x0: 0, x1: 12, y0: 8, y1: 10 }],
+      /* v13: 언덕 남쪽(2~3열 17행)과 동쪽(5열 15~16행)이 오르막 */
+      slopes: [{ x0: 2, x1: 4, y0: 16, y1: 18 }, { x0: 5, x1: 6, y0: 15, y1: 17 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[3.0, 19.6], [3.6, 19.6], [4.2, 19.6], [3.0, 20.4], [3.6, 20.4], [4.2, 20.4], [2.4, 19.4], [4.8, 19.4], [3.3, 18.8], [3.9, 18.8]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.2, y: 17.4 }, { x: 3.0, y: 16.0 }] },
@@ -358,13 +372,15 @@
         { name: '적 궁수', count: 1, unit: 'archer', spawns: [[9.6, 1.7], [8.7, 1.7]], order: 'attack', waypoints: [{ x: 8.8, y: 7.4 }, { x: 8.8, y: 12.8 }, { x: 3.4, y: 17.2 }] }
       ],
       reward: 65, repeat: 10,
-      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 적은 강을 오른편으로 건너 내려와요 — 궁수와 보병으로 받아 치고, 왼쪽 언덕으로 경로를 그려 먼저 자리 잡으세요.'
+      hint: '강 위 유닛은 모든 능력이 10% 떨어지고 받는 피해는 10% 커져요. 적은 강을 오른편으로 건너 내려와요 — 궁수와 보병으로 받아 치고, 왼쪽 언덕은 남쪽·동쪽 오르막(↗)으로만 오를 수 있으니 오르막으로 경로를 그려 먼저 자리 잡으세요.'
     },
     {
       id: 4,
       name: '적 언덕 매복',
       sub: '적이 위쪽 능선을 차지했다 — 병력을 키워 공략',
       hills: [{ x0: 1, x1: 11, y0: 6, y1: 8 }], rivers: [],
+      /* v13: 적 언덕 앞뒤(5·8행) 4~7열이 오르막 — 적 능선으로 통하는 유일한 등로 */
+      slopes: [{ x0: 4, x1: 8, y0: 5, y1: 9 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[5.4, 19.4], [6.0, 19.4], [6.6, 19.4], [5.4, 20.2], [6.0, 20.2], [6.6, 20.2], [4.6, 19.2], [7.4, 19.2], [4.6, 20.2], [7.4, 20.2], [3.8, 19.2], [8.2, 19.2], [3.8, 20.4], [8.2, 20.4], [5.4, 21.0], [6.0, 21.0], [6.6, 21.0], [4.6, 21.0], [7.4, 21.0]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 6.0, y: 15.0 }, { x: 6.0, y: 7.0 }] },
@@ -373,7 +389,7 @@
         { name: '언덕 궁수', count: 1, unit: 'archer', spawns: [[8.2, 6.5], [9.2, 6.5], [10.2, 6.5]], order: 'attack', waypoints: [{ x: 8.2, y: 6.5 }] }
       ],
       reward: 80, repeat: 10,
-      hint: '위쪽 능선 위 적은 강해요. 기병은 궁수를, 궁수는 보병을, 보병은 기병을 이겨요. 병사를 더 뽑고, 기병으로 적 궁수를 끊고 궁수로 적 보병을 깎으면 능선도 넘을 수 있어요.'
+      hint: '위쪽 능선 위 적은 강해요. 능선 가장자리는 절벽이고 가운데 오르막(↗)으로만 올라갈 수 있어요. 기병은 궁수를, 궁수는 보병을, 보병은 기병을 이겨요. 병사를 더 뽑고, 기병으로 적 궁수를 끊고 궁수로 적 보병을 깎으면 능선도 넘을 수 있어요.'
     },
     {
       id: 5,
@@ -381,6 +397,9 @@
       sub: '강과 언덕을 등지고 수적 열세 막아 내기',
       hills: [{ x0: 2, x1: 6, y0: 12, y1: 14 }],
       rivers: [{ x0: 0, x1: 12, y0: 10, y1: 12 }],
+      /* v13: 언덕 동쪽(6~7열 12~13행)이 오르막 — 북·서·남 가장자리는 절벽이고
+       *   적은 강(10~11행)을 건너온 그대로(=강 -10% 상태) 동쪽 오르막으로 언덕에 올라선다 */
+      slopes: [{ x0: 6, x1: 8, y0: 12, y1: 14 }],
       playerGrid: true,   // v8: 3열 가로 격자 스폰 (createBattle이 playerGroupLayout으로 계산)
       playerSpawns: [[3.2, 19.6], [3.8, 19.6], [4.4, 19.6], [3.2, 20.4], [3.8, 20.4], [4.4, 20.4], [2.6, 19.4], [5.0, 19.4], [3.5, 18.8], [4.1, 18.8], [2.6, 20.6], [5.0, 20.6], [5.6, 19.8], [6.2, 20.6], [2.8, 21.2], [3.8, 21.2], [5.0, 21.2], [6.8, 19.8], [7.4, 20.6]],
       defaultPlan: { order: 'attack', waypoints: [{ x: 3.8, y: 16.0 }, { x: 4.0, y: 13.0 }] },
@@ -389,7 +408,7 @@
         { name: '적 궁수', count: 1, unit: 'archer', spawns: [[5.1, 1.8], [6.9, 1.8]], order: 'attack', waypoints: [{ x: 6.4, y: 9.0 }, { x: 5.4, y: 12.5 }] }
       ],
       reward: 100, repeat: 10,
-      hint: '강을 지나 아래쪽 강둑 언덕으로 가는 경로를 [어택땅]으로 그리세요. 가는 길에 가까운 적과는 싸우면서 나아가고, 적은 위쪽 강을 건너느라 10% 약해져요. 보병으로 적 기병을 막고, 궁수로 적 보병을 쓰러뜨리세요.'
+      hint: '강둑 언덕은 북·서·남 가장자리가 절벽이에요 — 동쪽에 붙은 오르막(↗)으로만 오르내릴 수 있어요. 언덕으로 가는 경로를 [어택땅]으로 그리세요. 적은 강을 건너느라 10% 약해져요. 보병으로 적 기병을 막고, 궁수로 적 보병을 쓰러뜨리세요.'
     }
   ];
 
@@ -399,7 +418,8 @@
     for (var k in def) if (Object.prototype.hasOwnProperty.call(def, k)) copy[k] = def[k];
     copy.hills = def.hills || [];
     copy.rivers = def.rivers || [];
-    copy.terrain = buildTerrain(copy.hills, copy.rivers);
+    copy.slopes = def.slopes || [];
+    copy.terrain = buildTerrain(copy.hills, copy.rivers, copy.slopes);
     /* v8: 내장 스테이지(playerGrid)는 3열 가로 격자로 아군을 스폰한다 —
      * playerSpawns 표도 같은 격자(최대 편성 기준)에서 만들어 둔다. */
     if (def.playerGrid) copy.playerSpawns = playerGridSpawns();
@@ -416,6 +436,121 @@
     if (r < 0) r = 0; else if (r >= WORLD.h) r = WORLD.h - 1;
     var g = terrain[r].charAt(c);
     return TERRAIN[GLYPH_TO_TERRAIN[g] || 'flat'];
+  }
+
+  /* ═════════════════════════════════════════════════════════
+   *  v13: 절벽(cliff) 이동 규칙 · 오르막 경유 길찾기
+   *   · 언덕(^)과 그 밖의 칸 사이는, 그 밖의 칸이 오르막(/)일 때만 오르내릴 수 있다.
+   *     오르막이 닿지 않은 언덕 가장자리는 절벽이라 진입·이탈 모두 막힌다.
+   *     언덕↔언덕 · 오르막↔평지/강 은 자유롭게 지난다.
+   *   · 직선이 절벽에 막히면 목표 칸까지의 BFS 거리장(오르막을 경유하는 최단 칸 수)을 따라
+   *     다음 칸 중심으로 걸어간다 — 거리장은 (지형, 목표 칸)마다 한 번만 계산해 둔다.
+   * ═════════════════════════════════════════════════════════ */
+  function cellCol(x) { var c = Math.floor(x); return c < 0 ? 0 : (c >= WORLD.w ? WORLD.w - 1 : c); }
+  function cellRow(y) { var r = Math.floor(y); return r < 0 ? 0 : (r >= WORLD.h ? WORLD.h - 1 : r); }
+  function terrainInfo(terrain) {
+    if (terrain && terrain._zhugeTerrainInfo) return terrain._zhugeTerrainInfo;
+    var n = WORLD.w * WORLD.h;
+    var hill = new Uint8Array(n), slope = new Uint8Array(n), hasHill = false;
+    for (var r = 0; r < WORLD.h; r++) {
+      var row = (terrain && terrain[r]) || '';
+      for (var c = 0; c < WORLD.w; c++) {
+        var g = row.charAt(c);
+        if (g === '^') { hill[r * WORLD.w + c] = 1; hasHill = true; }
+        else if (g === '/') slope[r * WORLD.w + c] = 1;
+      }
+    }
+    var info = { hill: hill, slope: slope, hasHill: hasHill, fields: {} };
+    if (terrain) { try { terrain._zhugeTerrainInfo = info; } catch (e) {} }
+    return info;
+  }
+  /* 직교로 맞닿은 두 칸 사이가 열려 있는가 — 한쪽이 언덕이고 다른 쪽이 오르막이면 오르막 쪽만 오르내릴 수 있다 */
+  function edgeOpenInfo(info, c1, r1, c2, r2) {
+    if (c1 === c2 && r1 === r2) return true;
+    var a = r1 * WORLD.w + c1, b = r2 * WORLD.w + c2;
+    var ha = info.hill[a], hb = info.hill[b];
+    if (ha === hb) return true;
+    return !!(ha ? info.slope[b] : info.slope[a]);
+  }
+  /* 직교로 맞닿은 두 칸 사이가 절벽인가 (언덕↔비언덕, 비언덕 쪽이 오르막이 아님) */
+  function cliffBlocked(terrain, c1, r1, c2, r2) {
+    var info = terrainInfo(terrain);
+    if (!info.hasHill) return false;
+    if (c1 < 0 || r1 < 0 || c1 >= WORLD.w || r1 >= WORLD.h || c2 < 0 || r2 < 0 || c2 >= WORLD.w || r2 >= WORLD.h) return false;
+    return !edgeOpenInfo(info, c1, r1, c2, r2);
+  }
+  /* 인접 칸(직교·대각)으로의 한 걸음이 열려 있는가 — 대각은 모서리 둘레 네 변이 모두 열려 있어야 한다 */
+  function stepOpenInfo(info, pc, pr, c, r) {
+    if (pc === c || pr === r) return edgeOpenInfo(info, pc, pr, c, r);
+    /* 대각: 모서리 둘레 네 변이 모두 열려 있어야 한다 — 절벽 모서리를 스쳐 건너뛰지 못하게 */
+    return edgeOpenInfo(info, pc, pr, c, pr) && edgeOpenInfo(info, c, pr, c, r) &&
+           edgeOpenInfo(info, pc, pr, pc, r) && edgeOpenInfo(info, pc, r, c, r);
+  }
+  /* 직선 구간 (x0,y0)→(x1,y1)이 절벽을 넘지 않는가 — 0.2칸 간격 샘플링 */
+  function canStep(terrain, x0, y0, x1, y1) {
+    if (!terrain) return true;
+    var pc = cellCol(x0), pr = cellRow(y0);
+    if (pc === cellCol(x1) && pr === cellRow(y1)) return true;   // 같은 칸 안이면 절벽을 넘을 수 없다
+    var info = terrainInfo(terrain);
+    if (!info.hasHill) return true;
+    var dx = x1 - x0, dy = y1 - y0;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    /* 아주 미세한 밀림(1e-10칸)이라도 칸 경계를 넘으면 검사한다 — 분리 밀림이 계산 오차로 절벽을 넘지 않게 */
+    var n = Math.max(1, Math.ceil(d / 0.2));
+    for (var i = 1; i <= n; i++) {
+      var x = x0 + dx * i / n, y = y0 + dy * i / n;
+      var c = cellCol(x), r = cellRow(y);
+      if (c !== pc || r !== pr) {
+        if (!stepOpenInfo(info, pc, pr, c, r)) return false;
+        pc = c; pr = r;
+      }
+    }
+    return true;
+  }
+  /* 목표 칸 (gc,gr)까지 절벽 규칙을 지키는 최단 거리(칸 수) — 오르막을 경유한다. 도달 불가 칸은 -1 */
+  function cliffField(terrain, gc, gr) {
+    var info = terrainInfo(terrain);
+    gc = Math.max(0, Math.min(WORLD.w - 1, gc | 0)); gr = Math.max(0, Math.min(WORLD.h - 1, gr | 0));
+    var key = gc + ',' + gr;
+    if (info.fields[key]) return info.fields[key];
+    var n = WORLD.w * WORLD.h;
+    var dist = new Int16Array(n);
+    for (var i = 0; i < n; i++) dist[i] = -1;
+    var q = new Int16Array(n), head = 0, tail = 0;
+    var start = gr * WORLD.w + gc;
+    dist[start] = 0; q[tail++] = start;
+    while (head < tail) {
+      var cur = q[head++], c = cur % WORLD.w, r = (cur - c) / WORLD.w, d = dist[cur];
+      for (var k = 0; k < 4; k++) {
+        var nc = c + (k === 0 ? 1 : k === 1 ? -1 : 0);
+        var nr = r + (k === 2 ? 1 : k === 3 ? -1 : 0);
+        if (nc < 0 || nc >= WORLD.w || nr < 0 || nr >= WORLD.h) continue;
+        var ni = nr * WORLD.w + nc;
+        if (dist[ni] >= 0) continue;
+        if (!edgeOpenInfo(info, c, r, nc, nr)) continue;
+        dist[ni] = d + 1; q[tail++] = ni;
+      }
+    }
+    info.fields[key] = dist;
+    return dist;
+  }
+  /* 거리장을 따라 (uc,ur)에서 다음에 갈 이웃 칸 — 목표 (tx,ty)에 더 가까운 쪽을 고른다 */
+  function flowNextCell(terrain, uc, ur, field, tx, ty) {
+    var info = terrainInfo(terrain);
+    var cur = field[ur * WORLD.w + uc];
+    if (cur <= 0) return null;
+    var best = null, bestD = Infinity;
+    for (var k = 0; k < 4; k++) {
+      var nc = uc + (k === 0 ? 1 : k === 1 ? -1 : 0);
+      var nr = ur + (k === 2 ? 1 : k === 3 ? -1 : 0);
+      if (nc < 0 || nc >= WORLD.w || nr < 0 || nr >= WORLD.h) continue;
+      if (field[nr * WORLD.w + nc] !== cur - 1) continue;
+      if (!edgeOpenInfo(info, uc, ur, nc, nr)) continue;
+      var ddx = nc + 0.5 - tx, ddy = nr + 0.5 - ty;
+      var dd = ddx * ddx + ddy * ddy;
+      if (dd < bestD) { bestD = dd; best = { c: nc, r: nr }; }
+    }
+    return best;
   }
 
   /* ═════════════════════════════════════════════════════════
@@ -1411,7 +1546,9 @@
         pending: null,
         flash: 0,
         kick: 0, kickX: 0, kickY: 0,
-        moving: false
+        moving: false,
+        /* v13: 절벽 우회 캐시 — 오르막 경유 판단을 매 틱 새로 하지 않게(숨은 필드는 여기서 미리 선언) */
+        _navKey: -1, _navBlocked: false, _wpBlockT: 0
       };
       battle.units.push(u);
       return u;
@@ -1568,17 +1705,59 @@
   /* v10: 목표점과 도착점 모두 전장 안 [UNIT_MARGIN, W-MARGIN]으로 자른다.
    *   벽 밖을 향하는 차선 목표(예: 오른쪽 벽 근처 경로의 바깥 차선)를 그대로 두면
    *   유닛이 매 틱 벽을 향해 걷고 separate() clamp에 붙어 끼인다. */
-  function moveToward(u, tx, ty, step) {
+  function moveToward(u, tx, ty, step, terrain) {
     var maxX = WORLD.w - UNIT_MARGIN, maxY = WORLD.h - UNIT_MARGIN;
     tx = Math.max(UNIT_MARGIN, Math.min(maxX, tx));
     ty = Math.max(UNIT_MARGIN, Math.min(maxY, ty));
     var dx = tx - u.x, dy = ty - u.y;
     var d = Math.sqrt(dx * dx + dy * dy);
-    if (d < 1e-9 || step <= 0) return;
+    if (d < 1e-9 || step <= 0) return false;
     var s = Math.min(step, d);
-    u.x = Math.max(UNIT_MARGIN, Math.min(maxX, u.x + dx / d * s));
-    u.y = Math.max(UNIT_MARGIN, Math.min(maxY, u.y + dy / d * s));
+    var ux = dx / d, uy = dy / d;
+    var nx = Math.max(UNIT_MARGIN, Math.min(maxX, u.x + ux * s));
+    var ny = Math.max(UNIT_MARGIN, Math.min(maxY, u.y + uy * s));
+    if (terrain && !canStep(terrain, u.x, u.y, nx, ny)) {
+      /* v13: 절벽에 막히면 축 방향으로 미끄러진다 — 절벽을 넘지는 못한다 */
+      var sx = Math.max(UNIT_MARGIN, Math.min(maxX, u.x + ux * s));
+      var sy = Math.max(UNIT_MARGIN, Math.min(maxY, u.y + uy * s));
+      if (sx !== u.x && canStep(terrain, u.x, u.y, sx, u.y)) { nx = sx; ny = u.y; }
+      else if (sy !== u.y && canStep(terrain, u.x, u.y, u.x, sy)) { nx = u.x; ny = sy; }
+      else return false;
+    }
+    u.x = nx; u.y = ny;
     if (d > 1e-6) u.facing = Math.atan2(dy, dx);
+    return true;
+  }
+
+  /* v13: 목표 지점까지 한 걸음 — 직선이 절벽에 막히면 오르막을 경유하는 거리장을 따라
+   *   다음 칸 중심으로 간다. 반환값 'direct' | 'routed' | 'blocked'.
+   *   fallback: 우회 목표 칸에 도달할 수 없을 때 대신 노릴 지점(예: 웨이포인트 원래 위치) */
+  function navStepTo(battle, u, tx, ty, step, fallback) {
+    var terrain = battle && battle.terrain;
+    if (!terrain) return moveToward(u, tx, ty, step) ? 'direct' : 'blocked';
+    var info = terrainInfo(terrain);
+    if (!info.hasHill) return moveToward(u, tx, ty, step) ? 'direct' : 'blocked';
+    var uc = cellCol(u.x), ur = cellRow(u.y), gc = cellCol(tx), gr = cellRow(ty);
+    var key = ((uc * 32 + ur) * 32 + gc) * 32 + gr;
+    var blocked;
+    if (u._navKey === key) blocked = u._navBlocked;
+    else { blocked = !canStep(terrain, u.x, u.y, tx, ty); u._navKey = key; u._navBlocked = blocked; }
+    if (!blocked && moveToward(u, tx, ty, step, terrain)) return 'direct';
+    if (!blocked) u._navKey = null;   // 같은 칸 안에서도 막혔다면 다음 틱에 다시 계산
+    var field = cliffField(terrain, gc, gr);
+    var d0 = field[ur * WORLD.w + uc];
+    if (d0 <= 0 && fallback) {
+      var fc = cellCol(fallback.x), fr = cellRow(fallback.y);
+      if (fc !== gc || fr !== gr) {
+        var f2 = cliffField(terrain, fc, fr);
+        if (f2[ur * WORLD.w + uc] > 0) { field = f2; d0 = f2[ur * WORLD.w + uc]; }
+      }
+    }
+    if (d0 > 0) {
+      var nx = flowNextCell(terrain, uc, ur, field, tx, ty);
+      if (nx && moveToward(u, nx.c + 0.5, nx.r + 0.5, step, terrain)) return 'routed';
+    }
+    return moveToward(u, tx, ty, step, terrain) ? 'direct' : 'blocked';
   }
 
   /* ── 피해 적용 공통 ── */
@@ -1725,8 +1904,9 @@
       var stop = range * 0.65;
       if (d > stop && mode !== 'hold' && !waiting) {
         // 상대에게 바짝 붙어 선다(사거리 끝에 어중간하게 서지 않게)
-        moveToward(u, target.x, target.y, Math.min(u.moveSpeed * dt, d - stop));
-        u.moving = true;
+        // v13: 절벽에 막혀 있으면 오르막을 경유해 우회하고, 지형 이동 배율(강·오르막)을 반영한다
+        var chaseStep = Math.min(u.moveSpeed * terr.moveMul * dt, d - stop);
+        if (navStepTo(battle, u, target.x, target.y, chaseStep) !== 'blocked') u.moving = true;
       }
       if (d <= range && u.cooldown <= 0 && !u.pending) {
         // 공격 속도 × 지형 배율(강 -10%)
@@ -1742,10 +1922,10 @@
     }
     if (mode === 'hold') {
       // 홀드: 교전 중이어도 밀려난 궁수는 제 자리(횡대)로 돌아선다 — 앞줄로 밀려나 노출되지 않게
-      if (!target) settleToSlot(u, dt, terr.moveMul * 0.5);
+      if (!target) settleToSlot(battle, u, dt, terr.moveMul * 0.5);
       else {
         var sdx0 = u.slotX - u.x, sdy0 = u.slotY - u.y;
-        if (u.ranged && sdx0 * sdx0 + sdy0 * sdy0 > 0.3 * 0.3) settleToSlot(u, dt, terr.moveMul * 0.5);
+        if (u.ranged && sdx0 * sdx0 + sdy0 * sdy0 > 0.3 * 0.3) settleToSlot(battle, u, dt, terr.moveMul * 0.5);
         u.facing = Math.atan2(target.y - u.y, target.x - u.x);
       }
     } else if (!target && (mode === 'attack' || mode === 'move')) {
@@ -1769,12 +1949,20 @@
           ty0 = Math.max(UNIT_MARGIN, Math.min(WORLD.h - UNIT_MARGIN, ty0));
           var along = (u.x - wp0.x) * dirX + (u.y - wp0.y) * dirY;
           var wd0 = Math.sqrt((tx0 - u.x) * (tx0 - u.x) + (ty0 - u.y) * (ty0 - u.y));
-          if (along > 0.02 || wd0 <= ARRIVE_RADIUS) {
+          /* v13: 오르막을 경유해 우회하는 중에는 웨이포인트 칸에 들어서면 통과로 본다 */
+          var onWpCell = cellCol(u.x) === cellCol(wp0.x) && cellRow(u.y) === cellRow(wp0.y);
+          if (along > 0.02 || wd0 <= ARRIVE_RADIUS || onWpCell) {
             u.wpIndex++;
+            u._wpBlockT = 0;
           } else {
             var spd0 = u.moveSpeed * terr.moveMul * dt;
-            moveToward(u, tx0, ty0, Math.min(spd0, wd0));
-            u.moving = true;
+            var nav0 = navStepTo(battle, u, tx0, ty0, Math.min(spd0, wd0), wp0);
+            if (nav0 !== 'blocked') { u.moving = true; u._wpBlockT = 0; }
+            else {
+              /* 절벽에 가로막혀 이 웨이포인트로는 한 걸음도 못 간다 — 잠시 뒤 다음 웨이포인트로 넘어간다(끼임 방지) */
+              u._wpBlockT = (u._wpBlockT || 0) + dt;
+              if (u._wpBlockT >= 1.0) { u.wpIndex++; u._wpBlockT = 0; }
+            }
           }
         } else {
           // 마지막 웨이포인트: 적을 바라보는 대형 슬롯으로
@@ -1791,24 +1979,22 @@
             u._slotStall = 0; u._slotPrev = null;
           } else {
             var spdl = u.moveSpeed * terr.moveMul * dt;
-            moveToward(u, u.slotX, u.slotY, Math.min(spdl, wdl));
-            u.moving = true;
+            if (navStepTo(battle, u, u.slotX, u.slotY, Math.min(spdl, wdl)) !== 'blocked') u.moving = true;
           }
         }
       } else if (g.waypoints.length > 0) {
         // 경로를 다 걸었으면 제 자리(슬롯)로 살짝 모인다
-        settleToSlot(u, dt, terr.moveMul * 0.5);
+        settleToSlot(battle, u, dt, terr.moveMul * 0.5);
       }
     }
     _clampUnit(u);   // v10: 이동·정착 후에도 항상 전장 안(벽 여백 포함)
   }
 
-  function settleToSlot(u, dt, rate) {
+  function settleToSlot(battle, u, dt, rate) {
     var sdx = u.slotX - u.x, sdy = u.slotY - u.y;
     var sd = Math.sqrt(sdx * sdx + sdy * sdy);
     if (sd > 0.08) {
-      moveToward(u, u.slotX, u.slotY, Math.min(u.moveSpeed * rate * dt, sd - 0.06));
-      u.moving = true;
+      if (navStepTo(battle, u, u.slotX, u.slotY, Math.min(u.moveSpeed * rate * dt, sd - 0.06)) !== 'blocked') u.moving = true;
     }
   }
 
@@ -1848,9 +2034,18 @@
     for (var k = 0; k < n; k++) {
       var u = us[k];
       if (!u.alive) continue;
-      u.x += ax[k]; u.y += ay[k];
-      if (u.x < UNIT_MARGIN) u.x = UNIT_MARGIN; else if (u.x > WORLD.w - UNIT_MARGIN) u.x = WORLD.w - UNIT_MARGIN;
-      if (u.y < UNIT_MARGIN) u.y = UNIT_MARGIN; else if (u.y > WORLD.h - UNIT_MARGIN) u.y = WORLD.h - UNIT_MARGIN;
+      var ox = u.x, oy = u.y;
+      var px = ox + ax[k], py = oy + ay[k];
+      px = Math.max(UNIT_MARGIN, Math.min(WORLD.w - UNIT_MARGIN, px));
+      py = Math.max(UNIT_MARGIN, Math.min(WORLD.h - UNIT_MARGIN, py));
+      /* v13: 밀려나서 절벽을 넘어가면 안 된다 — 막히면 축 방향 밀림만 받는다 */
+      if (battle.terrain && (px !== ox || py !== oy) && !canStep(battle.terrain, ox, oy, px, py)) {
+        if (canStep(battle.terrain, ox, oy, px, oy)) { py = oy; }
+        else if (canStep(battle.terrain, ox, oy, ox, py)) { px = ox; }
+        else { px = ox; py = oy; }
+      }
+      u.x = Math.max(UNIT_MARGIN, Math.min(WORLD.w - UNIT_MARGIN, px));
+      u.y = Math.max(UNIT_MARGIN, Math.min(WORLD.h - UNIT_MARGIN, py));
       if (u.targetId === 0) u.targetId = null;
       void dt;
     }
@@ -2029,6 +2224,8 @@
     randomUnitCost: randomUnitCost, capCost: capCost, groupCost: groupCost,
     resamplePath: resamplePath,
     buildTerrain: buildTerrain, buildStage: buildStage, terrainAtXY: terrainAtXY, stageById: stageById,
+    cliffBlocked: cliffBlocked, canStep: canStep, cliffField: cliffField, flowNextCell: flowNextCell, terrainInfo: terrainInfo,
+    cellCol: cellCol, cellRow: cellRow,
     newSave: newSave, migrateSave: migrateSave, unitCount: unitCount, groupCount: groupCount,
     sharedCapOf: sharedCapOf, totalCapacity: totalCapacity, groupCounts: groupCounts,
     groupTypeCounts: groupTypeCounts, groupUnitTypes: groupUnitTypes, groupUnitEntries: groupUnitEntries,

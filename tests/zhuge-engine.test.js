@@ -29,6 +29,9 @@
  *  v12: 합성은 수동 — 고용·이동·보관함 이동은 자동으로 합치지 않는다(getMergeCandidates/manualMerge:
  *      정확히 3개→1개, 연쇄 없음, 가장 낮은 활성 그룹 배치, 최대 3★ 가드) · 정원 X/9·그룹 Y/6 상태 문구
  *      (capState/groupState) · unitStats(type,star) 별 배율 스탯·상성 · 스탯 카드·합성 시트·톡/끌기 10px 배선
+ *  v13: 오르막(slope — 언덕 버프의 절반인 피해·회피·사거리 +5%, 이동 -5%) 지형 · 절벽(cliff — 오르막이
+ *      닿지 않은 언덕 가장자리는 진입·이탈 불가) · 오르막을 경유하는 BFS 거리장 우회(navStepTo) ·
+ *      5스테이지 오르막 배치·도달성 · 절벽 넘나듦 0 · 같은 칸 끼임 0 감사
  */
 'use strict';
 
@@ -1754,8 +1757,13 @@ function makeArmy(nInf, nArc) {
       if (steps % 60 === 0 && u.team === 'player' && u.group) {
         var lp = lastPos[u.id];
         if (lp && u.wpIndex < u.group.waypoints.length) {
+          /* v13: 경로 위에서 적과 맞붙어 싸우는 중(사거리 안에 대상)은 끼임이 아니다 —
+           *   절벽·오르막 지형에서 교전이 길어져 멈춰 선 파이터를 끼임으로 세지 않는다 */
+          var tg = null;
+          for (var tq = 0; tq < b.units.length; tq++) if (b.units[tq].id === u.targetId) tg = b.units[tq];
+          var fighting = !!(tg && tg.alive && Math.sqrt((tg.x - u.x) * (tg.x - u.x) + (tg.y - u.y) * (tg.y - u.y)) <= u.range * 1.15 + 0.05);
           var moved = Math.sqrt((u.x - lp.x) * (u.x - lp.x) + (u.y - lp.y) * (u.y - lp.y));
-          stillSec[u.id] = moved < 0.12 ? (stillSec[u.id] || 0) + 1 : 0;
+          stillSec[u.id] = (!fighting && moved < 0.12) ? (stillSec[u.id] || 0) + 1 : 0;
           if (stillSec[u.id] >= 2) stuckUnits++;   // 2초 연속 0.12칸 미만 이동 = 벽·이웃에 끼임
         }
         lastPos[u.id] = { x: u.x, y: u.y };
@@ -2086,10 +2094,10 @@ function makeArmy(nInf, nArc) {
   var sg6 = Z.newSave(); sg6.gold = 999999; sg6.groups = 6; sg6.groupUps = 5;
   eq(Z.buyGroup(sg6).reason, 'max', 'v11: 그룹 6에서 buyGroup → max');
   eq(Z.recruitUnit(Z.newSave(), 0, function () { return 0.1; }).ok, false, '시작 정원 3 가득이면 고용 불가 유지');
-  // index.html (v12)
-  ok(html.indexOf('?v=12') >= 0 && html.indexOf('?v=11') < 0, 'v12: index.html 캐시 ?v=12 (v11 없음)');
-  ok(/style\.css\?v=12/.test(html) && /engine\.js\?v=12/.test(html) && /sound\.js\?v=12/.test(html) && /script\.js\?v=12/.test(html), 'v12: 4개 리소스 모두 ?v=12');
-  ok(html.indexOf('<span class="ver">v12</span>') >= 0, 'v12 화면 버전 표시');
+  // index.html (v13)
+  ok(html.indexOf('?v=13') >= 0 && html.indexOf('?v=12') < 0, 'v13: index.html 캐시 ?v=13 (v12 없음)');
+  ok(/style\.css\?v=13/.test(html) && /engine\.js\?v=13/.test(html) && /sound\.js\?v=13/.test(html) && /script\.js\?v=13/.test(html), 'v13: 4개 리소스 모두 ?v=13');
+  ok(html.indexOf('<span class="ver">v13</span>') >= 0, 'v13 화면 버전 표시');
   ok(html.indexOf('id="reserveDock"') >= 0 && html.indexOf('id="reserveHead"') >= 0 && html.indexOf('id="reserveBody"') >= 0 && html.indexOf('id="reserveCount"') >= 0, 'v11 유지: 보관함 DOM이 prepDock 안에 있다');
   ok(html.indexOf('여기로 끌어 놓기') >= 0, 'v11 유지: 빈 보관함 안내 문구');
   ok(html.indexOf('u-shd') >= 0 && html.indexOf('u-mac') >= 0 && html.indexOf('u-spr') >= 0, 'v11 유지: 상성 범례에 방·철·창 색');
@@ -2456,8 +2464,304 @@ function makeArmy(nInf, nArc) {
   ok(cssV12.indexOf('.stat-grid') >= 0 && cssV12.indexOf('.stat-ico') >= 0 && cssV12.indexOf('aspect-ratio: 1 / 1') >= 0, 'v12 css: 스탯 카드 그리드·1:1 아이콘');
 })();
 
+/* ── 26. v13: 오르막(slope) 지형 · 절벽(cliff) 이동 불가 · 오르막 경유 우회 ── */
+(function () {
+  var fs = require('fs');
+  var ROOT13 = path.join(__dirname, '..', 'docs', 'zhuge');
+  function read13(f) { return fs.readFileSync(path.join(ROOT13, f), 'utf8'); }
+  var html13 = read13('index.html'), scr13 = read13('script.js'), css13 = read13('style.css'), eng13 = read13('engine.js');
+  function rep13(i, a, c) { var arr = []; for (var k = 0; k < i; k++) arr.push('infantry'); for (var k2 = 0; k2 < a; k2++) arr.push('archer'); for (var k3 = 0; k3 < c; k3++) arr.push('cavalry'); return arr; }
+
+  /* ── 26-1. 지형 표 — 오르막 스탯: 언덕 버프의 절반(+5%) + 이동 -5% ── */
+  var sl = Z.TERRAIN.slope, hl = Z.TERRAIN.hill;
+  ok(!!sl, 'v13: TERRAIN.slope 존재');
+  eq(sl.id, 'slope', 'v13: 오르막 id'); eq(sl.name, '오르막', 'v13: 오르막 이름'); eq(sl.glyph, '/', 'v13: 오르막 글자');
+  near(sl.dmgMul, 1.05, 1e-12, 'v13: 오르막 주는 피해 ×1.05 (+5%)');
+  near(sl.eva, 0.05, 1e-12, 'v13: 오르막 회피 5%');
+  near(sl.rangeMul, 1.05, 1e-12, 'v13: 오르막 사거리 ×1.05 (+5%)');
+  near(sl.moveMul, 0.95, 1e-12, 'v13: 오르막 이동 속도 ×0.95 (-5%)');
+  eq(sl.atkSpeedMul, 1, 'v13: 오르막 공속 배율 1');
+  eq(sl.vuln, 1, 'v13: 오르막 받는 피해 배율 1');
+  near(sl.dmgMul - 1, (hl.dmgMul - 1) / 2, 1e-12, 'v13: 오르막 피해 버프 = 언덕의 절반');
+  near(sl.eva, hl.eva / 2, 1e-12, 'v13: 오르막 회피 = 언덕의 절반');
+  near(sl.rangeMul - 1, (hl.rangeMul - 1) / 2, 1e-12, 'v13: 오르막 사거리 버프 = 언덕의 절반');
+  ok(sl.moveMul < hl.moveMul, 'v13: 오르막은 언덕과 달리 이동이 느려진다');
+
+  /* ── 26-2. buildTerrain — 우선순위 hill > slope > river > flat, '/' → terrainAtXY 'slope' ── */
+  var terr13 = Z.buildTerrain([{ x0: 2, x1: 5, y0: 5, y1: 7 }], [{ x0: 0, x1: 3, y0: 6, y1: 8 }], [{ x0: 4, x1: 6, y0: 4, y1: 8 }]);
+  eq(terr13[5].charAt(4), '^', 'v13: 언덕·오르막 겹침 → 언덕 우선');
+  eq(terr13[4].charAt(4), '/', 'v13: 언덕 밖 오르막 → 오르막');
+  eq(terr13[6].charAt(2), '^', 'v13: 언덕·강 겹침 → 언덕 우선');
+  eq(terr13[6].charAt(1), '~', 'v13: 강 → 강');
+  eq(terr13[5].charAt(5), '/', 'v13: 오르막 칸 → 오르막');
+  eq(terr13[7].charAt(1), '~', 'v13: 아래 줄 강 → 강');
+  eq(terr13[7].charAt(4), '/', 'v13: 아래 줄 오르막');
+  eq(terr13[0].charAt(0), '.', 'v13: 아무것도 아님 → 평지');
+  eq(Z.terrainAtXY(terr13, 4.5, 4.5).id, 'slope', 'v13: terrainAtXY → slope');
+  eq(Z.terrainAtXY(terr13, 4.5, 5.5).id, 'hill', 'v13: terrainAtXY 언덕·오르막 겹침 → hill');
+  var terrSR = Z.buildTerrain([], [{ x0: 0, x1: 6, y0: 3, y1: 5 }], [{ x0: 2, x1: 4, y0: 3, y1: 5 }]);
+  eq(terrSR[3].charAt(2), '/', 'v13: 강·오르막 겹침 → 오르막 우선 (강 둑 오르막)');
+  eq(terrSR[3].charAt(0), '~', 'v13: 오르막 밖 강 → 강');
+
+  /* ── 26-3. 절벽 판정 — cliffBlocked · canStep · cliffField · flowNextCell ── */
+  var st3t = Z.stageById(3).terrain;   // 언덕 1~4열 15~16행 · 남쪽(2~3열 17행)과 동쪽(5열 15~16행) 오르막
+  ok(Z.cliffBlocked(st3t, 1, 15, 1, 14) === true, 'v13: 3스테이지 언덕 북쪽 가장자리(평지와 맞닿음) = 절벽');
+  ok(Z.cliffBlocked(st3t, 1, 15, 0, 15) === true, 'v13: 3스테이지 언덕 서쪽 가장자리 = 절벽');
+  ok(Z.cliffBlocked(st3t, 3, 16, 3, 17) === false, 'v13: 언덕 ↔ 남쪽 오르막 = 열림');
+  ok(Z.cliffBlocked(st3t, 4, 15, 5, 15) === false, 'v13: 언덕 ↔ 동쪽 오르막 = 열림');
+  ok(Z.cliffBlocked(st3t, 1, 16, 2, 16) === false, 'v13: 언덕 ↔ 언덕 = 열림');
+  ok(Z.cliffBlocked(st3t, 3, 17, 3, 18) === false, 'v13: 오르막 ↔ 평지 = 열림');
+  ok(Z.cliffBlocked(st3t, 0, 10, 1, 10) === false, 'v13: 평지 ↔ 평지 = 열림');
+  ok(Z.canStep(st3t, 3.5, 18.5, 3.5, 16.5) === true, 'v13: canStep — 남쪽 오르막을 지나 언덕으로 진입 가능');
+  ok(Z.canStep(st3t, 1.5, 14.5, 1.5, 15.5) === false, 'v13: canStep — 절벽(북쪽)으로는 언덕 진입 불가');
+  ok(Z.canStep(st3t, 1.5, 15.5, 1.5, 14.5) === false, 'v13: canStep — 절벽으로는 언덕 이탈 불가');
+  ok(Z.canStep(st3t, 4.99, 15.01, 5.005, 14.995) === false, 'v13: canStep — 절벽 모서리를 스치는 대각선도 불가');
+  ok(Z.canStep(st3t, 4.5, 16.5, 5.5, 15.5) === true, 'v13: canStep — 언덕에서 동쪽 오르막으로 대각 진입');
+
+  // 오르막 없는 언덕은 안팎이 끊긴 두 섬 — 오르막이 있으면 거리장이 이어 준다
+  var noRamp = Z.buildTerrain([{ x0: 4, x1: 8, y0: 5, y1: 7 }], [], []);
+  var withRamp = Z.buildTerrain([{ x0: 4, x1: 8, y0: 5, y1: 7 }], [], [{ x0: 4, x1: 5, y0: 4, y1: 8 }]);
+  var fNo = Z.cliffField(noRamp, 6, 5);
+  eq(fNo[8 * Z.WORLD.w + 6], -1, 'v13: 오르막 없는 언덕 — 아래 평지에서 언덕 칸에 닿지 못한다(거리 -1)');
+  eq(fNo[6 * Z.WORLD.w + 6], 1, 'v13: 언덕 안끼리는 이어져 있다(거리 1)');
+  var fYes = Z.cliffField(withRamp, 6, 5);
+  ok(fYes[8 * Z.WORLD.w + 6] > 0, 'v13: 오르막이 있으면 아래 평지에서 언덕으로 거리장이 이어진다 (' + fYes[8 * Z.WORLD.w + 6] + '칸)');
+  var nxt13 = Z.flowNextCell(withRamp, 6, 8, fYes, 6, 5);
+  ok(!!nxt13 && fYes[nxt13.r * Z.WORLD.w + nxt13.c] === fYes[8 * Z.WORLD.w + 6] - 1, 'v13: flowNextCell — 목표에 한 칸 가까운 이웃을 고른다');
+
+  /* ── 26-4. 전투: 오르막 피해 +5% · 사거리 +5% · 회피 5% · 이동 -5% ── */
+  var stSl = Z.buildStage({
+    id: 150, name: 'slope-duel', hills: [], slopes: [{ x0: 4, x1: 9, y0: 4, y1: 6 }],
+    playerSpawns: [[7.5, 4.5]],
+    enemies: [{ name: 'e', count: 1, spawns: [[7.5, 5.4]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bSl = Z.createBattle({ stage: stSl, counts: [1], plans: [plan('hold', true, [])], seed: 5, holdEnabled: true });
+  eq(Z.terrainAtXY(stSl.terrain, 7.5, 4.5).id, 'slope', 'v13: 오르막 위 유닛');
+  var slHit = null;
+  for (var i15 = 0; i15 < 60 * 3 && !slHit; i15++) {
+    Z.stepBattle(bSl);
+    for (var k15 = 0; k15 < bSl.events.length; k15++) { var e15 = bSl.events[k15]; if (e15.type === 'hit' && e15.id === 1 && !slHit) slHit = e15; }
+  }
+  ok(!!slHit, 'v13: 오르막 유닛이 공격함');
+  if (slHit) near(slHit.dmg, 1.05, 1e-9, 'v13: 오르막 유닛 주는 피해 = 1.05 (+5%)');
+
+  // 사거리 +5%: 1.02 거리는 오르막(사거리 1.05)만 닿는다
+  var stSlR = Z.buildStage({
+    id: 151, name: 'slope-range', hills: [], slopes: [{ x0: 4, x1: 9, y0: 4, y1: 6 }],
+    playerSpawns: [[7.5, 4.5]],
+    enemies: [{ name: 'e', count: 1, spawns: [[7.5, 5.52]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bSlR = Z.createBattle({ stage: stSlR, counts: [1], plans: [plan('hold', true, [])], seed: 3, holdEnabled: true });
+  var slRangeHit = false;
+  for (var j15 = 0; j15 < 60 * 2; j15++) {
+    Z.stepBattle(bSlR);
+    if (bSlR.events.some(function (ev) { return ev.type === 'hit' && ev.id === 1; })) slRangeHit = true;
+  }
+  ok(slRangeHit, 'v13: 오르막 유닛은 1.02 거리의 적을 때린다(사거리 1.05)');
+
+  // 회피 5%: 오르막 위 대상(1번)을 평지 적(2번)이 칠 때의 빗나감 비율
+  var stSlE = Z.buildStage({
+    id: 152, name: 'slope-eva', hills: [], slopes: [{ x0: 4, x1: 9, y0: 4, y1: 6 }],
+    playerSpawns: [[7.5, 4.55]],
+    enemies: [{ name: 'e', count: 1, spawns: [[7.5, 3.75]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bSlE = Z.createBattle({ stage: stSlE, counts: [1], plans: [plan('hold', true, [])], seed: 77, holdEnabled: true });
+  var hits15 = 0, miss15 = 0;
+  for (var t15 = 0; t15 < 60 * 2600; t15++) {
+    Z.stepBattle(bSlE);
+    for (var q15 = 0; q15 < bSlE.events.length; q15++) {
+      var ev15 = bSlE.events[q15];
+      if (ev15.id !== 2) continue;
+      if (ev15.type === 'hit') hits15++;
+      if (ev15.type === 'miss') miss15++;
+    }
+    bSlE.events.length = 0;
+    for (var ru15 = 0; ru15 < bSlE.units.length; ru15++) { bSlE.units[ru15].hp = 10; bSlE.units[ru15].alive = true; }
+    bSlE.over = false; bSlE.winner = null;
+  }
+  var total15 = hits15 + miss15;
+  ok(total15 > 400, 'v13: 오르막 회피 측정 표본 충분(' + total15 + ')');
+  var missRate15 = miss15 / total15;
+  ok(missRate15 > 0.025 && missRate15 < 0.085, 'v13: 오르막 대상 빗나감 비율 ≈ 5% (' + (missRate15 * 100).toFixed(1) + '%)');
+
+  // 이동 -5%: 오르막 위를 지나는 무브 유닛 속도 0.95칸/초
+  var stSlM = Z.buildStage({
+    id: 153, name: 'slope-move', hills: [], slopes: [{ x0: 2, x1: 9, y0: 0, y1: 10 }],
+    playerSpawns: [[2.0, 5.0]],
+    enemies: [{ name: 'e', count: 1, spawns: [[10.8, 9.2]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bSlM = Z.createBattle({ stage: stSlM, counts: [1], plans: [plan('move', false, [[4.0, 5.0]])], seed: 1, holdEnabled: true });
+  for (var m15 = 0; m15 < 60; m15++) Z.stepBattle(bSlM);
+  near(bSlM.units[0].x - 2.0, 0.95, 0.02, 'v13: 오르막 위 이동 속도 0.95칸/초 (-5%)');
+
+  /* ── 26-5. 절벽에 막힌 이동 — 오르막 없이는 언덕에 못 들어가고, 오르막이 있으면 우회해 오른다 ── */
+  function cliffStage(withRamp2) {
+    return Z.buildStage({
+      id: withRamp2 ? 155 : 154, name: withRamp2 ? 'cliff-ramp' : 'cliff-wall', hills: [{ x0: 4, x1: 8, y0: 5, y1: 7 }],
+      slopes: withRamp2 ? [{ x0: 4, x1: 5, y0: 4, y1: 8 }] : [], rivers: [],
+      playerSpawns: [[6.0, 8.0]], enemies: [{ name: 'e', count: 1, spawns: [[0.6, 20.4]], order: 'hold', hold: true, waypoints: [] }]
+    });
+  }
+  var bNo = Z.createBattle({ stage: cliffStage(false), counts: [1], plans: [plan('move', false, [[6.0, 5.0]])], seed: 2 });
+  var minYNo = 99, enteredNo = false;
+  for (var t15b = 0; t15b < 50; t15b++) {
+    Z.stepBattle(bNo);
+    var un15 = bNo.units[0];
+    if (un15.y < minYNo) minYNo = un15.y;
+    if (Z.terrainAtXY(bNo.terrain, un15.x, un15.y).id === 'hill') enteredNo = true;
+  }
+  ok(!enteredNo, 'v13: 오르막 없는 언덕 — 절벽을 넘어 들어가지 못한다');
+  ok(minYNo >= 7.0 - 1e-9 && minYNo < 7.2, 'v13: 절벽 앞(7.0 경계)에서 멈춘다 (최소 y ' + minYNo.toFixed(3) + ')');
+
+  var bYes = Z.createBattle({ stage: cliffStage(true), counts: [1], plans: [plan('move', false, [[6.0, 5.0]])], seed: 2 });
+  var sawSlope15 = false, sawHill15 = false, arrivedT15 = null;
+  for (var t15c = 0; t15c < Math.round(14 / Z.DT); t15c++) {
+    Z.stepBattle(bYes);
+    var uy15 = bYes.units[0];
+    var tid15 = Z.terrainAtXY(bYes.terrain, uy15.x, uy15.y).id;
+    if (tid15 === 'slope') sawSlope15 = true;
+    if (tid15 === 'hill') sawHill15 = true;
+    if (uy15.wpIndex >= bYes.groups[0].waypoints.length) { arrivedT15 = bYes.time; break; }
+  }
+  ok(sawSlope15, 'v13: 막힌 직선 대신 오르막을 경유한다');
+  ok(sawHill15, 'v13: 오르막을 지나 언덕 위 목적지에 올라선다');
+  ok(arrivedT15 !== null, 'v13: 절벽에 막혀도 끼지 않고 도착한다 (t=' + (arrivedT15 == null ? '없음' : arrivedT15.toFixed(1) + 's') + ')');
+
+  /* ── 26-6. separate() — 밀림이 절벽을 넘어 유닛을 밀어내지 않는다 ── */
+  var stSep = Z.buildStage({
+    id: 156, name: 'cliff-sep', hills: [{ x0: 4, x1: 8, y0: 5, y1: 7 }], slopes: [], rivers: [],
+    playerSpawns: [[4.06, 5.5]], enemies: [{ name: 'e', count: 1, spawns: [[4.30, 5.5]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bSep = Z.createBattle({ stage: stSep, counts: [1], plans: [plan('hold', true, [])], seed: 4, holdEnabled: true });
+  var pSep = bSep.units.filter(function (u) { return u.team === 'player'; })[0];
+  var eSep = bSep.units.filter(function (u) { return u.team === 'enemy'; })[0];
+  pSep.x = 4.06; pSep.y = 5.5; pSep.homeX = 4.06; pSep.homeY = 5.5; pSep.slotX = 4.06; pSep.slotY = 5.5;
+  eSep.x = 4.30; eSep.y = 5.5; eSep.homeX = 4.30; eSep.homeY = 5.5; eSep.slotX = 4.30; eSep.slotY = 5.5;
+  var outHill = false;
+  for (var s15 = 0; s15 < 60; s15++) { Z.stepBattle(bSep); if (pSep.alive && Z.terrainAtXY(bSep.terrain, pSep.x, pSep.y).id !== 'hill') outHill = true; }
+  ok(!outHill && pSep.x >= 4.0, 'v13: separate() 밀림이 절벽을 넘어 유닛을 밀어내지 않는다 (x=' + pSep.x.toFixed(3) + ')');
+
+  /* ── 26-7. 추격 — 절벽 너머 적을 오르막으로 돌아 교전한다 ── */
+  var stCh = Z.buildStage({
+    id: 157, name: 'cliff-chase', hills: [{ x0: 4, x1: 8, y0: 5, y1: 7 }], slopes: [{ x0: 4, x1: 5, y0: 4, y1: 8 }], rivers: [],
+    playerSpawns: [[6.0, 8.0], [6.6, 8.0]], enemies: [{ name: 'e', count: 1, spawns: [[6.5, 5.5]], order: 'hold', hold: true, waypoints: [] }]
+  });
+  var bCh = Z.createBattle({ stage: stCh, counts: [['infantry', 'infantry']], plans: [{ order: 'attack', waypoints: [] }], seed: 6 });
+  var chHillT = null;
+  for (var c15 = 0; c15 < Math.round(30 / Z.DT) && !bCh.over; c15++) {
+    Z.stepBattle(bCh);
+    for (var q15b = 0; q15b < bCh.units.length; q15b++) {
+      var cq15 = bCh.units[q15b];
+      if (cq15.team === 'player' && cq15.alive && chHillT == null && Z.terrainAtXY(bCh.terrain, cq15.x, cq15.y).id === 'hill') chHillT = bCh.time;
+    }
+  }
+  ok(chHillT !== null, 'v13: 추격 유닛이 절벽을 넘지 않고 오르막으로 돌아 언덕에 오른다 (t=' + (chHillT == null ? '없음' : chHillT.toFixed(1) + 's') + ')');
+  ok(bCh.over && bCh.winner === 'player' && bCh.endReason !== 'timeout', 'v13: 절벽 너머 적과 정상 교전해 격파 (winner=' + bCh.winner + ', reason=' + bCh.endReason + ', t=' + bCh.time.toFixed(1) + 's)');
+
+  /* ── 26-8. 5개 스테이지 오르막·절벽 배치와 도달성 ── */
+  function countGlyph(terrain, ch) { var n = 0; for (var r = 0; r < Z.WORLD.h; r++) for (var c = 0; c < Z.WORLD.w; c++) if (terrain[r].charAt(c) === ch) n++; return n; }
+  for (var sid15 = 1; sid15 <= 5; sid15++) {
+    var st15 = Z.stageById(sid15);
+    var nHill15 = countGlyph(st15.terrain, '^'), nSlope15 = countGlyph(st15.terrain, '/');
+    if (sid15 === 1) { eq(nHill15, 0, 'v13: 1스테이지 언덕 없음'); eq(nSlope15, 0, 'v13: 1스테이지 오르막 없음(평지 입문)'); continue; }
+    ok(nHill15 > 0, 'v13: ' + sid15 + '스테이지 언덕 있음 (' + nHill15 + '칸)');
+    ok(nSlope15 > 0, 'v13: ' + sid15 + '스테이지 오르막 배치 (' + nSlope15 + '칸)');
+    var touches15 = false;
+    for (var r15 = 0; r15 < Z.WORLD.h && !touches15; r15++) for (var c15b = 0; c15b < Z.WORLD.w && !touches15; c15b++) {
+      if (st15.terrain[r15].charAt(c15b) !== '/') continue;
+      if ((r15 > 0 && st15.terrain[r15 - 1].charAt(c15b) === '^') || (r15 < Z.WORLD.h - 1 && st15.terrain[r15 + 1].charAt(c15b) === '^') ||
+          (c15b > 0 && st15.terrain[r15].charAt(c15b - 1) === '^') || (c15b < Z.WORLD.w - 1 && st15.terrain[r15].charAt(c15b + 1) === '^')) touches15 = true;
+    }
+    ok(touches15, 'v13: ' + sid15 + '스테이지 오르막이 언덕에 맞닿아 있다');
+    var startSlot = Z.playerGroupLayout([9])[0].slots[0];
+    var f15 = Z.cliffField(st15.terrain, Z.cellCol(startSlot.x), Z.cellRow(startSlot.y));
+    var unreach15 = 0, totalEnemy15 = 0;
+    st15.enemies.forEach(function (eg) {
+      var nUnit = Array.isArray(eg.units) ? eg.units.length : Math.max(0, Math.floor(eg.count || 0));
+      for (var si15 = 0; si15 < nUnit && si15 < (eg.spawns || []).length; si15++) {
+        var sp15 = eg.spawns[si15];
+        totalEnemy15++;
+        if (f15[Z.cellRow(sp15[1]) * Z.WORLD.w + Z.cellCol(sp15[0])] < 0) unreach15++;
+      }
+      (eg.waypoints || []).forEach(function (wp15) { if (f15[Z.cellRow(wp15.y) * Z.WORLD.w + Z.cellCol(wp15.x)] < 0) unreach15++; });
+    });
+    eq(unreach15, 0, 'v13: ' + sid15 + '스테이지 아군 스폰에서 모든 적 스폰·적 웨이포인트에 닿는다 (' + totalEnemy15 + '곳)');
+    var hillUnreach15 = 0;
+    for (var rr15 = 0; rr15 < Z.WORLD.h; rr15++) for (var cc15 = 0; cc15 < Z.WORLD.w; cc15++) if (st15.terrain[rr15].charAt(cc15) === '^' && f15[rr15 * Z.WORLD.w + cc15] < 0) hillUnreach15++;
+    eq(hillUnreach15, 0, 'v13: ' + sid15 + '스테이지 모든 언덕 칸이 아군 스폰과 이어져 있다');
+    var planOK15 = true;
+    (st15.defaultPlan.waypoints || []).forEach(function (wp15p) { if (f15[Z.cellRow(wp15p.y) * Z.WORLD.w + Z.cellCol(wp15p.x)] < 0) planOK15 = false; });
+    ok(planOK15, 'v13: ' + sid15 + '스테이지 기본 계획 웨이포인트에 닿는다');
+  }
+
+  /* ── 26-9. 절벽·끼임 감사 — 스테이지 2~5 실제 전투: 절벽 넘나듦 0 · 같은 칸 끼임 0 · 타임아웃 0 ── */
+  function openEd13(t, c1, r1, c2, r2) { return !Z.cliffBlocked(t, c1, r1, c2, r2); }
+  function legalMove13(t, x0, y0, x1, y1) {
+    var pc = Z.cellCol(x0), pr = Z.cellRow(y0), c = Z.cellCol(x1), r = Z.cellRow(y1);
+    if (pc === c && pr === r) return true;
+    if (pc === c || pr === r) return openEd13(t, pc, pr, c, r);
+    return (openEd13(t, pc, pr, c, pr) && openEd13(t, c, pr, c, r)) || (openEd13(t, pc, pr, pc, r) && openEd13(t, pc, r, c, r));
+  }
+  var auditCases = [
+    { sid: 2, counts: [rep13(3, 0, 1)], plans: [{ order: 'attack', waypoints: Z.resamplePath([{ x: 2.0, y: 19.0 }, { x: 2.0, y: 16.0 }, { x: 4.0, y: 13.0 }, { x: 6.0, y: 11.8 }]) }] },
+    { sid: 3, counts: [rep13(4, 1, 0)], plans: null },
+    { sid: 4, counts: [rep13(5, 2, 1).slice(0, 5), rep13(5, 2, 1).slice(5)], plans: null },
+    { sid: 5, counts: [rep13(4, 2, 3).slice(0, 5), rep13(4, 2, 3).slice(5)], plans: null }
+  ];
+  var crossCount = 0, stuckCount = 0, auditBattles = 0;
+  for (var ac = 0; ac < auditCases.length; ac++) {
+    var cs15 = auditCases[ac];
+    var sv15 = Z.newSave(); sv15.groups = cs15.counts.length;
+    var pl15 = cs15.plans || Z.plansForStage(sv15, cs15.sid);
+    for (var sd15 = 1; sd15 <= 2; sd15++) {
+      var ba = Z.createBattle({ stageId: cs15.sid, counts: cs15.counts, plans: pl15, seed: 700 + sd15 * 7919 });
+      var prv15 = {}, ck15 = {}, ct15 = {};
+      Z.stepBattle(ba);
+      for (var u0 = 0; u0 < ba.units.length; u0++) prv15[ba.units[u0].id] = { x: ba.units[u0].x, y: ba.units[u0].y };
+      for (var stp15 = 0; stp15 < Math.round((Z.MAX_BATTLE_SECONDS + 2) / Z.DT) && !ba.over; stp15++) {
+        Z.stepBattle(ba);
+        for (var ui15 = 0; ui15 < ba.units.length; ui15++) {
+          var au15 = ba.units[ui15];
+          if (!au15.alive) continue;
+          var pv15 = prv15[au15.id];
+          if (pv15.x !== au15.x || pv15.y !== au15.y) {
+            if (!legalMove13(ba.terrain, pv15.x, pv15.y, au15.x, au15.y)) crossCount++;
+            prv15[au15.id] = { x: au15.x, y: au15.y };
+          }
+          var cellK15 = Z.cellCol(au15.x) + ',' + Z.cellRow(au15.y);
+          if (ck15[au15.id] !== cellK15) { ck15[au15.id] = cellK15; ct15[au15.id] = 0; }
+          else {
+            var auG = au15.group;
+            var marching15 = auG && (auG.order === 'attack' || auG.order === 'move') && au15.wpIndex < auG.waypoints.length;
+            var tg15 = null;
+            for (var tq15 = 0; tq15 < ba.units.length; tq15++) if (ba.units[tq15].id === au15.targetId) tg15 = ba.units[tq15];
+            var fighting15 = !!(tg15 && tg15.alive && Math.sqrt((tg15.x - au15.x) * (tg15.x - au15.x) + (tg15.y - au15.y) * (tg15.y - au15.y)) <= au15.range * 1.15 + 0.05);
+            if (marching15 && !fighting15) { ct15[au15.id] += Z.DT; if (ct15[au15.id] > 3.0 && !au15._stuckFlag) { au15._stuckFlag = true; stuckCount++; } }
+          }
+        }
+      }
+      if (!ba.over || ba.endReason === 'timeout') stuckCount++;
+      auditBattles++;
+    }
+  }
+  eq(crossCount, 0, 'v13: 전투 감사 — 절벽을 넘은 이동 0건 (' + auditBattles + '전투)');
+  eq(stuckCount, 0, 'v13: 전투 감사 — 3초 넘게 같은 칸에 머문 행군 유닛·타임아웃 0건');
+
+  /* ── 26-10. v13 UI 정적 배선 — 오르막 타일·절벽 선·이름표·배지·도움말 ── */
+  ok(eng13.indexOf('slope') >= 0 && eng13.indexOf("glyph: '/'") >= 0, 'v13 engine: 오르막 지형·글리프');
+  ok(scr13.indexOf('function drawSlopes') >= 0 && scr13.indexOf('function drawCliffs') >= 0 && scr13.indexOf('function isSlopeGlyph') >= 0 && scr13.indexOf('function isCliffSide') >= 0, 'v13 script: 오르막·절벽 그리기 함수');
+  ok(scr13.indexOf('↗ 오르막 +5% · 이속 -5%') >= 0, 'v13 script: 오르막 이름표');
+  ok(scr13.indexOf("terr.id === 'slope'") >= 0, 'v13 script: 유닛 옆 오르막 배지');
+  ok(scr13.indexOf('badge slope') >= 0 && css13.indexOf('.badge.slope') >= 0, 'v13: 스테이지 선택 오르막 배지');
+  ok(html13.indexOf('오르막') >= 0 && html13.indexOf('절벽') >= 0, 'v13 도움말: 오르막·절벽 안내');
+  // v10 유지: drawHills의 c.restore()(월드 원점 translate 해제)와 setTransform 좌표 싱크
+  var hi13 = scr13.indexOf('function drawHills(');
+  ok(hi13 >= 0 && scr13.slice(hi13, hi13 + 6000).indexOf('c.restore();') >= 0, 'v13 유지: drawHills는 변환을 반드시 되돌린다');
+  ok(scr13.indexOf('ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);') >= 0, 'v13 유지: drawFieldScene setTransform 좌표 싱크');
+})();
+
 /* ── 결과 출력 ── */
-console.log('\n제갈량 v12 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
+console.log('\n제갈량 v13 엔진 테스트: ' + pass + ' 통과 / ' + fail + ' 실패');
 if (fail) {
   failures.slice(0, 60).forEach(function (f) { console.log('  ✗ ' + f); });
   process.exit(1);
