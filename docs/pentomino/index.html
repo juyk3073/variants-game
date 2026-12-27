@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1e1c18">
 <title>펜토미노 — 클래식 퍼즐</title>
-<meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 가로 6 × 세로 10 보드를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1 튜토리얼~Lv.12 빈 보드 해답 2,339개 수집 챌린지), 레벨별 누적 클리어로 별 3개까지.">
-<link rel="stylesheet" href="style.css?v=6">
+<meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 가로 6 × 세로 10 보드를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1 인터랙티브 튜토리얼~Lv.12 빈 보드 모양 컬렉션 2,339개), 레벨별 누적 클리어로 별 3개까지.">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
-<!-- 공용 SVG defs (조각 광택 그라디언트 · 고정 조각 빗금 무늬 · 고정 조각 안쪽 음영) -->
+<!-- 공용 SVG defs (조각 광택 그라디언트 · 고정 조각 빗금 무늬) — v7: 가우시안 블러를 쓰던 고정 조각 내부 음영 SVG 필터를 제거(Android Chromium 세로 줄무늬 GPU 타일 아티팩트 원인) -->
 <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
   <defs>
     <linearGradient id="glossGrad" x1="0" y1="0" x2="0" y2="1">
@@ -24,15 +24,6 @@
       <line x1="0" y1="0" x2="0" y2=".36" stroke="#4f3a1e" stroke-opacity=".62" stroke-width=".105"/>
       <line x1=".18" y1="0" x2=".18" y2=".36" stroke="#ffffff" stroke-opacity=".30" stroke-width=".045"/>
     </pattern>
-    <!-- 고정 조각을 살짝 안쪽으로 들어간 듯한 음영 (위쪽 안쪽 그림자) -->
-    <filter id="insetShade" x="-12%" y="-12%" width="124%" height="124%">
-      <feOffset dx="0" dy=".07" in="SourceAlpha" result="off"/>
-      <feGaussianBlur stdDeviation=".05" in="off" result="blur"/>
-      <feComposite operator="out" in="SourceAlpha" in2="blur" result="inv"/>
-      <feFlood flood-color="#3a2810" flood-opacity=".5" result="col"/>
-      <feComposite operator="in" in="col" in2="inv" result="shadow"/>
-      <feComposite operator="over" in="shadow" in2="SourceGraphic"/>
-    </filter>
   </defs>
 </svg>
 
@@ -48,11 +39,12 @@
       </header>
       <div class="level-grid" id="levelGrid" role="group" aria-label="레벨"></div>
       <footer class="levels-foot">
+        <button type="button" class="ghost-chip coll-chip-levels" id="levelsCollection" aria-label="컬렉션 열기">컬렉션 (0 / 2,339)</button>
         <button type="button" class="ghost-chip" id="btnHowto">도움말</button>
         <button type="button" class="ghost-chip sound-chip" id="levelsSfx" aria-pressed="true">♪ 효과음 켜짐</button>
         <button type="button" class="ghost-chip sound-chip" id="levelsBgm" aria-pressed="true">♫ 배경음 켜짐</button>
       </footer>
-      <p class="levels-note">12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 해답 2,339개 수집 (1개 ★ · 10개 ★★ · 50개 ★★★)</p>
+      <p class="levels-note">12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 2,339개 (1개 ★ · 10개 ★★ · 50개 ★★★)</p>
     </div>
   </section>
 
@@ -67,7 +59,10 @@
         <span class="tb-sub" id="tbSub" aria-live="polite"><b id="tbPlaced">0</b>/<span id="tbTotal">1</span></span>
       </div>
       <span class="timer" id="timer" aria-label="걸린 시간">0:00</span>
-      <button type="button" class="icon-btn coll-btn" id="btnCollection" aria-label="해답 도감" hidden>
+      <button type="button" class="icon-btn" id="btnTopHelp" aria-label="도움말" title="도움말">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.2a2.8 2.8 0 1 1 4.1 2.5c-.9.5-1.4 1-1.4 2"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" class="icon-btn coll-btn" id="btnCollection" aria-label="컬렉션" title="컬렉션" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.2"/><rect x="13" y="4" width="7" height="7" rx="1.2"/><rect x="4" y="13" width="7" height="7" rx="1.2"/><rect x="13" y="13" width="7" height="7" rx="1.2"/></svg>
         <span class="coll-badge" id="collBadge">0</span>
       </button>
@@ -75,6 +70,19 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
       </button>
     </header>
+
+    <!-- ══════════ Lv.1 인터랙티브 튜토리얼 배너 (v7) — Lv.1 전용 · 상단 흐름 안에 있어 보드를 가리지 않는다 ══════════ -->
+    <div class="tut-banner" id="tutBanner" role="region" aria-label="Lv.1 튜토리얼" hidden>
+      <div class="tut-row">
+        <span class="tut-dots" id="tutDots" aria-hidden="true"></span>
+        <span class="tut-count" id="tutCount">1/4</span>
+        <span class="tut-goal" id="tutGoal">목표: 조각으로 빈칸 5칸을 채우세요!</span>
+        <button type="button" class="tut-next" id="tutNext">다음</button>
+        <button type="button" class="tut-close" id="tutClose" aria-label="튜토리얼 닫기">×</button>
+      </div>
+      <p class="tut-text" id="tutText" aria-live="polite">① 조각을 한 번 탭해서 선택하세요</p>
+      <p class="tut-hint" id="tutHint" hidden>겹치면 위에 얹혀요. 빈칸으로 옮기면 쏙!</p>
+    </div>
 
     <div class="stage" id="stage">
       <div class="board" id="board">
@@ -130,25 +138,40 @@
         <div class="stat"><span>최고 기록</span><b id="clearBest">0:00</b></div>
       </div>
       <div class="clear-actions">
-        <button id="clearNext" class="btn primary" type="button">다음 레벨</button>
-        <button id="clearCollection" class="btn" type="button" hidden>해답 도감 보기</button>
-        <button id="clearOther" class="btn" type="button">다른 퍼즐</button>
+        <button id="clearNext" class="btn primary" type="button">다음 퍼즐</button>
+        <button id="clearCollection" class="btn" type="button" hidden>컬렉션 보기</button>
         <button id="clearLevels" class="btn ghost" type="button">레벨 목록</button>
       </div>
     </div>
   </div>
 
-  <!-- ══════════ Lv.12 해답 도감 (v5) ══════════ -->
+  <!-- ══════════ Lv.12 컬렉션 (v5 → v7: 컬렉션 이름 · 진행률 바 · 등록 날짜 · 썸네일 확대 보기) ══════════ -->
   <div class="overlay collection-overlay" id="collectionSheet" hidden>
     <div class="coll-card" role="dialog" aria-modal="true" aria-labelledby="collTitle">
       <div class="coll-head">
-        <h2 id="collTitle">해답 도감</h2>
-        <p class="coll-count" id="collectionCount">0 / 2,339</p>
+        <h2 id="collTitle">컬렉션</h2>
+        <p class="coll-count" id="collectionCount">0 / 2,339 · 0.0%</p>
       </div>
-      <p class="coll-sub">6×10 보드의 서로 다른 해답 (회전·반전 대칭은 같은 해답으로 셉니다) · 찾으면 자동 저장</p>
+      <div class="coll-progress" id="collectionProgress" role="progressbar" aria-valuemin="0" aria-valuemax="2339" aria-valuenow="0" aria-label="컬렉션 진행률">
+        <div class="coll-progress-fill" id="collectionProgressFill"></div>
+      </div>
+      <p class="coll-sub">6×10 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록</p>
       <div class="coll-grid" id="collectionGrid"></div>
-      <p class="coll-empty" id="collectionEmpty">아직 모은 해답이 없어요. Lv.12 빈 보드를 완성하면 여기에 해답이 하나씩 쌓여요.</p>
+      <p class="coll-empty" id="collectionEmpty">Lv.12를 완성하면 나만의 모양이 컬렉션에 등록돼요!</p>
       <button id="collectionClose" class="btn primary" type="button">닫기</button>
+    </div>
+  </div>
+
+  <!-- ══════════ 컬렉션 모양 확대 보기 (v7) ══════════ -->
+  <div class="overlay collection-overlay coll-detail-overlay" id="collectionDetail" hidden>
+    <div class="coll-detail" role="dialog" aria-modal="true" aria-labelledby="collDetailTitle">
+      <div class="coll-detail-head">
+        <h2 id="collectionDetailTitle">#1</h2>
+        <span class="coll-detail-date" id="collectionDetailDate"></span>
+      </div>
+      <div class="coll-detail-board" id="collectionDetailBoard" aria-label="6×10 모양 확대 보기"></div>
+      <p class="coll-detail-sub">12조각이 6×10 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분</p>
+      <button id="collectionDetailClose" class="btn primary" type="button">목록으로</button>
     </div>
   </div>
 
@@ -158,7 +181,6 @@
       <div class="sheet-grip" aria-hidden="true"></div>
       <div class="sheet-title" id="menuTitle">Lv.1 · 퍼즐 1</div>
       <button id="menuReset" class="sheet-row" type="button">다시 풀기</button>
-      <button id="menuOther" class="sheet-row" type="button">다른 퍼즐</button>
       <button id="menuHelp" class="sheet-row" type="button">도움말</button>
       <button id="menuSfx" class="sheet-row" type="button" aria-pressed="true">♪ 효과음 켜짐</button>
       <button id="menuBgm" class="sheet-row" type="button" aria-pressed="true">♫ 배경음 켜짐</button>
@@ -173,16 +195,18 @@
       <div class="sheet-title">도움말</div>
       <ul class="help-list">
         <li>12개의 펜토미노 조각을 <b>6×10</b> 보드에 빈칸 없이 채우면 완성입니다.</li>
-        <li><b>레벨 = 빠진 조각 수</b> — Lv.1은 <b>튜토리얼</b>(1조각), Lv.12는 조각이 하나도 없는 빈 보드의 <b>수집 챌린지</b>입니다.</li>
+        <li><b>레벨 = 빠진 조각 수</b> — Lv.1은 <b>튜토리얼</b>(1조각), Lv.12는 조각이 하나도 없는 빈 보드의 <b>컬렉션 챌린지</b>입니다.</li>
+        <li><b>퍼즐 진행</b> — 퍼즐을 완성해야만 그 레벨의 <b>다음 퍼즐</b>이 자동으로 열려요(건너뛰기 없음). 클리어 화면의 <b>다음 퍼즐</b> 버튼을 누르면 새 퍼즐이 바로 시작됩니다.</li>
+        <li><b>Lv.1 튜토리얼 배너</b> — ① 선택 → ② 회전 → ③ 뒤집기 → ④ 이동·완성 순서로 한 줄씩 알려 줘요. 실제로 해 보면 자동으로 다음 단계로 넘어가고, 작게 있는 <b>다음</b> 버튼으로도 넘길 수 있어요. <b>×</b>로 닫아도 상단 <b>?</b> 버튼(또는 Lv.1에 다시 들어오기)으로 다시 볼 수 있고, <b>?</b> 버튼은 규칙 도움말도 열어요.</li>
         <li><b>먼저 탭해서 선택</b> — 조각을 한 번 탭하면 <b>선택</b>만 됩니다(아직 안 돌아가요). <b>선택된 조각을 한 번 더 탭</b>하면 시계 방향 <b>90° 회전</b> — 트레이·보드 조각 모두.</li>
         <li><b>이동(드래그)은 선택된 조각에서만</b> — 조각을 끌어 옮기려면 먼저 탭해 선택한 뒤 그 조각을 끌어야 합니다. 선택되지 않은 조각 위를 끌어도 집히지 않고, 짧게 탭하면 그 조각으로 선택만 바뀝니다.</li>
-        <li>조각이 <b>선택된 상태</b>에서 <b>화면 어디서든(빈 곳·다른 조각 위 포함) 왼쪽 → 오른쪽으로 스와이프</b>하면(짧게 쓱, 48px 이상 가로로) <b>선택된 조각만 좌우 뒤집기</b> 됩니다 — 밀기 시작한 다른 조각은 건드리지 않아요. 옆이나 아래로 너무 휘지 않게 수평으로 밀어 주세요. 아랫줄의 회전·뒤집기 버튼도 그대로 쓸 수 있어요.</li>
+        <li>조각이 <b>선택된 상태</b>에서 <b>화면 어디서든(빈 곳·다른 조각 위 포함) 왼쪽 ↔ 오른쪽으로 스와이프</b>하면(짧게 쓱, 48px 이상 가로로 — 좌→우·우→좌 둘 다) <b>선택된 조각만 좌우 뒤집기</b> 됩니다 — 밀기 시작한 다른 조각은 건드리지 않아요. 옆이나 아래로 너무 휘지 않게 수평으로 밀어 주세요. 아랫줄의 회전·뒤집기 버튼도 그대로 쓸 수 있어요.</li>
         <li>조각을 보드 안 어디에 끌어다 놓아도 <b>트레이로 돌아가지 않습니다</b>. 다른 조각이나 고정 조각과 겹치지 않는 자리면 칸에 쏙 <b>들어가고</b>, 이미 차지한 자리 위에 놓으면 그 자리 <b>위에 얹혀</b> 입체 그림자·밝은 테두리로 표시돼요.</li>
         <li><b>얹힌 조각</b>은 아래 조각보다 항상 먼저 잡혀서 그 조각만 집어 옮기거나 뺄 수 있어요. 빈칸으로 옮기면 바닥에 쏙 들어갑니다. 회전·뒤집기로 겹치게 되면 자동으로 위에 얹혀요.</li>
         <li><b>완성</b>은 12조각이 모두 겹침 없이 60칸을 정확히 덮었을 때만 — 얹힌 조각이 하나라도 남아 있으면 완성이 아니에요.</li>
         <li>보드에 놓은 조각을 빼려면 <b>트레이 쪽으로 끌어 내리거나</b>, 조각을 탭해 고른 뒤 <b>빼기</b> 버튼을 누르세요. 회색 <b>빗금 조각</b>은 처음부터 고정된 조각이라 옮길 수 없습니다.</li>
         <li><b>별</b> — Lv.1 튜토리얼은 1회 클리어에 ★★★ 즉시! Lv.2~3은 1·2·3회, Lv.4~6은 2·3·5회, Lv.7~9는 3·6·10회, Lv.10~11은 5·10·20회 클리어에 ★/★★/★★★(누적).</li>
-        <li><b>Lv.12 수집 챌린지</b> — 6×10 보드의 고유 해답은 모두 <b>2,339개</b>. 새 해답을 찾을 때마다 자동 저장되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>도감</b> 버튼에서 모은 해답을 썸네일로 볼 수 있어요.</li>
+        <li><b>Lv.12 컬렉션</b> — 6×10 보드의 고유 모양은 모두 <b>2,339개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.</li>
         <li>키보드: <b>R</b> 회전 · <b>F</b> 뒤집기 · <b>X</b> 빼기 · <b>U</b> 되돌리기 · <b>H</b> 힌트</li>
       </ul>
       <button id="helpClose" class="btn primary" type="button">닫기</button>
@@ -191,9 +215,9 @@
 
 </main>
 
-<script src="solutions.js?v=6"></script>
-<script src="engine.js?v=6"></script>
-<script src="sound.js?v=6"></script>
-<script src="script.js?v=6"></script>
+<script src="solutions.js?v=7"></script>
+<script src="engine.js?v=7"></script>
+<script src="sound.js?v=7"></script>
+<script src="script.js?v=7"></script>
 </body>
 </html>

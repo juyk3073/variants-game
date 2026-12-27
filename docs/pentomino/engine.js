@@ -612,6 +612,14 @@
     if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
     var cell = r * COLS + c;
     var puzzle = state.puzzle;
+    /* v7: 선택된 보드 조각(.piece.placed.selected, z-index 12)은 시각적으로 맨 위 → 그 칸은 selected 우선.
+     *   (selected 가 없거나 보드에 없으면(트레이) v6 그대로 floating 우선 → placed 순서) */
+    var sel = state.selected;
+    if (sel && placements[sel]) {
+      var sp = placements[sel];
+      var sc = cellsToBoard(sel, sp.o, sp.x, sp.y);
+      if (sc) for (k = 0; k < sc.length; k++) if (sc[k] === cell) return sel;
+    }
     var floating = [], placed = [], i, k;
     for (i = PIECES.length - 1; i >= 0; i--) {
       var p = PIECES[i];

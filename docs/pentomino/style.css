@@ -1,5 +1,8 @@
-/* 펜토미노 — style.css v6
+/* 펜토미노 — style.css v7
  * 담백한 나무 보드게임 톤(어두운 호두 배경 + 단풍색 보드 + 12조각 색 구분)
+ * v7: Lv.1 인터랙티브 튜토리얼 배너(보드 위가 아닌 상단 흐름) · 대상 조각 하이라이트 펄스 · Lv.12 컬렉션(진행률 바·등록 날짜·확대 보기)
+ * v7 그래픽 수정: 보드 밖으로 SVG 필터 아티팩트가 새지 않게 .board 에 overflow: hidden + isolation: isolate ·
+ *   고정 조각의 SVG <filter id="insetShade">(feGaussianBlur) 와 CSS saturate 필터 제거(Android Chromium 세로 줄무늬 원인)
  * v6: 보드 안 조각 pointer-events: none(보드 전체 pointerdown → 정확한 그리드 셀 히트 테스트) · floating 확대 1.02
  * v5: 위에 얹힌 조각(floating) 입체 그림자·살짝 확대·밝은 테두리 · 선택/재탭 회전 · Lv.12 해답 도감 · 레벨별 별 기준 카드
  * v3: 고정 조각 뚜렷한 빗금 · 선택 보드 조각 · 5버튼 컨트롤 · 별 3칸
@@ -133,6 +136,7 @@ html, body {
 }
 .ghost-chip:active { background: rgba(255, 255, 255, .07); transform: scale(.96); }
 .ghost-chip.sound-chip[aria-pressed="true"] { color: var(--accent); border-color: rgba(236, 185, 74, .38); }
+.ghost-chip.coll-chip-levels { color: var(--accent); border-color: rgba(236, 185, 74, .42); background: rgba(236, 185, 74, .08); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ══════════════════ 게임 화면 ══════════════════ */
 .game { align-items: center; touch-action: none; }
@@ -170,9 +174,62 @@ html, body {
 
 .stage { flex: none; position: relative; display: flex; justify-content: center; padding: 4px 0 4px; }
 
+/* ══════════════════ Lv.1 인터랙티브 튜토리얼 배너 (v7) ══════════════════ */
+.tut-banner {
+  flex: none; width: calc(100% - 16px); max-width: 464px; margin: 4px auto 0;
+  padding: 7px 7px 8px 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(236, 185, 74, .14), rgba(236, 185, 74, .04)), #2a2823;
+  border: 1px solid rgba(236, 185, 74, .38);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .06);
+  animation: tutIn .22s ease both;
+}
+@keyframes tutIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.tut-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tut-dots { display: inline-flex; gap: 3px; flex: none; }
+.tut-dot { font-size: 9px; line-height: 1; color: rgba(255, 255, 255, .22); }
+.tut-dot.on { color: var(--accent); text-shadow: 0 0 6px rgba(236, 185, 74, .55); }
+.tut-dot.cur { color: #ffd766; }
+.tut-count { flex: none; font-size: 10px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 2px; }
+.tut-goal { flex: 1 1 auto; min-width: 0; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.1px; }
+.tut-next {
+  flex: none; height: 24px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid rgba(236, 185, 74, .5); background: rgba(236, 185, 74, .14);
+  color: var(--accent); font: inherit; font-size: 11px; font-weight: 700; line-height: 1;
+  cursor: pointer; touch-action: manipulation;
+}
+.tut-next:active { transform: scale(.94); background: rgba(236, 185, 74, .26); }
+.tut-close {
+  flex: none; width: 24px; height: 24px; padding: 0; border: none; border-radius: 8px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 19px; line-height: 1;
+  cursor: pointer; touch-action: manipulation;
+}
+.tut-close:active { background: rgba(255, 255, 255, .08); }
+.tut-text { margin: 3px 0 0; font-size: 13.5px; font-weight: 800; line-height: 1.32; color: var(--ink); letter-spacing: -.1px; }
+.tut-text.flash { animation: tutFlash .42s ease; }
+@keyframes tutFlash { 0% { transform: translateX(-4px); opacity: .35; } 100% { transform: none; opacity: 1; } }
+.tut-hint { margin: 3px 0 0; font-size: 11.5px; font-weight: 700; line-height: 1.3; color: #ffd766; }
+.tut-hint.show { animation: tutFlash .3s ease; }
+
+/* 대상 조각 은은한 하이라이트 펄스 — 조작을 막지 않는다(pointer-events 그대로) */
+.tray-slot.tut-target {
+  border-color: rgba(255, 215, 102, .9);
+  animation: tutGlowSlot 1.5s ease-in-out infinite;
+}
+@keyframes tutGlowSlot {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(236, 185, 74, .22), 0 0 8px rgba(236, 185, 74, .25); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 215, 102, .34), 0 0 20px rgba(255, 215, 102, .6); }
+}
+.piece.placed.tut-target { animation: tutGlowPiece 1.5s ease-in-out infinite; }
+@keyframes tutGlowPiece {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(236, 185, 74, .55)) drop-shadow(0 1px 1.2px rgba(40, 25, 8, .38)); }
+  50% { filter: drop-shadow(0 0 10px rgba(255, 215, 102, .95)) drop-shadow(0 1px 1.2px rgba(40, 25, 8, .38)); }
+}
+
 .board {
   position: relative;
   width: var(--cs-x); height: var(--cs-y);
+  overflow: hidden; isolation: isolate;   /* v7: 보드 밖으로 그림자·필터·세로선이 새어나가지 않게 클리핑 + 자체 합성층 */
   background-color: var(--board);
   background-image:
     linear-gradient(to right, rgba(110, 80, 40, .15) 1px, transparent 1px),
@@ -196,7 +253,7 @@ html, body {
     0 0 0 4px rgba(236, 185, 74, .35),
     0 0 38px 6px rgba(236, 185, 74, .42);
 }
-.piece-layer { position: absolute; inset: 0; }
+.piece-layer { position: absolute; inset: 0; overflow: hidden; border-radius: 12px; }
 
 .toast {
   position: absolute; left: 50%; bottom: 10px;
@@ -278,11 +335,11 @@ html, body {
   fill: rgba(255, 255, 255, .82); pointer-events: none;
 }
 .piece .plabel.dark { fill: rgba(52, 36, 14, .62); }
-.piece.locked { pointer-events: none; filter: saturate(.62); z-index: 1; }
-.piece.locked .shape { fill: var(--lc); stroke: rgba(92, 68, 36, .55); stroke-width: .045; filter: url(#insetShade); }
+.piece.locked { pointer-events: none; z-index: 1; }   /* v7: filter: saturate 제거 — 고정 색(--lc)만으로 충분하고 모바일 GPU 합성 아티팩트를 막는다 */
+.piece.locked .shape { fill: var(--lc); stroke: rgba(92, 68, 36, .55); stroke-width: .045; }
 .piece.locked .hatch { opacity: 1; }
 .piece.locked .plabel { fill: rgba(74, 55, 28, .48); }
-.piece.placed { cursor: grab; touch-action: none; filter: drop-shadow(0 1px 1.2px rgba(40, 25, 8, .38)); z-index: 2; }
+.piece.placed { cursor: grab; touch-action: none; filter: drop-shadow(0 1px 1.2px rgba(40, 25, 8, .38)); z-index: 3; }
 .piece.placed.selected {
   filter: drop-shadow(0 0 5px rgba(236, 185, 74, .95)) drop-shadow(0 1px 1.2px rgba(40, 25, 8, .38));
 }
@@ -299,6 +356,8 @@ html, body {
   filter: drop-shadow(0 0 5px rgba(236, 185, 74, .95)) drop-shadow(0 5px 3.5px rgba(24, 14, 4, .58));
 }
 .piece.placed.floating.selected .shape { stroke: #ffd766; stroke-width: .09; }
+/* v7: 선택된 보드 조각은 항상 맨 위(z-index 12) — floating(6)·바닥 placed(3) 조각 위에서도 온전히 보인다 (드래그 레이어 60 > 12) */
+.piece.placed.selected, .piece.placed.floating.selected { z-index: 12; }
 
 /* 힌트 윤곽 */
 .piece.hint { pointer-events: none; z-index: 0; }
@@ -413,7 +472,7 @@ html, body {
 .btn.primary { background: #2f2a22; color: #f6eedc; border-color: #2f2a22; }
 .btn.ghost { height: 42px; border-color: transparent; color: #6d5f4a; font-weight: 600; font-size: 13.5px; }
 
-/* ══════════════════ Lv.12 해답 도감 팝업 (v5) ══════════════════ */
+/* ══════════════════ Lv.12 컬렉션 팝업 (v5 → v7) ══════════════════ */
 .collection-overlay { z-index: 90; }
 .coll-card {
   width: min(92vw, 400px); max-height: 84vh;
@@ -425,26 +484,63 @@ html, body {
 }
 .coll-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .coll-head h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: .4px; }
-.coll-count { margin: 0; font-size: 14px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.coll-count { margin: 0; font-size: 12.5px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.coll-progress { flex: none; height: 8px; border-radius: 999px; background: rgba(0, 0, 0, .34); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .42); overflow: hidden; }
+.coll-progress-fill { height: 100%; width: 0%; min-width: 0; border-radius: 999px; background: linear-gradient(90deg, #e0a52c, #ffd766); transition: width .35s ease; }
 .coll-sub { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .coll-grid {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px;
   padding: 6px 4px 6px 2px; align-content: start;
   background: rgba(0, 0, 0, .22); border-radius: 14px;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, .35);
   -webkit-overflow-scrolling: touch;
 }
 .coll-grid:empty { display: none; }
-.coll-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.coll-item {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 3px 2px 4px; border: none; border-radius: 9px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+  transition: background .12s, transform .1s;
+}
+.coll-item:active { transform: scale(.95); background: rgba(255, 255, 255, .07); }
+.coll-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .coll-thumb {
   display: block; width: 100%; height: auto; aspect-ratio: 6 / 10;
   border-radius: 5px; background: #efe3ca;
   box-shadow: 0 2px 4px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 255, 255, .08);
 }
-.coll-idx { font-size: 9.5px; color: rgba(176, 165, 144, .8); font-variant-numeric: tabular-nums; }
+.coll-idx { font-size: 10px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.coll-date { font-size: 8.5px; color: rgba(176, 165, 144, .8); font-variant-numeric: tabular-nums; letter-spacing: -.1px; white-space: nowrap; }
 .coll-empty { margin: 8px 4px; text-align: center; font-size: 13px; line-height: 1.55; color: var(--muted); }
 .coll-card .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); flex: none; }
+
+/* 컬렉션 모양 확대 보기 (v7) */
+.coll-detail-overlay { z-index: 95; }
+.coll-detail {
+  width: min(92vw, 360px); max-height: 92vh;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  background: #2a2823; color: var(--ink);
+  border-radius: 22px; padding: 16px 16px calc(12px + var(--sab));
+  box-shadow: 0 22px 55px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+  animation: cardUp .26s cubic-bezier(.2, .9, .3, 1.05) both;
+}
+.coll-detail-head { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.coll-detail-head h2 { margin: 0; font-size: 22px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.coll-detail-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.coll-detail-board {
+  position: relative; flex: none;
+  background-color: var(--board);
+  background-image:
+    linear-gradient(to right, rgba(110, 80, 40, .15) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(110, 80, 40, .15) 1px, transparent 1px);
+  background-size: var(--dcs, 36px) var(--dcs, 36px);
+  border-radius: 12px;
+  box-shadow: inset 0 2px 5px rgba(70, 45, 15, .30), inset 0 0 0 1px rgba(255, 255, 255, .4), 0 0 0 3px #4d3d27, 0 10px 22px rgba(0, 0, 0, .45);
+}
+.coll-detail-board .piece { position: absolute; pointer-events: none; filter: drop-shadow(0 1px 1.2px rgba(40, 25, 8, .35)); }
+.coll-detail-sub { margin: 0; text-align: center; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.coll-detail .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); flex: none; }
 
 /* ══════════════════ 바텀 시트 (메뉴 · 도움말) ══════════════════ */
 .sheet-backdrop {
