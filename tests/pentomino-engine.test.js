@@ -8,7 +8,10 @@
  *  · 퍼즐 생성 Lv.1~Lv.12: 빠진 조각 수 = 레벨, 고정 조각·빈칸·해답 관계, 트레이 방향(해답 방향과 다름)
  *  · 배치·겹침·완성 판정, 불변성, 되돌리기용 복사본
  *  · 결정적 생성: (level, puzzleId) → 항상 같은 퍼즐 · 레벨별 기본 해답 12개 서로 다름 · 퍼즐 번호별 변화
- *  · 정적 배선: index.html ?v=1 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
+ *  · 빈칸 덩어리 v2 (Lv.1~12 × 48개 퍼즐 = 576개): 빠진 조각 칸이 변으로 이어진 정확히 1개 컴포넌트인지,
+ *    바운딩 박스 종횡비 max(w,h)/min(w,h)·밀도가 v1 랜덤 셔플 대비 뚜렷하게 개선됐는지 수치 비교,
+ *    세로 띠(2×10 등) 같은 길쭉한 빈칸이 뽑히지 않는지 검증
+ *  · 정적 배선: index.html ?v=2 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
  */
 'use strict';
 
@@ -371,15 +374,141 @@ group('5. 결정적 생성 · 퍼즐 번호별 다양성');
   ok(threw, '해답 모음 없으면 generatePuzzle 오류');
 })();
 
+/* ─────────────────────────────────────────── 5b. 빈칸 덩어리 v2 */
+group('5b. 빈칸 덩어리 v2 — 인접 100% · 정사각형에 가까운 컴팩트 빈칸');
+
+/* 독립 구현(엔진의 holeMetrics 와 별개로 테스트가 직접 계산) */
+function holeShapeV2(cells) {
+  var set = {}, i;
+  for (i = 0; i < cells.length; i++) set['x' + (cells[i] % 6) + 'y' + Math.floor(cells[i] / 6)] = 1;
+  var comps = 0, seen = {};
+  for (i = 0; i < cells.length; i++) {
+    var k0 = 'x' + (cells[i] % 6) + 'y' + Math.floor(cells[i] / 6);
+    if (seen[k0]) continue;
+    comps++;
+    var stack = [cells[i]]; seen[k0] = 1;
+    while (stack.length) {
+      var c = stack.pop(), x = c % 6, y = Math.floor(c / 6);
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+        var nx = x + d[0], ny = y + d[1];
+        if (nx < 0 || nx >= 6 || ny < 0 || ny >= 10) return;
+        var key = 'x' + nx + 'y' + ny;
+        if (set[key] && !seen[key]) { seen[key] = 1; stack.push(ny * 6 + nx); }
+      });
+    }
+  }
+  var x0 = 99, y0 = 99, x1 = -1, y1 = -1;
+  for (i = 0; i < cells.length; i++) {
+    var cx = cells[i] % 6, cy = Math.floor(cells[i] / 6);
+    if (cx < x0) x0 = cx; if (cx > x1) x1 = cx;
+    if (cy < y0) y0 = cy; if (cy > y1) y1 = cy;
+  }
+  var w = x1 - x0 + 1, h = y1 - y0 + 1;
+  return { w: w, h: h, area: w * h, ratio: Math.max(w, h) / Math.min(w, h), density: cells.length / (w * h), components: comps };
+}
+
+/* v1 방식(시드 피셔-예이츠 셔플로 빠진 조각 k개) 재현 — 비교 기준선 */
+function v1Holes(lv, pid) {
+  var rnd = E.mulberry32(E.hashSeed(lv, pid));
+  var order = E.PIECES.slice();
+  for (var i = order.length - 1; i > 0; i--) {
+    var j = Math.floor(rnd() * (i + 1));
+    var tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+  }
+  var si = ((lv - 1) + E.SOLUTION_BLOCK * pid) % SOL.length;
+  var out = [];
+  order.slice(0, lv).forEach(function (p) { out = out.concat(SOL[si][p]); });
+  return out;
+}
+
+var V2_ALL = { puzzles: 0, disconnected: [], nonUnit: [], ratioCapViolation: [], thinBand: [], holesMismatch: 0, nondeterministic: 0 };
+var V2_PER_LEVEL = {};   // lv → { v1Ratio, v1Density, v1Connected, v2Ratio, v2Density, v2Connected, minDensity, maxRatio, shapes }
+var V2_RATIO_CAP = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1.1667, 8: 1.3334, 9: 1.5, 10: 1.6667, 11: 1.6667, 12: 1.6667 };
+
+for (var vlv = 1; vlv <= 12; vlv++) {
+  var st = { v1Ratio: 0, v1Density: 0, v1Connected: 0, v2Ratio: 0, v2Density: 0, v2Connected: 0, minDensity: 9, maxRatio: 0, shapes: {} };
+  for (var vpid = 0; vpid < 48; vpid++) {
+    V2_ALL.puzzles++;
+    var vpz = E.generatePuzzle(vlv, vpid, SOL);
+    var vpz2 = E.generatePuzzle(vlv, vpid, SOL);
+    if (JSON.stringify(vpz) !== JSON.stringify(vpz2)) V2_ALL.nondeterministic++;
+    var vs = holeShapeV2(vpz.holes);
+    if (vs.components !== 1) V2_ALL.disconnected.push('L' + vlv + 'P' + vpid + ':' + vs.components);
+    if (vs.components !== 1) V2_ALL.nonUnit.push(vpz.key);
+    if (vs.ratio > V2_RATIO_CAP[vlv] + 1e-6) V2_ALL.ratioCapViolation.push(vpz.key + ' ' + vs.w + 'x' + vs.h);
+    /* 길쭉한 세로 띠 금지: Lv.1~10 은 짧은 변이 3칸 이상, 종횡비 1.67 이하 */
+    if (vlv <= 10 && (Math.min(vs.w, vs.h) < 3 || vs.ratio > 1.6667)) V2_ALL.thinBand.push(vpz.key + ' ' + vs.w + 'x' + vs.h);
+    /* 빈칸 = 빠진 조각의 해답 칸 합집합 */
+    var expectHoles = [];
+    vpz.missing.forEach(function (p) { expectHoles = expectHoles.concat(E.solutionCellsOf(vpz, p)); });
+    expectHoles.sort(function (a, b) { return a - b; });
+    if (JSON.stringify(expectHoles) !== JSON.stringify(vpz.holes)) V2_ALL.holesMismatch++;
+
+    var vs1 = holeShapeV2(v1Holes(vlv, vpid));
+    st.v1Ratio += vs1.ratio; st.v1Density += vs1.density; st.v1Connected += (vs1.components === 1 ? 1 : 0);
+    st.v2Ratio += vs.ratio; st.v2Density += vs.density; st.v2Connected += (vs.components === 1 ? 1 : 0);
+    if (vs.density < st.minDensity) st.minDensity = vs.density;
+    if (vs.ratio > st.maxRatio) st.maxRatio = vs.ratio;
+    st.shapes[vs.w + 'x' + vs.h] = (st.shapes[vs.w + 'x' + vs.h] || 0) + 1;
+  }
+  st.v1Ratio /= 48; st.v1Density /= 48; st.v1Connected /= 48;
+  st.v2Ratio /= 48; st.v2Density /= 48; st.v2Connected /= 48;
+  V2_PER_LEVEL[vlv] = st;
+}
+
+{
+  eq(V2_ALL.puzzles, 12 * 48, 'v2 검증 퍼즐 수 Lv.1~12 × 48 = 576');
+  eq(V2_ALL.disconnected.length, 0, '576개 퍼즐 전부 빠진 조각 칸이 변으로 이어진 정확히 1개 컴포넌트 (불일치 ' + V2_ALL.disconnected.slice(0, 5).join(', ') + ')');
+  eq(V2_ALL.holesMismatch, 0, '576개 퍼즐 전부 빈칸 = 빠진 조각 해답 칸 합집합');
+  eq(V2_ALL.nondeterministic, 0, '576개 퍼즐 전부 (level, puzzleId) → 항상 같은 퍼즐');
+  eq(V2_ALL.ratioCapViolation.length, 0, '576개 퍼즐 전부 바운딩 박스 종횡비가 레벨별 상한 이하 (' + V2_ALL.ratioCapViolation.slice(0, 5).join(', ') + ')');
+  eq(V2_ALL.thinBand.length, 0, 'Lv.1~10 576개 중 길쭉한 띠(짧은 변 < 3 또는 종횡비 > 1.67) 0건 (' + V2_ALL.thinBand.slice(0, 5).join(', ') + ')');
+}
+
+/* 수치 비교 출력 + 개선 단언 */
+console.log('   lv |  v1 종횡비 · 밀도 · 한덩어리% |  v2 종횡비 · 밀도 · 한덩어리% | v2 최대 종횡비 | v2 바운딩 박스');
+for (var tlv = 1; tlv <= 12; tlv++) {
+  var ts = V2_PER_LEVEL[tlv];
+  console.log('   ' + (tlv < 10 ? ' ' : '') + tlv + ' |  ' + ts.v1Ratio.toFixed(3) + ' · ' + ts.v1Density.toFixed(3) + ' · ' + (100 * ts.v1Connected).toFixed(1) + '% |  ' +
+    ts.v2Ratio.toFixed(3) + ' · ' + ts.v2Density.toFixed(3) + ' · ' + (100 * ts.v2Connected).toFixed(1) + '% | ' + ts.maxRatio.toFixed(3) + ' | ' +
+    Object.keys(ts.shapes).map(function (k) { return k + '×' + ts.shapes[k]; }).join(' '));
+}
+/* v1 랜덤 방식 대비: 한 덩어리 비율 100% · 종횡비 뚜렷한 감소 · 밀도 증가 */
+ok(V2_PER_LEVEL[4].v1Connected < 0.5 && V2_PER_LEVEL[4].v2Connected === 1, 'Lv.4 v1 한덩어리 비율 < 50% → v2 100%');
+ok(V2_PER_LEVEL[6].v1Connected < 0.5 && V2_PER_LEVEL[6].v2Connected === 1, 'Lv.6 v1 한덩어리 비율 < 50% → v2 100%');
+ok(V2_PER_LEVEL[8].v1Connected < 0.7 && V2_PER_LEVEL[8].v2Connected === 1, 'Lv.8 v1 한덩어리 비율 < 70% → v2 100%');
+ok(V2_PER_LEVEL[4].v2Ratio <= 1.001 && V2_PER_LEVEL[4].v1Ratio - V2_PER_LEVEL[4].v2Ratio > 0.4, 'Lv.4 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[4].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[4].v2Ratio.toFixed(3) + ')');
+ok(V2_PER_LEVEL[6].v2Ratio <= 1.001 && V2_PER_LEVEL[6].v1Ratio - V2_PER_LEVEL[6].v2Ratio > 0.4, 'Lv.6 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[6].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[6].v2Ratio.toFixed(3) + ')');
+ok(V2_PER_LEVEL[8].v2Ratio <= 1.34 && V2_PER_LEVEL[8].v1Ratio - V2_PER_LEVEL[8].v2Ratio > 0.2, 'Lv.8 평균 종횡비 뚜렷하게 감소 (v1 ' + V2_PER_LEVEL[8].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[8].v2Ratio.toFixed(3) + ')');
+ok(V2_PER_LEVEL[4].v2Density > V2_PER_LEVEL[4].v1Density + 0.2, 'Lv.4 평균 밀도 증가 (v1 ' + V2_PER_LEVEL[4].v1Density.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[4].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[6].v2Density > V2_PER_LEVEL[6].v1Density + 0.2, 'Lv.6 평균 밀도 증가 (v1 ' + V2_PER_LEVEL[6].v1Density.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[6].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[8].v2Density > V2_PER_LEVEL[8].v1Density + 0.1, 'Lv.8 평균 밀도 증가 (v1 ' + V2_PER_LEVEL[8].v1Density.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[8].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[3].v2Ratio <= 1.001 && V2_PER_LEVEL[3].v1Ratio - V2_PER_LEVEL[3].v2Ratio > 0.3, 'Lv.3 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[3].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[3].v2Ratio.toFixed(3) + ')');
+ok(V2_PER_LEVEL[2].v2Ratio <= 1.001 && V2_PER_LEVEL[2].v1Ratio - V2_PER_LEVEL[2].v2Ratio > 0.5, 'Lv.2 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[2].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[2].v2Ratio.toFixed(3) + ')');
+/* 엔진 holeMetrics 와 테스트 독립 계산 일치 */
+(function () {
+  var pz = E.generatePuzzle(5, 3, SOL);
+  var m = E.holeMetrics(pz.holes), s = holeShapeV2(pz.holes);
+  ok(m.w === s.w && m.h === s.h && m.components === s.components && Math.abs(m.ratio - s.ratio) < 1e-12 && Math.abs(m.density - s.density) < 1e-12 && m.area === s.area, 'engine.holeMetrics = 테스트 독립 계산');
+  eq(E.holeComponentCount(pz.holes), 1, 'engine.holeComponentCount 한 덩어리');
+})();
+/* Lv.12 는 빈 보드(60칸)라 바운딩 박스가 보드 전체 6×10 고정 */
+(function () {
+  var r = V2_PER_LEVEL[12];
+  ok(Math.abs(r.v2Ratio - 10 / 6) < 1e-9, 'Lv.12 바운딩 박스 6×10 종횡비 1.667 고정');
+  eq(r.shapes['6x10'], 48, 'Lv.12 48개 모두 6×10');
+})();
+
 /* ─────────────────────────────────────────── 6. 정적 배선 (HTML · JS · CSS · 소리) */
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=1') >= 0, 'style.css ?v=1');
-ok(html.indexOf('solutions.js?v=1') >= 0, 'solutions.js ?v=1');
-ok(html.indexOf('engine.js?v=1') >= 0, 'engine.js ?v=1');
-ok(html.indexOf('sound.js?v=1') >= 0, 'sound.js ?v=1');
-ok(html.indexOf('script.js?v=1') >= 0, 'script.js ?v=1');
+ok(html.indexOf('style.css?v=2') >= 0, 'style.css ?v=2');
+ok(html.indexOf('solutions.js?v=2') >= 0, 'solutions.js ?v=2');
+ok(html.indexOf('engine.js?v=2') >= 0, 'engine.js ?v=2');
+ok(html.indexOf('sound.js?v=2') >= 0, 'sound.js ?v=2');
+ok(html.indexOf('script.js?v=2') >= 0, 'script.js ?v=2');
+ok(html.indexOf('?v=1') < 0, 'index.html 에 ?v=1 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
   'clearNext', 'clearOther', 'clearLevels', 'menuSheet', 'menuReset', 'menuOther', 'menuSound', 'menuLevels',
@@ -387,7 +516,7 @@ ok(html.indexOf('script.js?v=1') >= 0, 'script.js ?v=1');
   ok(html.indexOf('id="' + id + '"') >= 0, 'index.html #' + id);
 });
 ok(!/https?:\/\//.test(html), 'index.html 외부 리소스(CDN·폰트) 없음');
-ok(!/firebase/i.test(js) && !/firebase/i.test(html), 'v1은 솔로 전용 — Firebase 미연결');
+ok(!/firebase/i.test(js) && !/firebase/i.test(html), 'v2도 솔로 전용 — Firebase 미연결');
 
 /* 공개 상태 (향후 온라인 대전 연동) */
 ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');

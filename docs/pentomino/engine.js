@@ -6,8 +6,11 @@
  *    나머지 12-k 개를 고정(잠금)한다 → 정답이 항상 최소 1개 존재.
  *  · 퍼즐 생성은 결정적이다: (level, puzzleId) → 항상 같은 해답·고정 조각·트레이 방향.
  *    (나중에 온라인 1:1 스피드 대결에서 같은 시드로 같은 퍼즐을 재현하기 위한 설계)
+ *  · 빠진 조각(빈칸) 선택 v2: k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
+ *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 max(w,h)/min(w,h) 최소 →
+ *    밀도 최대 → 외곽 둘레 최소) 점수화한 상위 후보 중에서 (level, puzzleId) 시드로 결정적으로 고른다.
  *
- *  브라우저: <script src="solutions.js?v=1"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
+ *  브라우저: <script src="solutions.js?v=2"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
  *  Node 테스트: require('./engine.js') + require('./solutions.js')
  */
 (function (root, factory) {
@@ -187,6 +190,105 @@
     return null;
   }
 
+  /* ── 빈칸 덩어리 평가 (v2) ───────────────────────────────── */
+  /* 변(상하좌우)으로 이어진 연결 컴포넌트 수 — 1이면 한 덩어리 */
+  function holeComponentCount(cells) {
+    var set = {}, seen = {}, i;
+    for (i = 0; i < cells.length; i++) set[cells[i]] = 1;
+    var comps = 0, stack = [];
+    for (i = 0; i < cells.length; i++) {
+      var start = cells[i];
+      if (seen[start]) continue;
+      comps++;
+      seen[start] = 1; stack.push(start);
+      while (stack.length) {
+        var c = stack.pop();
+        var x = c % COLS, y = Math.floor(c / COLS);
+        if (x > 0 && set[c - 1] && !seen[c - 1]) { seen[c - 1] = 1; stack.push(c - 1); }
+        if (x < COLS - 1 && set[c + 1] && !seen[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
+        if (y > 0 && set[c - COLS] && !seen[c - COLS]) { seen[c - COLS] = 1; stack.push(c - COLS); }
+        if (y < ROWS - 1 && set[c + COLS] && !seen[c + COLS]) { seen[c + COLS] = 1; stack.push(c + COLS); }
+      }
+    }
+    return comps;
+  }
+
+  /* 빈칸 칸 목록 → 바운딩 박스 w×h · 종횡비 max/min · 밀도(칸 수 ÷ 넓이) · 외곽 둘레 · 연결 컴포넌트 수 */
+  function holeMetrics(cells) {
+    var minX = COLS, maxX = -1, minY = ROWS, maxY = -1, set = {}, i;
+    for (i = 0; i < cells.length; i++) {
+      var c = cells[i], x = c % COLS, y = Math.floor(c / COLS);
+      set[c] = 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    var w = maxX - minX + 1, h = maxY - minY + 1;
+    var perimeter = 0;
+    for (i = 0; i < cells.length; i++) {
+      var cc = cells[i], cx = cc % COLS, cy = Math.floor(cc / COLS);
+      if (cx === 0 || !set[cc - 1]) perimeter++;
+      if (cx === COLS - 1 || !set[cc + 1]) perimeter++;
+      if (cy === 0 || !set[cc - COLS]) perimeter++;
+      if (cy === ROWS - 1 || !set[cc + COLS]) perimeter++;
+    }
+    var longSide = Math.max(w, h), shortSide = Math.min(w, h);
+    return {
+      w: w, h: h, area: w * h,
+      ratio: longSide / shortSide,               // 1.0 = 정사각형에 가장 가까움
+      density: cells.length / (w * h),           // 바운딩 박스 밀도
+      perimeter: perimeter,                      // 빈칸 외곽선 길이(꼬리·띠 억제)
+      components: holeComponentCount(cells)
+    };
+  }
+
+  /* 해답에서 빠진 조각 k개 조합 전부 → 변으로 이어진 한 덩어리인 후보만 */
+  function holeCandidates(sol, k) {
+    var out = [];
+    function add(mask, cells) {
+      var m = holeMetrics(cells);
+      if (m.components !== 1) return;
+      var names = [];
+      for (var i = 0; i < PIECES.length; i++) if (mask & (1 << i)) names.push(PIECES[i]);
+      out.push({ mask: mask, names: names, cells: cells.slice().sort(function (a, b) { return a - b; }), metrics: m });
+    }
+    function walk(start, left, mask, cells) {
+      if (left === 0) { add(mask, cells); return; }
+      for (var i = start; i <= PIECES.length - left; i++) {
+        walk(i + 1, left - 1, mask | (1 << i), cells.concat(sol[PIECES[i]]));
+      }
+    }
+    walk(0, k, 0, []);
+    return out;
+  }
+
+  /* 정렬: ① 종횡비 최소(정사각형) → ② 밀도 최대 → ③ 외곽 둘레 최소 → ④ 마스크 순(결정적) */
+  function compareHoleCandidates(a, b) {
+    var ma = a.metrics, mb = b.metrics;
+    if (ma.ratio !== mb.ratio) return ma.ratio - mb.ratio;
+    if (ma.density !== mb.density) return mb.density - ma.density;
+    if (ma.perimeter !== mb.perimeter) return ma.perimeter - mb.perimeter;
+    return a.mask - b.mask;
+  }
+
+  var HOLE_POOL_PERIMETER_SLACK = 2;   // 상위 후보 묶음에 넣는 둘레 여유(칸)
+
+  /* 상위권 후보(종횡비·밀도가 최적과 같고 둘레가 최적+2 이하) 중에서 rnd 로 결정적 선택 */
+  function selectMissingCandidate(cands, rnd) {
+    cands.sort(compareHoleCandidates);
+    var best = cands[0].metrics;
+    var pool = cands.filter(function (c) {
+      var m = c.metrics;
+      return m.ratio === best.ratio &&
+        m.density >= best.density - 1e-9 &&
+        m.perimeter <= best.perimeter + HOLE_POOL_PERIMETER_SLACK;
+    });
+    var pick = Math.floor(rnd() * pool.length);
+    if (pick >= pool.length) pick = pool.length - 1;
+    return pool[pick];
+  }
+
   function generatePuzzle(level, puzzleId, bank) {
     bank = bank || defaultBank();
     if (!bank || !bank.length) throw new Error('PENTOMINO_SOLUTIONS (해답 모음)이 없습니다');
@@ -196,15 +298,13 @@
     var sol = bank[si];
     var rnd = mulberry32(hashSeed(lv, pid));
 
-    /* 빠질 조각 k개 결정 — 피셔-예이츠 셔플 후 앞 k개 */
-    var order = PIECES.slice();
-    for (var i = order.length - 1; i > 0; i--) {
-      var j = Math.floor(rnd() * (i + 1));
-      var tmp = order[i]; order[i] = order[j]; order[j] = tmp;
-    }
-    var missingSet = {};
-    order.slice(0, lv).forEach(function (p) { missingSet[p] = true; });
-    var missing = PIECES.filter(function (p) { return missingSet[p]; });
+    /* 빠질 조각 k개 결정 (v2) — 한 덩어리로 이어지고 정사각형에 가까운 빈칸을 만드는 조합 중
+     * 상위권 후보에서 시드로 결정적 선택. (조각 간 인접 그래프가 연결돼 있어 k=1..12 모두 후보가 있다) */
+    var holeCands = holeCandidates(sol, lv);
+    if (!holeCands.length) throw new Error('빈칸 후보 없음: L' + lv + ' 해답 ' + si);
+    var chosenHole = selectMissingCandidate(holeCands, rnd);
+    var missingSet = {}, missing = [];
+    chosenHole.names.forEach(function (p) { missingSet[p] = true; missing.push(p); });
 
     var solution = [], locked = [], holes = [], tray = [];
     PIECES.forEach(function (p) {
@@ -454,6 +554,8 @@
     hashSeed: hashSeed,
     mulberry32: mulberry32,
     clampLevel: clampLevel,
+    holeComponentCount: holeComponentCount,
+    holeMetrics: holeMetrics,
     generatePuzzle: generatePuzzle,
     occupancy: occupancy,
     canPlace: canPlace,
