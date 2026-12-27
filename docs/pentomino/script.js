@@ -1,15 +1,19 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v3)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v4)
  *  · 레벨 선택(12개) → 퍼즐 화면(보드 6×10 + 컨트롤 5개 + 트레이)
- *  · v3 자유 배치: 보드 6×10 안에만 들어가면(clampToBoard) 겹쳐도 그대로 내려놓는다.
- *          겹친 칸은 붉은 대각선 빗금(overlapLayer)으로 경고. 클리어는 12조각이 모두 보드 안에 있고
+ *  · v4 겹침 금지: 보드에 놓인 다른 조각·고정 조각과 1칸이라도 겹치는 자리에는 내려놓을 수 없다
+ *          (engine.canPlace / engine.place 기준). 빈칸이 안 맞아도 겹치지 않는 자리는 그대로 자유롭게 놓는다.
+ *          드래그 중 겹치는 자리는 붉은 경고 미리보기(고스트·겹침 칸)를 보여 주고, 놓으면 트레이/직전 위치로
+ *          되돌아가며 가벼운 흔들림 + invalid 효과음 + 토스트. 클리어는 12조각이 모두 보드 안에 있고
  *          겹침 없이 60칸을 정확히 덮을 때만(engine.isComplete = isValidBoardState).
  *  · v3 탭: 한 번 탭 = 시계 90° 회전 / 두 번 탭(DOUBLE_TAP_MS 260ms 안) = 좌우 뒤집기 —
  *          트레이 조각·보드에 놓인 조각 모두. 회전·뒤집기는 FLIP 기반 180ms 부드러운 전환.
+ *          v4: 보드 조각을 회전·뒤집었을 때 clampToBoard 후에도 다른 조각과 겹치면 적용하지 않고
+ *          원래 방향 유지 + shake + invalid 효과음 + 토스트(첫 탭 회전이 막혀도 두 번째 탭의 flip(before)는 독립 검사).
  *  · v3 빼기: 보드 조각을 트레이 쪽으로 끌어 내리거나, 선택 후 하단 '빼기' 버튼.
  *  · v3 별: 레벨별 누적 클리어 횟수(clearedCounts) 5회 ★ · 10회 ★★ · 20회 ★★★ (최대 3개).
  *  · 저장(localStorage 'pentomino.save.v1'): 클리어 여부 · 누적 클리어 횟수 · 레벨별 최고 시간 · 레벨별 퍼즐 번호
  *  · 향후 온라인 1:1 스피드 대결 연동을 위해 window.PentominoGame.getState() 로
- *    { level, puzzleId, placedCount, totalToPlace, elapsedMs, cleared, clearedCount, stars, overlapCells ... } 를 읽을 수 있고,
+ *    { level, puzzleId, placedCount, totalToPlace, placements, elapsedMs, cleared, clearedCount, stars, overlapCells ... } 를 읽을 수 있고,
  *    같은 (level, puzzleId) 는 항상 같은 퍼즐(engine.generatePuzzle — 결정적)을 만든다.
  */
 (function () {
@@ -115,7 +119,7 @@
   var cs = 56, tcs = 15;     // 보드 칸 px · 트레이 칸 px
   var snapEl = null;
   var drag = null;
-  var lastTap = null;        // { piece, source, time, prevO } — 두 번 탭 판정용
+  var lastTap = null;        // { piece, source, time, beforeO, afterO } — 두 번 탭 판정용 (afterO = 첫 탭 결과 방향)
   var previewOverlap = null; // 드래그 중 미리 보여 줄 겹침 칸 (없으면 null → 실제 겹침 칸)
   var clearTimer = 0, toastTimer = 0;
 
@@ -365,7 +369,7 @@
     remaining.forEach(function (p) { trayRem[p] = trayO[p]; });
     var count = clearedCountOf(level);
     return {
-      version: 3,
+      version: 4,
       screen: screen,
       level: level,
       puzzleId: puzzleId,
@@ -373,6 +377,7 @@
       placedCount: E.placedCount(placements),
       totalToPlace: puzzle ? puzzle.missing.length : level,
       placedPieces: Object.keys(placements),
+      placements: E.clonePlacements(placements),
       remainingPieces: remaining,
       trayOrients: trayRem,
       selected: selected,
@@ -388,6 +393,15 @@
     };
   }
   function shallowCopy(o) { var r = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k]; return r; }
+
+  /* ── 가벼운 흔들림 (v4: 겹침 거부·회전 불가) ──────────── */
+  function shakeEl(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;      // 연속 흔들림도 다시 시작되도록 강제 reflow
+    el.classList.add('shake');
+    window.setTimeout(function () { if (el && el.classList) el.classList.remove('shake'); }, 380);
+  }
 
   /* ── 토스트 ───────────────────────────────────────────── */
   function toast(msg) {
@@ -612,10 +626,28 @@
     emitState();
   }
 
-  /* 방향 변경 적용 — 트레이 조각은 trayO, 보드 조각은 placements 를 바꾸고 FLIP 애니메이션을 트는다 */
+  /* 회전·뒤집기 거부 (v4): 원래 방향 유지 + 선택 + 가벼운 흔들림 + invalid + 토스트 */
+  function rejectOrientationChange(piece, source) {
+    popPiece = null;
+    selected = piece;
+    renderTray();
+    renderBoardPieces();
+    updateHud();
+    emitState();
+    Snd.play('invalid');
+    var el = source === 'board'
+      ? pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]')
+      : trayInner.querySelector('.tray-slot[data-piece="' + piece + '"]');
+    shakeEl(el);
+    toast('공간이 부족해 돌릴 수 없어요');
+  }
+
+  /* 방향 변경 적용 — 트레이 조각은 trayO, 보드 조각은 placements 를 바꾸고 FLIP 애니메이션을 트는다.
+   * v4: 보드 조각은 clampToBoard 후에도 다른 조각·고정 조각과 겹치면(canPlace false) 적용하지 않는다.
+   * 반환: 적용됐으면 true, 거부됐으면 false. */
   function applyOrientationChange(piece, source, newO, animKind) {
     var curO = recordOf(piece);
-    if (curO === null) return;
+    if (curO === null) return false;
     if (newO === curO) {
       // 모양이 그대로인 방향 전환(예: X 조각) — 선택만 하고 소리만
       selected = piece;
@@ -624,12 +656,17 @@
       renderBoardPieces();
       updateHud();
       emitState();
-      return;
+      return true;
     }
     if (source === 'board' && placements[piece]) {
       var pl = placements[piece];
-      var oldBoardRect = measurePieceEl(pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]'));
       var c = E.clampToBoard(piece, newO, pl.x, pl.y);
+      /* v4: 겹치면 회전·뒤집기 자체를 적용하지 않는다 — 원래 방향 유지 */
+      if (!c || !E.canPlace(puzzle, placements, piece, newO, c.x, c.y)) {
+        rejectOrientationChange(piece, source);
+        return false;
+      }
+      var oldBoardRect = measurePieceEl(pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]'));
       pushUndo();
       placements = E.clonePlacements(placements);
       placements[piece] = { o: newO, x: c.x, y: c.y };
@@ -641,7 +678,7 @@
       updateHud();
       emitState();
       if (!cleared && E.isComplete(puzzle, placements)) onClear();
-      return;
+      return true;
     }
     var oldTrayRect = measurePieceEl(trayInner.querySelector('.tray-slot[data-piece="' + piece + '"] .piece'));
     trayO[piece] = newO;
@@ -651,6 +688,7 @@
     Snd.play(animKind === 'rot' ? 'rotate' : 'flip');
     updateHud();
     emitState();
+    return true;
   }
 
   function nowMs() {
@@ -658,7 +696,9 @@
   }
 
   /* 한 번 탭 = 시계 90° 회전(+ 선택 유지), 두 번 탭(DOUBLE_TAP_MS 안) = 직전 회전을 되돌리며 좌우 뒤집기.
-   * 트레이 조각·보드에 놓인 조각 모두에 적용. 고정(빗금) 조각은 여기까지 오지 않는다. */
+   * 트레이 조각·보드에 놓인 조각 모두에 적용. 고정(빗금) 조각은 여기까지 오지 않는다.
+   * v4: 첫 탭 회전이 공간 부족으로 막혔어도 두 번째 탭의 flip(첫 탭 이전 방향)은 독립적으로 겹침 검사 후
+   *     가능하면 뒤집기 적용, 불가능하면 거부한다. (beforeO = 첫 탭 이전 방향, afterO = 첫 탭 뒤 실제 방향) */
   function tapPiece(piece, source) {
     if (cleared || !puzzle || !piece) return;
     if (source === 'board' && !placements[piece]) return;
@@ -667,16 +707,16 @@
     var curO = recordOf(piece);
     var isDouble = !!(lastTap && lastTap.piece === piece && lastTap.source === source &&
       (now - lastTap.time) <= DOUBLE_TAP_MS &&
-      E.rotateOrientation(piece, lastTap.prevO) === curO);
+      curO === lastTap.afterO);
     if (isDouble) {
-      var flipFromPrev = E.flipOrientation(piece, lastTap.prevO);
+      var flipFromPrev = E.flipOrientation(piece, lastTap.beforeO);
       lastTap = null;
       applyOrientationChange(piece, source, flipFromPrev, 'flipundo');
       return;
     }
-    lastTap = { piece: piece, source: source, time: now, prevO: curO };
     var newO = E.rotateOrientation(piece, curO);
-    applyOrientationChange(piece, source, newO, 'rot');
+    var applied = applyOrientationChange(piece, source, newO, 'rot');
+    lastTap = { piece: piece, source: source, time: now, beforeO: curO, afterO: applied ? recordOf(piece) : curO };
   }
 
   function transformActive(kind) {
@@ -868,7 +908,7 @@
     if (snapEl && snapEl.parentNode) snapEl.parentNode.removeChild(snapEl);
     snapEl = null;
   }
-  /* state: 'ok' = 겹침 없음(흰 점선), 'warn' = 겹침 있음(내려놓기는 가능, 붉은 경고) */
+  /* state: 'ok' = 겹침 없음(흰 점선), 'warn' = 겹침 있음(내려놓기 불가, 붉은 경고 미리보기) */
   function setSnapGhost(piece, o, tx, ty, state) {
     clearSnapGhost();
     var or = E.orientation(piece, o);
@@ -987,10 +1027,12 @@
     var tyRaw = Math.round((floatTop - b.top) / cs);
     var cl = E.clampToBoard(drag.piece, drag.o, txRaw, tyRaw);
     var tx = cl ? cl.x : txRaw, ty = cl ? cl.y : tyRaw;
-    /* v3: 보드 안이면 겹쳐도 내려놓을 수 있다 — 겹칠 칸만 미리 경고 */
+    /* v4: 겹치는 칸이 있으면 붉은 경고 미리보기 — 놓을 수 없는 자리임을 미리 알린다 */
     var overlap = E.getPieceOverlapCells(puzzle, placements, drag.piece, drag.o, tx, ty);
-    drag.target = { x: tx, y: ty, valid: true, o: drag.o, overlap: overlap.length };
-    drag.valid = true;
+    /* v4: 겹침이 1칸이라도 있으면 놓을 수 없다(canPlace 기준). 빈칸이 안 맞아도 겹치지만 않으면 놓을 수 있다. */
+    var fits = E.canPlace(puzzle, placements, drag.piece, drag.o, tx, ty);
+    drag.target = { x: tx, y: ty, valid: fits && overlap.length === 0, o: drag.o, overlap: overlap.length };
+    drag.valid = drag.target.valid;
     if (overBoard) {
       setSnapGhost(drag.piece, drag.o, tx, ty, overlap.length ? 'warn' : 'ok');
       previewOverlap = overlap.slice();
@@ -1052,6 +1094,23 @@
     finishDrag(d);
   }
 
+  /* v4: 겹쳐서 거부된 드롭 — 트레이(또는 직전 보드 위치)로 되돌리고 흔들림 + invalid + 토스트 */
+  function rejectOverlapDrop(d) {
+    if (d.source === 'tray') trayO[d.piece] = d.o;
+    popPiece = null;
+    selected = d.piece;
+    Snd.play('invalid');
+    renderBoardPieces();
+    renderTray();
+    updateHud();
+    emitState();
+    var el = d.source === 'board'
+      ? pieceLayer.querySelector('.piece.placed[data-piece="' + d.piece + '"]')
+      : trayInner.querySelector('.tray-slot[data-piece="' + d.piece + '"]');
+    shakeEl(el);
+    toast('다른 블록과 겹쳐서 놓을 수 없어요');
+  }
+
   function finishDrag(d) {
     drag = null;
     previewOverlap = null;
@@ -1072,19 +1131,24 @@
         emitState();
         return;
       }
-      /* v3 자유 배치: 보드 안이면 겹쳐도 그대로 내려놓는다 */
-      var next = E.placeFree(puzzle, placements, d.piece, d.o, target.x, target.y);
+      /* v4: 다른 조각·고정 조각과 1칸이라도 겹치면 내려놓지 않는다 — 트레이/직전 위치로 되돌림 */
+      if (!target.valid) {
+        rejectOverlapDrop(d);
+        return;
+      }
+      /* v4: 겹침 없는 자리만 내려놓는다(canPlace 기준 · 빈칸이 안 맞아도 겹치지만 않으면 자유롭게) */
+      var next = E.place(puzzle, placements, d.piece, d.o, target.x, target.y);
       if (next) {
         pushUndo();
         placements = next;
         trayO[d.piece] = d.o;
         selected = d.piece;
-        var placed = placements[d.piece];
-        var ov = E.getPieceOverlapCells(puzzle, placements, d.piece, placed.o, placed.x, placed.y).length;
         Snd.play('place');
-        afterBoardChange(d.piece, ov);
+        afterBoardChange(d.piece, 0);
         return;
       }
+      rejectOverlapDrop(d);
+      return;
     }
 
     // 보드에서 끌어낸 조각을 보드 아래(트레이 쪽)로 내려놓음 → 트레이로 즉시 복귀
@@ -1191,7 +1255,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 3,
+    version: 4,
     getState: getState,
     getPuzzle: function () { return puzzle; },
     createPuzzle: function (lv, pid) { return E.generatePuzzle(lv, pid, SOL); },

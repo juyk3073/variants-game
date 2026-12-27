@@ -328,6 +328,24 @@ html, body {
 }
 .piece.pop { animation: piecePop .2s cubic-bezier(.2, .8, .3, 1); }
 
+/* v4: 겹침 거부·회전/뒤집기 불가 가벼운 흔들림 */
+@keyframes pieceShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+.piece.shake { animation: pieceShake .34s ease; }
+@keyframes slotShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+.tray-slot.shake { animation: slotShake .34s ease; }
+
 /* 클리어 물결 */
 .board.clearing .piece { animation: clearWave .8s ease-in-out both; animation-delay: var(--wv, 0ms); }
 @keyframes clearWave {

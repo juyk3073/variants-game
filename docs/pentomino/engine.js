@@ -9,13 +9,14 @@
  *  · 빠진 조각(빈칸) 선택 v2: k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
  *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 max(w,h)/min(w,h) 최소 →
  *    밀도 최대 → 외곽 둘레 최소) 점수화한 상위 후보 중에서 (level, puzzleId) 시드로 결정적으로 고른다.
- *  · 자유 배치 v3: 보드 경계 6×10 안에만 들어가면(clampToBoard) 겹침 여부와 무관하게 그대로 내려놓는다
- *    (placeFree). 겹친 칸은 getOverlapCells / getPieceOverlapCells 가 알려 주고, 클리어(isComplete =
- *    isValidBoardState)는 12조각이 모두 보드 안에 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만이다.
- *    기존의 엄격한 canPlace / place 도 그대로 남아 있다(겹치면 불가).
+ *  · 배치 판정 (v4 UI 기준): 보드 6×10 안에 들어오도록 clampToBoard 한 뒤 canPlace / place 로
+ *    다른 조각·고정 조각과 1칸도 겹치지 않는 자리에만 놓는다. 빈칸이 안 맞아도 겹치지만 않으면 자유롭게 놓을 수 있다.
+ *    placeFree(v3 자유 배치 — 겹쳐도 배치)는 호환용 API로 남아 있고, 겹침 검사(getOverlapCells /
+ *    getPieceOverlapCells)와 함께 테스트·외부 연동에 쓴다. 클리어(isComplete = isValidBoardState)는
+ *    12조각이 모두 보드 안에 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만이다.
  *  · 별 v3: 레벨별 누적 클리어 횟수 → 5회★ 10회★★ 20회★★★ (starsForClears, 최대 3개).
  *
- *  브라우저: <script src="solutions.js?v=3"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
+ *  브라우저: <script src="solutions.js?v=4"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
  *  Node 테스트: require('./engine.js') + require('./solutions.js')
  */
 (function (root, factory) {
@@ -398,7 +399,7 @@
     return next;
   }
 
-  /* ── 자유 배치 (v3) ─────────────────────────────────────── */
+  /* ── 경계 맞춤 · 자유 배치(v3 호환) ─────────────────────── */
   /* clampToBoard: 조각이 6×10 보드 안에 온전히 들어오도록 (x,y)를 경계 안으로 당긴다.
    *   방향이 없으면 null. 반환 { x, y, clamped } */
   function clampToBoard(piece, o, x, y) {
@@ -411,8 +412,8 @@
     return { x: nx, y: ny, clamped: nx !== x || ny !== y };
   }
 
-  /* placeFree: 겹침을 따지지 않고 보드 안(clamp)에 그대로 내려놓는다.
-   *   고정(잠금) 조각이거나 빠진 조각(puzzle.missing)이 아니면 null.
+  /* placeFree (v3 호환 — v4 UI 는 쓰지 않고 canPlace/place 로 겹침을 막는다): 겹침을 따지지 않고
+   *   보드 안(clamp)에 그대로 내려놓는다. 고정(잠금) 조각이거나 빠진 조각(puzzle.missing)이 아니면 null.
    *   원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
   function placeFree(puzzle, placements, piece, o, x, y) {
     if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
