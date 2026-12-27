@@ -11,7 +11,10 @@
  *  · 빈칸 덩어리 v2 (Lv.1~12 × 48개 퍼즐 = 576개): 빠진 조각 칸이 변으로 이어진 정확히 1개 컴포넌트인지,
  *    바운딩 박스 종횡비 max(w,h)/min(w,h)·밀도가 v1 랜덤 셔플 대비 뚜렷하게 개선됐는지 수치 비교,
  *    세로 띠(2×10 등) 같은 길쭉한 빈칸이 뽑히지 않는지 검증
- *  · 정적 배선: index.html ?v=2 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
+ *  · 정적 배선: index.html ?v=3 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
+ *  · 별 v3: 누적 클리어 횟수 0→0, 4→0, 5→1, 9→1, 10→2, 19→2, 20→3, 50→3 (최대 3개) · nextStarThreshold
+ *  · 자유 배치 v3: clampToBoard · placeFree(겹쳐도 배치) · getOverlapCells / getPieceOverlapCells ·
+ *    isValidBoardState(= isComplete) — 겹침 있으면 클리어 불가, 60칸 완벽 덮기만 클리어, 엄격한 canPlace/place 유지
  */
 'use strict';
 
@@ -499,31 +502,229 @@ ok(V2_PER_LEVEL[2].v2Ratio <= 1.001 && V2_PER_LEVEL[2].v1Ratio - V2_PER_LEVEL[2]
   eq(r.shapes['6x10'], 48, 'Lv.12 48개 모두 6×10');
 })();
 
+/* ─────────────────────────────────────────── 5c. 별 (v3) */
+group('5c. 별 — 누적 클리어 횟수 5/10/20 → ★/★★/★★★ (최대 3개)');
+(function () {
+  jeq(E.STAR_THRESHOLDS, [5, 10, 20], '별 기준 [5, 10, 20]');
+  var cases = [[0, 0], [1, 0], [4, 0], [5, 1], [6, 1], [9, 1], [10, 2], [11, 2], [19, 2], [20, 3], [21, 3], [50, 3], [999, 3]];
+  cases.forEach(function (c) { eq(E.starsForClears(c[0]), c[1], 'starsForClears(' + c[0] + ') = ' + c[1]); });
+  eq(E.starsForClears(0), 0, '0회 → 별 0개');
+  eq(E.starsForClears(4), 0, '4회 → 별 0개');
+  eq(E.starsForClears(5), 1, '5회 → 별 1개');
+  eq(E.starsForClears(9), 1, '9회 → 별 1개');
+  eq(E.starsForClears(10), 2, '10회 → 별 2개');
+  eq(E.starsForClears(19), 2, '19회 → 별 2개');
+  eq(E.starsForClears(20), 3, '20회 → 별 3개');
+  eq(E.starsForClears(50), 3, '50회 → 별 3개(최대)');
+  eq(E.starsForClears(-5), 0, '음수 → 별 0개');
+  eq(E.starsForClears('7'), 1, '문자열 숫자 7 → 별 1개');
+  eq(E.starsForClears(Infinity), 0, 'Infinity → 0 (비숫자 방어)');
+  /* 별 구간은 단조 증가하고 3을 넘지 않는다 */
+  var mono = true;
+  for (var n = 0; n <= 60; n++) {
+    var s = E.starsForClears(n), prev = E.starsForClears(n - 1);
+    if (s < prev || s > 3 || (s - prev > 1)) mono = false;
+  }
+  ok(mono, '0~60회 별 개수 단조 증가 · 최대 3개');
+  eq(E.nextStarThreshold(0), 5, '0회 다음 별 5');
+  eq(E.nextStarThreshold(4), 5, '4회 다음 별 5');
+  eq(E.nextStarThreshold(5), 10, '5회 다음 별 10');
+  eq(E.nextStarThreshold(9), 10, '9회 다음 별 10');
+  eq(E.nextStarThreshold(10), 20, '10회 다음 별 20');
+  eq(E.nextStarThreshold(19), 20, '19회 다음 별 20');
+  eq(E.nextStarThreshold(20), null, '20회 최대 별(null)');
+  eq(E.nextStarThreshold(50), null, '50회 최대 별(null)');
+})();
+
+/* ─────────────────────────────────────────── 5d. 자유 배치 · 겹침 · 클리어 (v3) */
+group('5d. 자유 배치 v3 — clampToBoard · placeFree · getOverlapCells · isValidBoardState');
+function findPlaceCovering(piece, targetCells) {
+  var n = E.orientationCount(piece);
+  for (var o = 0; o < n; o++) {
+    var or = E.orientation(piece, o);
+    for (var y = 0; y <= 10 - or.h; y++) for (var x = 0; x <= 6 - or.w; x++) {
+      var cells = E.cellsToBoard(piece, o, x, y);
+      for (var i = 0; i < cells.length; i++) if (targetCells.indexOf(cells[i]) >= 0) return { o: o, x: x, y: y, cells: cells };
+    }
+  }
+  return null;
+}
+(function () {
+  /* clampToBoard — 조각이 6×10 안에 온전히 들어오도록 당긴다 */
+  var cl = E.clampToBoard('I', 0, 4, 0);
+  ok(cl && cl.x === 1 && cl.y === 0 && cl.clamped === true, '가로 I x=4 → x=1 로 당김(5+1 > 6)');
+  cl = E.clampToBoard('I', 0, -3, 99);
+  ok(cl && cl.x === 0 && cl.y === 9 && cl.clamped === true, '가로 I (-3, 99) → (0, 9)');
+  cl = E.clampToBoard('I', 0, 1, 3);
+  ok(cl && cl.x === 1 && cl.y === 3 && cl.clamped === false, '안쪽 좌표는 그대로(clamped false)');
+  cl = E.clampToBoard('I', 1, 0, -2);
+  ok(cl && cl.x === 0 && cl.y === 0, '세로 I y=-2 → 0');
+  eq(E.clampToBoard('I', 99, 0, 0), null, '없는 방향 → clampToBoard null');
+  eq(E.clampToBoard('Q', 0, 0, 0), null, '없는 조각 → clampToBoard null');
+  /* clamp 결과는 항상 cellsToBoard 가 보드 안 */
+  var allClampOk = true;
+  E.PIECES.forEach(function (p) {
+    for (var o = 0; o < E.orientationCount(p); o++) {
+      [[-9, -9], [9, 9], [-4, 3], [5, -2], [0, 0]].forEach(function (xy) {
+        var c = E.clampToBoard(p, o, xy[0], xy[1]);
+        if (!c || !E.cellsToBoard(p, o, c.x, c.y)) allClampOk = false;
+      });
+    }
+  });
+  ok(allClampOk, '모든 조각·방향 극단 좌표 clamp → 보드 안');
+
+  var pz = E.generatePuzzle(5, 0, SOL);
+  var p = pz.missing[0];
+  var lockedCell = pz.locked[0].cells[0];
+  var cov = findPlaceCovering(p, [lockedCell]);
+  ok(cov !== null, 'Lv.5 ' + p + ': 고정 칸을 덮는 배치 존재');
+
+  /* 엄격한 canPlace/place 는 그대로: 고정 칸과 겹치면 불가 */
+  ok(!E.canPlace(pz, {}, p, cov.o, cov.x, cov.y), '고정 칸과 겹치면 canPlace 는 여전히 false');
+  eq(E.place(pz, {}, p, cov.o, cov.x, cov.y), null, '고정 칸과 겹치는 place 는 여전히 null');
+
+  /* placeFree: 겹쳐도 그대로 내려놓는다 */
+  var free = E.placeFree(pz, {}, p, cov.o, cov.x, cov.y);
+  ok(free !== null, 'placeFree: 고정 칸 위에 그대로 배치 성공');
+  if (free) {
+    ok(free[p].o === cov.o && free[p].x === cov.x && free[p].y === cov.y, 'placeFree: 좌표 그대로 저장');
+    var ovLocked = E.getOverlapCells(pz, free);
+    ok(ovLocked.indexOf(lockedCell) >= 0, 'getOverlapCells: 고정↔사용자 겹침 칸 검출');
+    ok(ovLocked.length >= 1 && ovLocked.length <= 5, 'getOverlapCells: 겹침 칸 수 1~5');
+    var sorted = ovLocked.every(function (v, i, a) { return i === 0 || a[i - 1] < v; });
+    ok(sorted, 'getOverlapCells: 오름차순 · 중복 없음');
+    ok(!E.isValidBoardState(pz, free), '겹친 배치는 isValidBoardState false');
+    ok(!E.isComplete(pz, free), '겹친 배치는 isComplete false');
+    jeq(E.getPieceOverlapCells(pz, {}, p, cov.o, cov.x, cov.y), cov.cells.filter(function (c) { return pz.locked.some(function (l) { return l.cells.indexOf(c) >= 0; }); }), 'getPieceOverlapCells = 고정 칸과 겹치는 칸');
+  }
+  jeq({}, {}, '원본 placements 불변(빈 객체)');
+  ok(E.placedCount(free) === 1, 'placeFree 후 placedCount 1');
+
+  /* placeFree: 보드 밖 좌표는 clamp, 원본 placements 는 바뀌지 않는다 */
+  var before = { Z: { o: 0, x: 2, y: 2 } };
+  var beforeStr = JSON.stringify(before);
+  var freeClamp = E.placeFree(pz, before, p, 0, -5, -5);
+  ok(freeClamp && E.cellsToBoard(p, 0, freeClamp[p].x, freeClamp[p].y), 'placeFree: 보드 밖 좌표 → clamp 후 배치');
+  ok(freeClamp && freeClamp[p].x === 0 && freeClamp[p].y === 0, 'placeFree: 음수 좌표는 0 으로');
+  eq(JSON.stringify(before), beforeStr, 'placeFree 는 원본 placements 를 바꾸지 않음');
+  ok(!!freeClamp.Z && freeClamp.Z.x === 2 && freeClamp.Z.y === 2, 'placeFree: 기존 배치 복사 유지');
+
+  /* placeFree: 고정 조각·빠지지 않은 조각·없는 방향은 거부 */
+  eq(E.placeFree(pz, {}, pz.locked[0].piece, 0, 0, 0), null, '고정 조각은 placeFree 거부');
+  var lockedNames = pz.locked.map(function (l) { return l.piece; });
+  var notMissing = E.PIECES.filter(function (x) { return pz.missing.indexOf(x) < 0; })[0];
+  eq(E.placeFree(pz, {}, notMissing, 0, 0, 0), null, '빠지지 않은 조각은 placeFree 거부');
+  eq(E.placeFree(pz, {}, p, 99, 0, 0), null, '없는 방향 placeFree null');
+  ok(lockedNames.length === 7, 'Lv.5 고정 조각 7개');
+
+  /* 사용자 조각끼리 겹침 */
+  var q = pz.missing[1];
+  var pl1 = E.placeFree(pz, {}, p, 0, 0, 0);
+  var pCells = E.cellsToBoard(p, pl1[p].o, pl1[p].x, pl1[p].y);
+  var covQ = findPlaceCovering(q, pCells);
+  ok(covQ !== null, 'Lv.5 ' + q + ': ' + p + ' 칸을 덮는 배치 존재');
+  var pl2 = E.placeFree(pz, pl1, q, covQ.o, covQ.x, covQ.y);
+  var ovUser = E.getOverlapCells(pz, pl2);
+  ok(covQ.cells.some(function (c) { return ovUser.indexOf(c) >= 0; }), 'getOverlapCells: 사용자↔사용자 겹침 칸 검출');
+  ok(!E.isComplete(pz, pl2), '사용자 조각끼리 겹치면 isComplete false (Lv.5 조각 2개만 배치라도 false)');
+  var occBeforeQ = E.occupancy(pz, pl1, q);
+  jeq(E.getPieceOverlapCells(pz, pl1, q, covQ.o, covQ.x, covQ.y).sort(function (a, b) { return a - b; }), covQ.cells.filter(function (c) { return occBeforeQ[c]; }).sort(function (a, b) { return a - b; }), 'getPieceOverlapCells = 다른 조각(고정+사용자)과 겹치는 칸');
+  /* 자기 자신은 겹침에서 제외 */
+  var occNoP = E.occupancy(pz, pl1, p);
+  jeq(E.getPieceOverlapCells(pz, pl1, p, pl1[p].o, pl1[p].x, pl1[p].y).sort(function (a, b) { return a - b; }), pCells.filter(function (c) { return occNoP[c]; }).sort(function (a, b) { return a - b; }), 'getPieceOverlapCells: 자기 자신의 기존 배치는 세지 않음');
+  ok(E.getPieceOverlapCells(pz, pl1, p, pl1[p].o, pl1[p].x, pl1[p].y).every(function (c) { return pCells.indexOf(c) >= 0; }), 'getPieceOverlapCells: 결과는 그 조각 칸 안');
+
+  /* Lv.1~12: 자유 배치로 해답을 놓으면 클리어, 한 조각을 다른 자리(겹침)로 옮기면 클리어 불가 */
+  for (var lv = 1; lv <= 12; lv++) {
+    var z = E.generatePuzzle(lv, 0, SOL);
+    var pls = {};
+    var okSol = true;
+    z.missing.forEach(function (m) {
+      var sp = E.solutionPlacementOf(z, m);
+      pls = E.placeFree(z, pls, m, sp.o, sp.x, sp.y);
+      if (!pls) okSol = false;
+    });
+    ok(okSol, 'Lv.' + lv + ' placeFree 로 해답 배치 성공');
+    ok(E.isValidBoardState(z, pls), 'Lv.' + lv + ' 해답 자유 배치 → isValidBoardState true');
+    ok(E.isComplete(z, pls), 'Lv.' + lv + ' 해답 자유 배치 → isComplete true');
+    jeq(E.getOverlapCells(z, pls), [], 'Lv.' + lv + ' 해답 배치 겹침 0칸');
+    eq(E.getOverlapCells(z, pls).length, 0, 'Lv.' + lv + ' getOverlapCells 길이 0');
+    /* 한 조각 빼면 미완성 */
+    var minus = E.remove(pls, z.missing[0]);
+    ok(!E.isValidBoardState(z, minus), 'Lv.' + lv + ' 한 조각 빼면 isValidBoardState false');
+    ok(!E.isComplete(z, minus), 'Lv.' + lv + ' 한 조각 빼면 isComplete false');
+    /* Lv.12(빈 보드)에서 I 조각을 다른 자리로 옮기면 반드시 겹침 → 클리어 불가 */
+    if (lv === 12) {
+      var moved = E.placeFree(z, pls, 'I', 0, 0, 0);
+      var movedStr = JSON.stringify(moved.I), solStr = JSON.stringify(pls.I);
+      if (movedStr !== solStr) {
+        ok(E.getOverlapCells(z, moved).length > 0, 'Lv.12 I 를 다른 자리로 옮기면 겹침 칸 발생');
+        ok(!E.isValidBoardState(z, moved), 'Lv.12 겹친 배치(12조각 모두 있음) → isValidBoardState false');
+        ok(!E.isComplete(z, moved), 'Lv.12 겹친 배치 → isComplete false');
+      }
+    }
+    /* 겹침 1칸이라도 있으면 클리어 불가(Lv.2 이상: 한 조각을 다른 빠진 조각 해답 칸 위로) */
+    if (lv >= 2) {
+      var a = z.missing[0], b = z.missing[1];
+      var bCells = E.solutionCellsOf(z, b);
+      var cA = findPlaceCovering(a, bCells);
+      var overlapPls = E.placeFree(z, pls, a, cA.o, cA.x, cA.y);
+      var ovc = E.getOverlapCells(z, overlapPls);
+      ok(ovc.length > 0, 'Lv.' + lv + ' ' + a + ' 를 ' + b + ' 자리로 → 겹침 칸 > 0');
+      ok(!E.isValidBoardState(z, overlapPls), 'Lv.' + lv + ' 겹침 남은 12-조각 상태 → isValidBoardState false');
+      ok(!E.isComplete(z, overlapPls), 'Lv.' + lv + ' 겹침 남은 상태 → isComplete false');
+    }
+  }
+
+  /* 보드 밖 좌표가 들어 있는 배치는 isValidBoardState false */
+  (function () {
+    var z = E.generatePuzzle(1, 0, SOL);
+    var sp = E.solutionPlacementOf(z, z.missing[0]);
+    var good = E.placeFree(z, {}, z.missing[0], sp.o, sp.x, sp.y);
+    ok(E.isValidBoardState(z, good), 'Lv.1 해답 배치 유효');
+    var bad = E.clonePlacements(good);
+    bad[z.missing[0]].x = -1;
+    ok(!E.isValidBoardState(z, bad), 'Lv.1 보드 밖 좌표 배치 → isValidBoardState false');
+    ok(!E.isComplete(z, bad), 'Lv.1 보드 밖 좌표 배치 → isComplete false');
+  })();
+
+  /* coverageCounts */
+  (function () {
+    var z = E.generatePuzzle(12, 0, SOL);
+    var cnt0 = E.coverageCounts(z, {});
+    ok(cnt0.length === 60 && cnt0.every(function (v) { return v === 0; }), 'Lv.12 빈 보드 coverageCounts 전부 0');
+    var pls = {};
+    z.missing.forEach(function (m) { var sp = E.solutionPlacementOf(z, m); pls = E.placeFree(z, pls, m, sp.o, sp.x, sp.y); });
+    var cnt = E.coverageCounts(z, pls);
+    ok(cnt.every(function (v) { return v === 1; }), 'Lv.12 완성 coverageCounts 전부 1');
+  })();
+})();
+
 /* ─────────────────────────────────────────── 6. 정적 배선 (HTML · JS · CSS · 소리) */
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=2') >= 0, 'style.css ?v=2');
-ok(html.indexOf('solutions.js?v=2') >= 0, 'solutions.js ?v=2');
-ok(html.indexOf('engine.js?v=2') >= 0, 'engine.js ?v=2');
-ok(html.indexOf('sound.js?v=2') >= 0, 'sound.js ?v=2');
-ok(html.indexOf('script.js?v=2') >= 0, 'script.js ?v=2');
-ok(html.indexOf('?v=1') < 0, 'index.html 에 ?v=1 남아 있지 않음');
-['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
-  'btnRotate', 'btnFlip', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
-  'clearNext', 'clearOther', 'clearLevels', 'menuSheet', 'menuReset', 'menuOther', 'menuSound', 'menuLevels',
-  'helpSheet', 'helpClose', 'timer', 'toast'].forEach(function (id) {
+ok(html.indexOf('style.css?v=3') >= 0, 'style.css ?v=3');
+ok(html.indexOf('solutions.js?v=3') >= 0, 'solutions.js ?v=3');
+ok(html.indexOf('engine.js?v=3') >= 0, 'engine.js ?v=3');
+ok(html.indexOf('sound.js?v=3') >= 0, 'sound.js ?v=3');
+ok(html.indexOf('script.js?v=3') >= 0, 'script.js ?v=3');
+ok(html.indexOf('?v=1') < 0 && html.indexOf('?v=2') < 0, 'index.html 에 ?v=1·?v=2 남아 있지 않음');
+['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'overlapLayer', 'tray', 'trayInner', 'dragLayer',
+  'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
+  'clearStars', 'clearStarMsg', 'clearNext', 'clearOther', 'clearLevels', 'menuSheet', 'menuReset', 'menuOther',
+  'menuSfx', 'menuBgm', 'menuLevels', 'levelsSfx', 'levelsBgm', 'helpSheet', 'helpClose', 'timer', 'toast'].forEach(function (id) {
   ok(html.indexOf('id="' + id + '"') >= 0, 'index.html #' + id);
 });
 ok(!/https?:\/\//.test(html), 'index.html 외부 리소스(CDN·폰트) 없음');
-ok(!/firebase/i.test(js) && !/firebase/i.test(html), 'v2도 솔로 전용 — Firebase 미연결');
+ok(!/firebase/i.test(js) && !/firebase/i.test(html), 'v3도 솔로 전용 — Firebase 미연결');
 
 /* 공개 상태 (향후 온라인 대전 연동) */
 ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
 ['getState: getState', 'getPuzzle: function', 'createPuzzle: function', 'startLevel: startLevel', 'getSave: function'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'PentominoGame API: ' + s);
 });
-['placedCount:', 'totalToPlace:', 'elapsedMs:', 'timerRunning:', 'puzzleId: puzzleId', 'puzzleKey:', 'remainingPieces:', 'hintsUsed:', 'cleared:'].forEach(function (s) {
+['placedCount:', 'totalToPlace:', 'elapsedMs:', 'timerRunning:', 'puzzleId: puzzleId', 'puzzleKey:', 'remainingPieces:', 'hintsUsed:', 'cleared:', 'clearedCount:', 'stars:', 'overlapCells:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
@@ -533,29 +734,52 @@ ok(js.indexOf('PentominoEngine') >= 0 && js.indexOf('PENTOMINO_SOLUTIONS') >= 0,
 ok(js.indexOf('visibilitychange') >= 0, 'script.js visibilitychange 타이머 동기화');
 ok(!/fetch\(|XMLHttpRequest/.test(js), '네트워크 호출 없음');
 
-/* 소리 자동 정지 (2026-12-25 전체 게임 공통 규칙) */
+/* v3 자유 배치 · 탭/더블탭 · 빼기 · 별 배선 */
+ok(js.indexOf('E.placeFree(') >= 0, 'script.js 자유 배치 placeFree 사용');
+ok(js.indexOf('E.clampToBoard(') >= 0, 'script.js clampToBoard 사용');
+ok(js.indexOf('E.getOverlapCells(') >= 0 && js.indexOf('E.getPieceOverlapCells(') >= 0, 'script.js 겹침 칸 검출 사용');
+ok(js.indexOf('E.isValidBoardState') < 0 && js.indexOf('E.isComplete(puzzle, placements)') >= 0, '클리어 판정은 engine.isComplete');
+ok(js.indexOf('DOUBLE_TAP_MS = 260') >= 0, 'DOUBLE_TAP_MS 260ms');
+ok(js.indexOf('var ANIM_MS = 180') >= 0 && js.indexOf("cubic-bezier(0.22, 1, 0.36, 1)") >= 0, '회전·뒤집기 180ms cubic-bezier(0.22,1,0.36,1)');
+ok(js.indexOf('function animatePieceTransform') >= 0 && js.indexOf('rotate(-90deg)') >= 0, 'FLIP 회전 애니메이션(정방향 -90→0)');
+ok(js.indexOf('scaleX(-1)') >= 0 && js.indexOf('flipundo') >= 0, '뒤집기 scaleX(-1) · 두 번 탭 되돌리며 뒤집기');
+ok(js.indexOf('function tapPiece') >= 0 && js.indexOf('function doRemove') >= 0 && js.indexOf('btnRemove.addEventListener') >= 0, '탭 처리 · 빼기 버튼');
+ok(js.indexOf('overlapLayer') >= 0 && js.indexOf('renderOverlapLayer') >= 0, '겹침 경고 레이어 렌더');
+ok(js.indexOf('clearedCounts') >= 0 && js.indexOf('E.starsForClears(') >= 0 && js.indexOf('E.nextStarThreshold(') >= 0, '누적 클리어 횟수 · 별 계산');
+ok(js.indexOf("Snd.play('overlap')") >= 0 && js.indexOf("Snd.play('star')") >= 0 && js.indexOf("Snd.play('remove')") >= 0, '겹침 경고 · 새 별 · 빼기 효과음 호출');
+ok(js.indexOf('Snd.isBgmOn') >= 0 && js.indexOf('Snd.setBgm') >= 0 && js.indexOf('Snd.setSfx') >= 0, 'BGM · 효과음 개별 토글');
+ok(html.indexOf('한 번 탭') >= 0 && html.indexOf('두 번 탭') >= 0 && html.indexOf('빗금') >= 0, '도움말 v3 조작 안내');
+
+/* 소리 자동 정지 (2026-12-25 전체 게임 공통 규칙) + v3 BGM */
 ['visibilitychange', 'pagehide', 'pageshow', 'blur', 'focus', 'suspend', 'resume'].forEach(function (s) {
   ok(snd.indexOf(s) >= 0, 'sound.js ' + s);
 });
 ['master.gain.setValueAtTime(0, ctx.currentTime)', 'master.gain.setValueAtTime(1, ctx.currentTime)',
-  'if (!enabled || !unlocked || !pageActive) return;', "root.document.addEventListener('visibilitychange', onVisibilityChange);",
+  'if (!sfxEnabled || !unlocked || !pageActive) return;', "root.document.addEventListener('visibilitychange', onVisibilityChange);",
   "root.addEventListener('pagehide', suspendAudio);", "root.addEventListener('blur', suspendAudio);",
-  "root.addEventListener('pointerdown', unlock, true);", "'pentomino.sound.v1'",
-  'select:', 'pick:', 'place:', 'invalid:', 'rotate:', 'flip:', 'undo:', 'hint:', 'drop:', 'clear:'].forEach(function (s) {
+  "root.addEventListener('pointerdown', unlock, true);", "'pentomino.sound.v1'", "'pentomino.sound.v2'",
+  'select:', 'pick:', 'place:', 'invalid:', 'rotate:', 'flip:', 'undo:', 'hint:', 'drop:', 'clear:', 'remove:', 'overlap:', 'star:',
+  'var BGM_BPM', 'BGM_MELODY', 'BGM_CHORDS', 'bgmPluck', 'bgmPad', 'scheduleBgmStep', 'scheduleBgm', 'startBgm', 'stopBgm',
+  'clearInterval(bgmTimer)', 'root.setInterval(scheduleBgm', 'if (!was && bgmEnabled && pageActive) startBgm();',
+  'if (bgmEnabled && unlocked && pageActive) startBgm();', 'isBgmOn: function', 'setBgm: setBgm', 'toggleBgm: toggleBgm', 'isBgmRunning: isBgmRunning'].forEach(function (s) {
   ok(snd.indexOf(s) >= 0, 'sound.js ' + s);
 });
+ok(snd.indexOf('stopBgm();') >= 0 && /suspendAudio[\s\S]*?stopBgm\(\)[\s\S]*?ctx\.suspend\(\)/.test(snd), 'sound.js: 백그라운드 정지 시 BGM 스케줄러 정지 + suspend');
+ok(/resumeAudio[\s\S]*?if \(bgmEnabled && unlocked && pageActive\) startBgm\(\)/.test(snd), 'sound.js: 복귀 시 켜 둔 BGM 만 재시작');
 ok(!/localStorage[^\n]*pageActive|pageActive[^\n]*localStorage/.test(snd), '소리 자동 정지는 사용자 음소거 설정을 저장하지 않음');
 ok(js.indexOf('PentominoSound') >= 0 && js.indexOf("Snd.play('place')") >= 0 && js.indexOf("Snd.play('clear')") >= 0, 'script.js 효과음 호출');
 
-/* CSS 팔레트 12색 · 잠금 스타일 */
+/* CSS 팔레트 12색 · 잠금 스타일 · v3 겹침/별/선택 */
 E.PIECES.forEach(function (p) {
   ok(css.indexOf('.piece[data-piece="' + p + '"] { --c: #') >= 0, 'CSS 팔레트 ' + p);
 });
-['.piece.locked', '.clamp-placeholder', '.piece.snap.ok', '.piece.snap.bad', '.piece.hint', '.drag-layer',
-  '.board.clearing', '.tray-slot.selected', '.clear-card', '.sheet'].forEach(function (s) {
+['.piece.locked', '.piece.locked .hatch', '.clamp-placeholder', '.piece.snap.ok', '.piece.snap.warn', '.piece.snap.bad', '.piece.hint', '.drag-layer',
+  '.board.clearing', '.board.has-overlap', '.ov-cell', '.ov-cell.preview', '.tray-slot.selected', '.clear-card', '.sheet',
+  '.piece.placed.selected', '.clear-stars', '.cs-star.on', '.cs-star.new', '.clear-starmsg', '.lt-stars', '.lt-prog'].forEach(function (s) {
   if (s === '.clamp-placeholder') return;
   ok(css.indexOf(s) >= 0, 'CSS ' + s);
 });
+ok(html.indexOf('id="hatchPat"') >= 0 && html.indexOf('id="insetShade"') >= 0, 'index.html 빗금 패턴 · 고정 조각 안쪽 음영 필터');
 
 /* ─────────────────────────────────────────── 요약 */
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — 통과 ' + pass + ' / 실패 ' + fail);

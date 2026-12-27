@@ -1,10 +1,15 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장
- *  · 레벨 선택(12개) → 퍼즐 화면(보드 6×10 + 컨트롤 4개 + 트레이)
- *  · 조각: 트레이에서 탭 선택 → 회전/뒤집기 → 끌어서 놓기(스냅 미리보기)
- *          보드 조각은 탭하면 트레이로, 끌면 이동(트레이로 끌면 되돌리기)
- *  · 저장(localStorage 'pentomino.save.v1'): 클리어 여부 · 레벨별 최고 시간 · 레벨별 퍼즐 번호
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v3)
+ *  · 레벨 선택(12개) → 퍼즐 화면(보드 6×10 + 컨트롤 5개 + 트레이)
+ *  · v3 자유 배치: 보드 6×10 안에만 들어가면(clampToBoard) 겹쳐도 그대로 내려놓는다.
+ *          겹친 칸은 붉은 대각선 빗금(overlapLayer)으로 경고. 클리어는 12조각이 모두 보드 안에 있고
+ *          겹침 없이 60칸을 정확히 덮을 때만(engine.isComplete = isValidBoardState).
+ *  · v3 탭: 한 번 탭 = 시계 90° 회전 / 두 번 탭(DOUBLE_TAP_MS 260ms 안) = 좌우 뒤집기 —
+ *          트레이 조각·보드에 놓인 조각 모두. 회전·뒤집기는 FLIP 기반 180ms 부드러운 전환.
+ *  · v3 빼기: 보드 조각을 트레이 쪽으로 끌어 내리거나, 선택 후 하단 '빼기' 버튼.
+ *  · v3 별: 레벨별 누적 클리어 횟수(clearedCounts) 5회 ★ · 10회 ★★ · 20회 ★★★ (최대 3개).
+ *  · 저장(localStorage 'pentomino.save.v1'): 클리어 여부 · 누적 클리어 횟수 · 레벨별 최고 시간 · 레벨별 퍼즐 번호
  *  · 향후 온라인 1:1 스피드 대결 연동을 위해 window.PentominoGame.getState() 로
- *    { level, puzzleId, placedCount, totalToPlace, elapsedMs, cleared ... } 를 읽을 수 있고,
+ *    { level, puzzleId, placedCount, totalToPlace, elapsedMs, cleared, clearedCount, stars, overlapCells ... } 를 읽을 수 있고,
  *    같은 (level, puzzleId) 는 항상 같은 퍼즐(engine.generatePuzzle — 결정적)을 만든다.
  */
 (function () {
@@ -17,6 +22,9 @@
   var SAVE_KEY = 'pentomino.save.v1';
   var TAP_DIST = 7;
   var DRAG_LIFT_RATIO = 1.15;
+  var DOUBLE_TAP_MS = 260;   // 두 번째 탭이 이 시간 안이면 좌우 뒤집기
+  var ANIM_MS = 180;         // 회전·뒤집기 전환 시간 (CSS cubic-bezier(0.22, 1, 0.36, 1))
+  var ANIM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
   var PIECE_COLORS = {
     F: '#d2536b', I: '#e08a3c', L: '#e3bd45', N: '#9aa83f', P: '#57a05f', T: '#3fa4a0',
@@ -28,16 +36,17 @@
   var appEl = $('app');
   var screenLevels = $('screenLevels'), screenGame = $('screenGame');
   var levelGrid = $('levelGrid'), heroMark = $('heroMark');
-  var btnHowto = $('btnHowto'), levelsSound = $('levelsSound');
+  var btnHowto = $('btnHowto'), levelsSfx = $('levelsSfx'), levelsBgm = $('levelsBgm');
   var btnBack = $('btnBack'), lvNum = $('lvNum'), tbPlaced = $('tbPlaced'), tbTotal = $('tbTotal'), timerEl = $('timer');
-  var btnMenu = $('btnMenu'), stage = $('stage'), board = $('board'), pieceLayer = $('pieceLayer'), toastEl = $('toast');
-  var btnRotate = $('btnRotate'), btnFlip = $('btnFlip'), btnUndo = $('btnUndo'), btnHint = $('btnHint');
+  var btnMenu = $('btnMenu'), stage = $('stage'), board = $('board'), pieceLayer = $('pieceLayer'), overlapLayer = $('overlapLayer'), toastEl = $('toast');
+  var btnRotate = $('btnRotate'), btnFlip = $('btnFlip'), btnRemove = $('btnRemove'), btnUndo = $('btnUndo'), btnHint = $('btnHint');
   var tray = $('tray'), trayInner = $('trayInner'), dragLayer = $('dragLayer');
   var clearOverlay = $('clearOverlay'), clearTitle = $('clearTitle'), clearSub = $('clearSub'), clearBadge = $('clearBadge');
+  var clearStars = $('clearStars'), clearStarMsg = $('clearStarMsg');
   var clearTime = $('clearTime'), clearHints = $('clearHints'), clearBest = $('clearBest');
   var clearNext = $('clearNext'), clearOther = $('clearOther'), clearLevels = $('clearLevels');
   var menuSheet = $('menuSheet'), menuTitle = $('menuTitle'), menuReset = $('menuReset'), menuOther = $('menuOther');
-  var menuHelp = $('menuHelp'), menuSound = $('menuSound'), menuLevels = $('menuLevels');
+  var menuHelp = $('menuHelp'), menuSfx = $('menuSfx'), menuBgm = $('menuBgm'), menuLevels = $('menuLevels');
   var helpSheet = $('helpSheet'), helpClose = $('helpClose');
 
   /* ── 색 밝기 → 어두운 글자 여부 ──────────────────────── */
@@ -50,17 +59,24 @@
   E.PIECES.forEach(function (p) { if (relLum(PIECE_COLORS[p]) > 0.26) DARK_LABEL[p] = 1; });
 
   /* ── 저장 ─────────────────────────────────────────────── */
+  /* v2 저장 형식: clearedCounts[level] = 누적 클리어 횟수. 예전 v1 의 cleared[level]=true 는
+   * clearedCounts[level]=1 로 옮겨 준다(기존 기록 호환). cleared[level] 은 clearedCounts>0 과 같다. */
   function loadSave() {
-    var s = { v: 1, cleared: {}, best: {}, puzzleIds: {} };
+    var s = { v: 2, cleared: {}, clearedCounts: {}, best: {}, puzzleIds: {} };
     try {
       var raw = window.localStorage && window.localStorage.getItem(SAVE_KEY);
       if (raw) {
         var o = JSON.parse(raw);
         if (o && typeof o === 'object') {
           var k;
+          if (o.clearedCounts) for (k in o.clearedCounts) {
+            var lv0 = parseInt(k, 10);
+            var cnt = Math.floor(Number(o.clearedCounts[k]));
+            if (lv0 >= 1 && lv0 <= E.MAX_LEVEL && isFinite(cnt) && cnt > 0) s.clearedCounts[lv0] = Math.min(999999, cnt);
+          }
           if (o.cleared) for (k in o.cleared) {
             var lv1 = parseInt(k, 10);
-            if (o.cleared[k] && lv1 >= 1 && lv1 <= E.MAX_LEVEL) s.cleared[lv1] = true;
+            if (o.cleared[k] && lv1 >= 1 && lv1 <= E.MAX_LEVEL && !s.clearedCounts[lv1]) s.clearedCounts[lv1] = 1;
           }
           if (o.best) for (k in o.best) {
             var lv2 = parseInt(k, 10);
@@ -73,11 +89,14 @@
         }
       }
     } catch (e) { /* 저장소를 못 쓰는 환경 무시 */ }
+    for (var lv in s.clearedCounts) s.cleared[lv] = true;
     return s;
   }
   function writeSave() {
     try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
   }
+  function clearedCountOf(lv) { return save.clearedCounts[lv] || 0; }
+  function starsOf(lv) { return E.starsForClears(clearedCountOf(lv)); }
 
   /* ── 상태 ─────────────────────────────────────────────── */
   var save = loadSave();
@@ -86,7 +105,7 @@
   var level = 1, puzzleId = 0;
   var placements = {};       // 내가 보드에 놓은 조각 { piece: {o,x,y} }
   var trayO = {};            // 트레이 조각의 현재 방향 { piece: o }
-  var selected = null;       // 선택된 트레이 조각 (문자)
+  var selected = null;       // 선택된 조각 (문자) — 트레이 조각이거나 보드에 놓인 조각
   var undoStack = [];
   var hintPiece = null;
   var hintsUsed = 0;
@@ -96,6 +115,8 @@
   var cs = 56, tcs = 15;     // 보드 칸 px · 트레이 칸 px
   var snapEl = null;
   var drag = null;
+  var lastTap = null;        // { piece, source, time, prevO } — 두 번 탭 판정용
+  var previewOverlap = null; // 드래그 중 미리 보여 줄 겹침 칸 (없으면 null → 실제 겹침 칸)
   var clearTimer = 0, toastTimer = 0;
 
   /* ── 타이머 ───────────────────────────────────────────── */
@@ -234,7 +255,7 @@
       if (!cells) return;
       var bb = bboxOfCells(cells);
       html += pieceMarkup(p, bb.rel, bb.w, bb.h, cs, {
-        cls: 'placed' + (popPiece === p ? ' pop' : ''), gloss: true,
+        cls: 'placed' + (selected === p ? ' selected' : '') + (popPiece === p ? ' pop' : ''), gloss: true,
         style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;--wv:' + waveDelay(bb) + 'ms;'
       });
     });
@@ -250,6 +271,24 @@
     }
     pieceLayer.innerHTML = html;
     snapEl = null;
+    renderOverlapLayer();
+  }
+
+  /* ── 겹침 경고 레이어 (v3) ─────────────────────────────
+   * 실제 겹침 칸(고정↔사용자, 사용자↔사용자)을 붉은 대각선 빗금 + 붉은 테두리로 표시.
+   * 드래그 중에는 내려놓을 자리에서 겹칠 칸을 미리 보여 준다(previewOverlap). */
+  function renderOverlapLayer() {
+    if (!overlapLayer) return;
+    if (!puzzle) { overlapLayer.innerHTML = ''; return; }
+    var preview = previewOverlap !== null;
+    var cells = preview ? previewOverlap : E.getOverlapCells(puzzle, placements);
+    var html = '';
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i], x = c % E.COLS, y = Math.floor(c / E.COLS);
+      html += '<span class="ov-cell' + (preview ? ' preview' : '') + '" data-cell="' + c + '" style="left:' + (x * cs) + 'px;top:' + (y * cs) + 'px;width:' + cs + 'px;height:' + cs + 'px;"></span>';
+    }
+    overlapLayer.innerHTML = html;
+    board.classList.toggle('has-overlap', !preview && cells.length > 0);
   }
 
   function renderTray() {
@@ -304,10 +343,12 @@
     btnUndo.disabled = cleared || undoStack.length === 0;
     btnRotate.disabled = cleared;
     btnFlip.disabled = cleared;
+    btnRemove.disabled = cleared || !(selected && placements[selected]);
     btnHint.disabled = cleared || pc >= puzzle.missing.length;
     var active = activePiece();
     btnRotate.classList.toggle('lit', !!active);
     btnFlip.classList.toggle('lit', !!active);
+    btnRemove.classList.toggle('lit', !!(selected && placements[selected]));
     updateTimerDisplay();
   }
   function activePiece() { return drag ? drag.piece : selected; }
@@ -322,8 +363,9 @@
     var remaining = puzzle ? puzzle.missing.filter(function (p) { return !placements[p]; }) : [];
     var trayRem = {};
     remaining.forEach(function (p) { trayRem[p] = trayO[p]; });
+    var count = clearedCountOf(level);
     return {
-      version: 1,
+      version: 3,
       screen: screen,
       level: level,
       puzzleId: puzzleId,
@@ -334,6 +376,10 @@
       remainingPieces: remaining,
       trayOrients: trayRem,
       selected: selected,
+      selectedOnBoard: !!(selected && placements[selected]),
+      overlapCells: puzzle ? E.getOverlapCells(puzzle, placements) : [],
+      clearedCount: count,
+      stars: E.starsForClears(count),
       elapsedMs: Math.round(timerNow()),
       timerRunning: timerOn,
       hintsUsed: hintsUsed,
@@ -367,26 +413,54 @@
   }
 
   function renderSoundLabels() {
-    var on = Snd.isEnabled();
-    var txt = on ? '♪ 소리 켜짐' : '♪ 소리 꺼짐';
-    if (levelsSound) { levelsSound.textContent = txt; levelsSound.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-    if (menuSound) menuSound.textContent = txt;
+    var sfx = Snd.isSfxOn(), bgm = Snd.isBgmOn();
+    var sfxTxt = sfx ? '♪ 효과음 켜짐' : '♪ 효과음 꺼짐';
+    var bgmTxt = bgm ? '♫ 배경음 켜짐' : '♫ 배경음 꺼짐';
+    if (levelsSfx) { levelsSfx.textContent = sfxTxt; levelsSfx.setAttribute('aria-pressed', sfx ? 'true' : 'false'); }
+    if (levelsBgm) { levelsBgm.textContent = bgmTxt; levelsBgm.setAttribute('aria-pressed', bgm ? 'true' : 'false'); }
+    if (menuSfx) { menuSfx.textContent = sfxTxt; menuSfx.setAttribute('aria-pressed', sfx ? 'true' : 'false'); }
+    if (menuBgm) { menuBgm.textContent = bgmTxt; menuBgm.setAttribute('aria-pressed', bgm ? 'true' : 'false'); }
   }
-  function toggleSound() {
-    var on = Snd.toggle();
+  function toggleSfxSound() {
+    Snd.unlock();
+    Snd.setSfx(!Snd.isSfxOn());
     renderSoundLabels();
-    if (on) { Snd.unlock(); Snd.play('select'); }
+    if (Snd.isSfxOn()) Snd.play('select');
+  }
+  function toggleBgmSound() {
+    Snd.unlock();
+    Snd.setBgm(!Snd.isBgmOn());
+    renderSoundLabels();
+    if (Snd.isSfxOn()) Snd.play('select');
+  }
+  /* 예전 단일 토글(호환) */
+  function toggleSound() { toggleSfxSound(); }
+
+  function starsMarkup(stars) {
+    var h = '';
+    for (var i = 0; i < 3; i++) h += '<i class="st' + (i < stars ? ' on' : '') + '">★</i>';
+    return h;
+  }
+  /* 진행 숫자: 3/5 → 7/10 → 14/20 → 20+ */
+  function progressText(count) {
+    if (count >= E.STAR_THRESHOLDS[2]) return '20+';
+    if (count >= E.STAR_THRESHOLDS[1]) return count + '/20';
+    if (count >= E.STAR_THRESHOLDS[0]) return count + '/10';
+    return count + '/5';
   }
 
   function renderLevelGrid() {
     var html = '';
     for (var lv = 1; lv <= E.MAX_LEVEL; lv++) {
-      var done = !!save.cleared[lv];
+      var count = clearedCountOf(lv);
+      var done = count > 0;
+      var stars = E.starsForClears(count);
       var best = save.best[lv];
-      html += '<button type="button" class="level-tile' + (done ? ' cleared' : '') + '" data-level="' + lv + '" aria-label="Lv.' + lv + ' · ' + lv + '조각' + (done ? ' · 완료' : '') + '">' +
-        '<span class="lt-num">Lv.' + lv + '</span>' +
-        '<span class="lt-sub">' + lv + '조각</span>' +
-        '<span class="lt-best">' + (done && best ? fmtTime(best) : '') + '</span>' +
+      var prog = progressText(count);
+      html += '<button type="button" class="level-tile' + (done ? ' cleared' : '') + (stars >= 3 ? ' star3' : '') + '" data-level="' + lv + '" data-count="' + count + '" data-stars="' + stars + '" aria-label="Lv.' + lv + ' · ' + lv + '조각 · 완료 ' + count + '회 · 별 ' + stars + '개' + (done ? ' · 완료' : '') + '">' +
+        '<span class="lt-head"><span class="lt-num">Lv.' + lv + '</span>' + (best ? '<span class="lt-best">' + fmtTime(best) + '</span>' : '') + '</span>' +
+        '<span class="lt-stars' + (stars >= 3 ? ' full' : '') + '" aria-hidden="true">' + starsMarkup(stars) + '</span>' +
+        '<span class="lt-foot"><span class="lt-sub">' + lv + '조각</span><span class="lt-prog">' + prog + '</span></span>' +
         (done ? '<span class="lt-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' : '') +
         '</button>';
     }
@@ -416,6 +490,8 @@
     cleared = false;
     popPiece = null;
     drag = null;
+    lastTap = null;
+    previewOverlap = null;
     dragLayer.hidden = true; dragLayer.innerHTML = '';
     board.classList.remove('clearing');
     hideClearOverlay();
@@ -444,6 +520,8 @@
     hintsUsed = 0;
     cleared = false;
     popPiece = null;
+    lastTap = null;
+    previewOverlap = null;
     board.classList.remove('clearing');
     hideClearOverlay();
     timerReset();
@@ -477,20 +555,133 @@
   function openHelp() { helpSheet.hidden = false; updateSheetState(); }
   function hideHelp() { if (!helpSheet.hidden) { helpSheet.hidden = true; updateSheetState(); } }
 
-  /* ── 선택 · 회전 · 뒤집기 ────────────────────────────── */
+  /* ── 선택 · 회전 · 뒤집기 · 탭(회전/두 번 탭=뒤집기) (v3) ───── */
+  function recordOf(piece) {
+    if (placements[piece]) return placements[piece].o;
+    if (Object.prototype.hasOwnProperty.call(trayO, piece)) return trayO[piece];
+    return null;
+  }
+
+  /* 요소의 변환을 잠시 뗀 레이아웃 기준 사각형 — 진행 중인 회전/뒤집기 애니메이션에 영향받지 않는다 */
+  function measurePieceEl(el) {
+    if (!el) return null;
+    var t = el.style.transform, tr = el.style.transition, to = el.style.transformOrigin;
+    el.style.transition = 'none';
+    el.style.transform = 'none';
+    var r = el.getBoundingClientRect();
+    el.style.transform = t; el.style.transition = tr; el.style.transformOrigin = to;
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+
+  /* FLIP 전환: 새 방향 모양에서 출발해 이전 모양으로 보이게 시작하고, 180ms 동안 제자리로.
+   *   rot      : 새 모양을 -90° 돌렸던 자리(= 이전 모양)에서 0°로 → 시계 +90° 정방향 회전
+   *   flip     : 새 모양을 좌우 반전(scaleX(-1))해서 0°로 → 좌우 뒤집기
+   *   flipundo : 두 번 탭 — 직전 탭의 90° 회전을 되돌리면서 뒤집기 (rotate(90deg) scaleX(-1) → 0°/scaleX(1))
+   * position 은 translate(dx,dy) 로 이전 중심 → 새 중심을 함께 부드럽게 옮긴다. */
+  function animatePieceTransform(el, kind, oldRect) {
+    if (!el || !oldRect) return;
+    var nb = el.getBoundingClientRect();
+    var dx = (oldRect.left + oldRect.width / 2) - (nb.left + nb.width / 2);
+    var dy = (oldRect.top + oldRect.height / 2) - (nb.top + nb.height / 2);
+    var r0 = kind === 'rot' ? 'rotate(-90deg)' : (kind === 'flipundo' ? 'rotate(90deg)' : 'rotate(0deg)');
+    var f0 = kind === 'rot' ? 'scaleX(1)' : 'scaleX(-1)';
+    var from = 'translate(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px) ' + r0 + ' ' + f0;
+    var to = 'translate(0px,0px) rotate(0deg) scaleX(1)';
+    el.style.transition = 'none';
+    el.style.transformOrigin = '50% 50%';
+    el.style.transform = from;
+    el.getBoundingClientRect(); // 강제 reflow
+    el.style.transition = 'transform ' + ANIM_MS + 'ms ' + ANIM_EASE;
+    el.style.transform = to;
+    window.setTimeout(function () {
+      if (!el.parentNode) return;
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.transformOrigin = '';
+    }, ANIM_MS + 60);
+  }
+
   function selectPiece(p) {
     if (cleared || !p || !puzzle) return;
+    if (selected === p) return;
     selected = p;
     Snd.play('select');
     renderTray();
+    renderBoardPieces();
     updateHud();
     emitState();
+  }
+
+  /* 방향 변경 적용 — 트레이 조각은 trayO, 보드 조각은 placements 를 바꾸고 FLIP 애니메이션을 트는다 */
+  function applyOrientationChange(piece, source, newO, animKind) {
+    var curO = recordOf(piece);
+    if (curO === null) return;
+    if (newO === curO) {
+      // 모양이 그대로인 방향 전환(예: X 조각) — 선택만 하고 소리만
+      selected = piece;
+      Snd.play(animKind === 'rot' ? 'rotate' : 'flip');
+      renderTray();
+      renderBoardPieces();
+      updateHud();
+      emitState();
+      return;
+    }
+    if (source === 'board' && placements[piece]) {
+      var pl = placements[piece];
+      var oldBoardRect = measurePieceEl(pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]'));
+      var c = E.clampToBoard(piece, newO, pl.x, pl.y);
+      pushUndo();
+      placements = E.clonePlacements(placements);
+      placements[piece] = { o: newO, x: c.x, y: c.y };
+      selected = piece;
+      popPiece = null;
+      renderBoardPieces();
+      animatePieceTransform(pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]'), animKind, oldBoardRect);
+      Snd.play(animKind === 'rot' ? 'rotate' : 'flip');
+      updateHud();
+      emitState();
+      if (!cleared && E.isComplete(puzzle, placements)) onClear();
+      return;
+    }
+    var oldTrayRect = measurePieceEl(trayInner.querySelector('.tray-slot[data-piece="' + piece + '"] .piece'));
+    trayO[piece] = newO;
+    selected = piece;
+    renderTray();
+    animatePieceTransform(trayInner.querySelector('.tray-slot[data-piece="' + piece + '"] .piece'), animKind, oldTrayRect);
+    Snd.play(animKind === 'rot' ? 'rotate' : 'flip');
+    updateHud();
+    emitState();
+  }
+
+  function nowMs() {
+    try { return (window.performance && window.performance.now) ? window.performance.now() : 0; } catch (e) { return 0; }
+  }
+
+  /* 한 번 탭 = 시계 90° 회전(+ 선택 유지), 두 번 탭(DOUBLE_TAP_MS 안) = 직전 회전을 되돌리며 좌우 뒤집기.
+   * 트레이 조각·보드에 놓인 조각 모두에 적용. 고정(빗금) 조각은 여기까지 오지 않는다. */
+  function tapPiece(piece, source) {
+    if (cleared || !puzzle || !piece) return;
+    if (source === 'board' && !placements[piece]) return;
+    if (source === 'tray' && (placements[piece] || recordOf(piece) === null)) return;
+    var now = nowMs();
+    var curO = recordOf(piece);
+    var isDouble = !!(lastTap && lastTap.piece === piece && lastTap.source === source &&
+      (now - lastTap.time) <= DOUBLE_TAP_MS &&
+      E.rotateOrientation(piece, lastTap.prevO) === curO);
+    if (isDouble) {
+      var flipFromPrev = E.flipOrientation(piece, lastTap.prevO);
+      lastTap = null;
+      applyOrientationChange(piece, source, flipFromPrev, 'flipundo');
+      return;
+    }
+    lastTap = { piece: piece, source: source, time: now, prevO: curO };
+    var newO = E.rotateOrientation(piece, curO);
+    applyOrientationChange(piece, source, newO, 'rot');
   }
 
   function transformActive(kind) {
     if (cleared || !puzzle) return;
     if (drag) {
-      var prevO = drag.o;
       drag.o = kind === 'rot' ? E.rotateOrientation(drag.piece, drag.o) : E.flipOrientation(drag.piece, drag.o);
       Snd.play(kind === 'rot' ? 'rotate' : 'flip');
       if (drag.moved) {
@@ -500,22 +691,32 @@
         buildDragPiece();
         updateDragVisual();
       }
-      if (prevO === drag.o) { /* X 조각: 모양 그대로 */ }
       return;
     }
     if (!selected) {
-      toast('트레이에서 조각을 먼저 탭해 고르세요');
+      toast('조각을 먼저 탭해 고르세요');
       return;
     }
-    var wasO = trayO[selected];
-    trayO[selected] = kind === 'rot' ? E.rotateOrientation(selected, wasO) : E.flipOrientation(selected, wasO);
-    Snd.play(kind === 'rot' ? 'rotate' : 'flip');
-    renderTray();
-    emitState();
+    var curO = recordOf(selected);
+    if (curO === null) return;
+    lastTap = null;
+    var newO = kind === 'rot' ? E.rotateOrientation(selected, curO) : E.flipOrientation(selected, curO);
+    applyOrientationChange(selected, placements[selected] ? 'board' : 'tray', newO, kind);
   }
 
   function doRotate() { transformActive('rot'); }
   function doFlip() { transformActive('flip'); }
+
+  /* 보드에 놓인 선택 조각을 트레이로 빼기 */
+  function doRemove() {
+    if (cleared || !puzzle) return;
+    if (!selected || !placements[selected]) {
+      toast('보드에서 뺄 조각을 먼저 탭해 고르세요');
+      return;
+    }
+    lastTap = null;
+    pickUpFromBoard(selected);
+  }
 
   /* ── 되돌리기 · 힌트 ─────────────────────────────────── */
   function pushUndo() {
@@ -530,6 +731,8 @@
     trayO = snap.trayO;
     selected = null;
     popPiece = null;
+    lastTap = null;
+    previewOverlap = null;
     if (hintPiece && placements[hintPiece]) hintPiece = null;
     Snd.play('undo');
     renderBoardPieces();
@@ -554,7 +757,7 @@
   }
 
   /* ── 놓기 · 집기 · 완성 ──────────────────────────────── */
-  function afterBoardChange(placedPiece) {
+  function afterBoardChange(placedPiece, overlapCount) {
     if (hintPiece && placements[hintPiece]) hintPiece = null;
     popPiece = placedPiece || null;
     renderBoardPieces();
@@ -567,6 +770,10 @@
         if (el) el.classList.remove('pop');
       }, 280);
     }
+    if (overlapCount > 0) {
+      Snd.play('overlap');
+      toast('겹친 칸 ' + overlapCount + '개 — 붉은 빗금을 맞춰 보세요');
+    }
     if (!cleared && E.isComplete(puzzle, placements)) onClear();
   }
 
@@ -578,8 +785,9 @@
     trayO[piece] = pl.o;
     selected = piece;
     popPiece = null;
+    lastTap = null;
     if (hintPiece && placements[hintPiece]) hintPiece = null;
-    Snd.play('pick');
+    Snd.play('remove');
     renderBoardPieces();
     renderTray();
     updateHud();
@@ -590,11 +798,21 @@
     cleared = true;
     selected = null;
     hintPiece = null;
+    previewOverlap = null;
+    lastTap = null;
     renderBoardPieces();
     syncTimer();
     var ms = Math.round(timerAccum);
     var prev = save.best[level];
     var isNew = !prev || ms < prev;
+    /* 누적 클리어 횟수 + 별 (v3) */
+    var prevCount = clearedCountOf(level);
+    var count = prevCount + 1;
+    var prevStars = E.starsForClears(prevCount);
+    var stars = E.starsForClears(count);
+    var newStar = stars > prevStars;
+    var nextT = E.nextStarThreshold(count);
+    save.clearedCounts[level] = count;
     save.cleared[level] = true;
     if (isNew) save.best[level] = ms;
     writeSave();
@@ -605,11 +823,31 @@
     window.clearTimeout(clearTimer);
     clearTimer = window.setTimeout(function () {
       clearTitle.textContent = 'Lv.' + level + ' 완성!';
-      clearSub.textContent = 'Lv.' + level + ' · ' + level + '조각' + (puzzleId > 0 ? ' · 퍼즐 ' + (puzzleId + 1) : '');
+      clearSub.textContent = 'Lv.' + level + ' · ' + level + '조각 · ' + count + '번째 클리어' + (puzzleId > 0 ? ' · 퍼즐 ' + (puzzleId + 1) : '');
       clearTime.textContent = fmtTime(ms);
       clearHints.textContent = String(hintsUsed);
       clearBest.textContent = fmtTime(save.best[level]);
       clearBadge.hidden = !isNew;
+      /* 별 3칸 — 이번에 새로 얻은 별은 반짝 강조 */
+      var sh = '';
+      for (var i = 0; i < 3; i++) {
+        sh += '<span class="cs-star' + (i < stars ? ' on' : '') + (newStar && i === stars - 1 ? ' new' : '') + '" data-i="' + i + '">★</span>';
+      }
+      clearStars.innerHTML = sh;
+      clearStars.setAttribute('aria-label', '별 ' + stars + '개 (최대 3개)');
+      clearStars.setAttribute('data-stars', String(stars));
+      clearStars.classList.toggle('new-star', newStar);
+      if (newStar) {
+        clearStarMsg.textContent = stars >= 3 ? '별 3개 최대 달성! ★★★' : '새 별 획득! ★ ' + stars + '개 · 다음 별까지 ' + (nextT - count) + '번';
+      } else if (nextT === null) {
+        clearStarMsg.textContent = '최대 별 달성! ★★★ (누적 ' + count + '회)';
+      } else {
+        clearStarMsg.textContent = '다음 별까지 ' + (nextT - count) + '번';
+      }
+      clearStarMsg.classList.toggle('new', newStar);
+      if (newStar) {
+        window.setTimeout(function () { Snd.play('star'); }, 620);
+      }
       if (level < E.MAX_LEVEL) {
         clearNext.hidden = false;
         clearNext.textContent = '다음 레벨 (Lv.' + (level + 1) + ')';
@@ -630,7 +868,8 @@
     if (snapEl && snapEl.parentNode) snapEl.parentNode.removeChild(snapEl);
     snapEl = null;
   }
-  function setSnapGhost(piece, o, tx, ty, valid) {
+  /* state: 'ok' = 겹침 없음(흰 점선), 'warn' = 겹침 있음(내려놓기는 가능, 붉은 경고) */
+  function setSnapGhost(piece, o, tx, ty, state) {
     clearSnapGhost();
     var or = E.orientation(piece, o);
     var abs = [];
@@ -640,10 +879,11 @@
     }
     if (!abs.length) return;
     var bb = bboxOfCells(abs);
+    var ok = state !== 'warn';
     var holder = document.createElement('div');
     holder.innerHTML = pieceMarkup(piece, bb.rel, bb.w, bb.h, cs, {
-      cls: 'snap ' + (valid ? 'ok' : 'bad'), noLabel: true,
-      gloss: valid, style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;'
+      cls: 'snap ' + (ok ? 'ok' : 'warn'), noLabel: true,
+      gloss: ok, style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;'
     });
     snapEl = holder.firstChild;
     pieceLayer.appendChild(snapEl);
@@ -716,6 +956,7 @@
   function beginDragVisual() {
     drag.moved = true;
     selected = null;
+    lastTap = null;
     if (drag.source === 'tray') {
       if (drag.slotEl) drag.slotEl.classList.remove('selected');
       if (drag.slotEl) drag.slotEl.classList.add('dragging');
@@ -742,14 +983,23 @@
     var overBoard = ccx > b.left - cs * 0.55 && ccx < b.right + cs * 0.55 &&
                     ccy > b.top - cs * 0.55 && ccy < b.bottom + cs * 0.55;
     drag.overBoard = overBoard;
-    var tx = Math.round((floatLeft - b.left) / cs);
-    var ty = Math.round((floatTop - b.top) / cs);
-    var valid = E.canPlace(puzzle, placements, drag.piece, drag.o, tx, ty);
-    drag.target = { x: tx, y: ty, valid: valid, o: drag.o };
-    drag.valid = valid;
-    if (overBoard) setSnapGhost(drag.piece, drag.o, tx, ty, valid);
-    else clearSnapGhost();
-    if (drag.svg) drag.svg.classList.toggle('invalid', overBoard && !valid);
+    var txRaw = Math.round((floatLeft - b.left) / cs);
+    var tyRaw = Math.round((floatTop - b.top) / cs);
+    var cl = E.clampToBoard(drag.piece, drag.o, txRaw, tyRaw);
+    var tx = cl ? cl.x : txRaw, ty = cl ? cl.y : tyRaw;
+    /* v3: 보드 안이면 겹쳐도 내려놓을 수 있다 — 겹칠 칸만 미리 경고 */
+    var overlap = E.getPieceOverlapCells(puzzle, placements, drag.piece, drag.o, tx, ty);
+    drag.target = { x: tx, y: ty, valid: true, o: drag.o, overlap: overlap.length };
+    drag.valid = true;
+    if (overBoard) {
+      setSnapGhost(drag.piece, drag.o, tx, ty, overlap.length ? 'warn' : 'ok');
+      previewOverlap = overlap.slice();
+    } else {
+      clearSnapGhost();
+      previewOverlap = null;
+    }
+    renderOverlapLayer();
+    if (drag.svg) drag.svg.classList.toggle('warn', overBoard && overlap.length > 0);
   }
 
   function onPointerMove(e) {
@@ -776,6 +1026,7 @@
     if (!drag) return;
     var d = drag;
     drag = null;
+    previewOverlap = null;
     cleanupDragVisual();
     if (d.source === 'tray' && d.slotEl) d.slotEl.classList.remove('dragging');
     renderTray();
@@ -794,8 +1045,8 @@
     var d = drag;
     if (!d.moved) {
       drag = null;
-      if (d.source === 'tray') selectPiece(d.piece);
-      else pickUpFromBoard(d.piece);
+      /* v3: 드래그가 아닌 탭 — 한 번 탭 회전 / 두 번 탭 뒤집기 (트레이·보드 공통) */
+      tapPiece(d.piece, d.source);
       return;
     }
     finishDrag(d);
@@ -803,38 +1054,16 @@
 
   function finishDrag(d) {
     drag = null;
+    previewOverlap = null;
     cleanupDragVisual();
     var b = board.getBoundingClientRect();
     var target = d.target;
     var attempted = d.moved && d.overBoard;
-    var pieceBelowBoard = d.center && d.center.y > b.bottom + cs * 0.25;
+    var pieceBelowBoard = d.center && d.center.y > b.bottom + cs * 0.15;
 
-    if (attempted && target && target.valid) {
-      if (d.source === 'board' && target.x === d.orig.x && target.y === d.orig.y && d.o === d.orig.o) {
+    if (attempted && target) {
+      if (d.source === 'board' && d.orig && target.x === d.orig.x && target.y === d.orig.y && d.o === d.orig.o) {
         // 제자리로 돌아옴 — 변화 없음
-        Snd.play('drop');
-        renderBoardPieces();
-        renderTray();
-        updateHud();
-        return;
-      }
-      var next = E.place(puzzle, placements, d.piece, d.o, target.x, target.y);
-      if (next) {
-        pushUndo();
-        placements = next;
-        selected = null;
-        Snd.play('place');
-        afterBoardChange(d.piece);
-        return;
-      }
-    }
-
-    // 보드에서 끌어낸 조각을 보드 아래(트레이 쪽)로 내려놓음 → 트레이로
-    if (d.source === 'board' && (pieceBelowBoard || !attempted)) {
-      if (pieceBelowBoard) {
-        pushUndo();
-        delete placements[d.piece];
-        trayO[d.piece] = d.o;
         selected = d.piece;
         Snd.play('drop');
         renderBoardPieces();
@@ -843,12 +1072,42 @@
         emitState();
         return;
       }
+      /* v3 자유 배치: 보드 안이면 겹쳐도 그대로 내려놓는다 */
+      var next = E.placeFree(puzzle, placements, d.piece, d.o, target.x, target.y);
+      if (next) {
+        pushUndo();
+        placements = next;
+        trayO[d.piece] = d.o;
+        selected = d.piece;
+        var placed = placements[d.piece];
+        var ov = E.getPieceOverlapCells(puzzle, placements, d.piece, placed.o, placed.x, placed.y).length;
+        Snd.play('place');
+        afterBoardChange(d.piece, ov);
+        return;
+      }
     }
-    if (attempted) { Snd.play('invalid'); toast('여기에는 놓을 수 없어요'); }
-    else Snd.play('drop');
+
+    // 보드에서 끌어낸 조각을 보드 아래(트레이 쪽)로 내려놓음 → 트레이로 즉시 복귀
+    if (d.source === 'board' && pieceBelowBoard) {
+      pushUndo();
+      delete placements[d.piece];
+      trayO[d.piece] = d.o;
+      selected = d.piece;
+      Snd.play('remove');
+      renderBoardPieces();
+      renderTray();
+      updateHud();
+      emitState();
+      return;
+    }
+    // 그 외(허공·제자리 근처) — 트레이에서 끌었으면 그 방향을 유지한 채 트레이로 돌아간다
+    if (d.source === 'tray') trayO[d.piece] = d.o;
+    selected = d.piece;
+    Snd.play('drop');
     renderBoardPieces();
     renderTray();
     updateHud();
+    emitState();
   }
 
   /* ── 이벤트 연결 ─────────────────────────────────────── */
@@ -859,11 +1118,13 @@
     if (lv) startLevel(lv);
   });
   btnHowto.addEventListener('click', openHelp);
-  levelsSound.addEventListener('click', toggleSound);
+  levelsSfx.addEventListener('click', toggleSfxSound);
+  levelsBgm.addEventListener('click', toggleBgmSound);
   btnBack.addEventListener('click', goLevels);
   btnMenu.addEventListener('click', openMenu);
   btnRotate.addEventListener('click', doRotate);
   btnFlip.addEventListener('click', doFlip);
+  btnRemove.addEventListener('click', doRemove);
   btnUndo.addEventListener('click', doUndo);
   btnHint.addEventListener('click', doHint);
 
@@ -874,7 +1135,8 @@
   menuReset.addEventListener('click', function () { hideMenu(); doReset(); toast('처음 상태로 되돌렸어요'); });
   menuOther.addEventListener('click', function () { hideMenu(); doOtherPuzzle(); });
   menuHelp.addEventListener('click', function () { hideMenu(); openHelp(); });
-  menuSound.addEventListener('click', toggleSound);
+  menuSfx.addEventListener('click', toggleSfxSound);
+  menuBgm.addEventListener('click', toggleBgmSound);
   menuLevels.addEventListener('click', function () { hideMenu(); goLevels(); });
   menuSheet.addEventListener('click', function (e) { if (e.target === menuSheet) hideMenu(); });
   helpClose.addEventListener('click', hideHelp);
@@ -883,7 +1145,7 @@
   trayInner.addEventListener('click', function (e) {
     if (e.detail !== 0) return; // 키보드(Enter/Space)로 누른 경우만
     var slot = e.target && e.target.closest ? e.target.closest('.tray-slot') : null;
-    if (slot) selectPiece(slot.getAttribute('data-piece'));
+    if (slot) tapPiece(slot.getAttribute('data-piece'), 'tray');
   });
 
   screenGame.addEventListener('pointerdown', onPointerDown, { passive: false });
@@ -914,7 +1176,7 @@
       if (!helpSheet.hidden) { hideHelp(); return; }
       if (!menuSheet.hidden) { hideMenu(); return; }
       if (drag) { cancelDrag(); return; }
-      if (screen === 'game' && selected) { selected = null; renderTray(); updateHud(); }
+      if (screen === 'game' && selected) { selected = null; lastTap = null; renderTray(); renderBoardPieces(); updateHud(); emitState(); }
       return;
     }
     if (screen !== 'game' || cleared || !clearOverlay.hidden) return;
@@ -922,13 +1184,14 @@
     var k = (e.key || '').toLowerCase();
     if (k === 'r') { e.preventDefault(); doRotate(); }
     else if (k === 'f') { e.preventDefault(); doFlip(); }
+    else if (k === 'x' || k === 'backspace' || k === 'delete') { e.preventDefault(); doRemove(); }
     else if (k === 'u' || k === 'z') { e.preventDefault(); doUndo(); }
     else if (k === 'h') { e.preventDefault(); doHint(); }
   });
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 1,
+    version: 3,
     getState: getState,
     getPuzzle: function () { return puzzle; },
     createPuzzle: function (lv, pid) { return E.generatePuzzle(lv, pid, SOL); },

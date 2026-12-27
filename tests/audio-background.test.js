@@ -1,7 +1,7 @@
 /* 화면 꺼짐·앱 전환·백그라운드에서 게임 소리 자동 정지/복귀 — 정적 배선 검사
  * 실행: node tests/audio-background.test.js
  *
- *  대상: 제갈량(v14)·안개 체스(v7)·1인용 홀덤(v29)·MIT 블랙잭(v13)·펜토미노(v2)
+ *  대상: 제갈량(v14)·안개 체스(v7)·1인용 홀덤(v29)·MIT 블랙잭(v13)·펜토미노(v3)
  *  · visibilitychange·pagehide·blur → 일시정지 / pageshow·focus·visibilitychange(표시) → 재개
  *  · AudioContext suspend + 마스터 게인 0 · 재개 시 게인 복원 · 사용자 음소거 설정 불변
  *  · 소리가 없는 게임(육목·투기장 베터·나선 시뮬레이터)은 건드리지 않음
@@ -91,8 +91,8 @@ hasAll(mt, [
 ], 'mit-blackjack');
 ok(!/handleBackgroundPause[^\n]*saveSettings|saveSettings[^\n]*handleBackgroundPause/.test(mt), 'mit-blackjack: 백그라운드 처리가 설정을 저장하지 않음');
 
-/* 펜토미노 (v2) */
-checkCommon('pentomino', 'pentomino/sound.js', 'pentomino/index.html', 2);
+/* 펜토미노 (v3 — 효과음 + BGM 스케줄러) */
+checkCommon('pentomino', 'pentomino/sound.js', 'pentomino/index.html', 3);
 var pn = read('pentomino/sound.js');
 hasAll(pn, [
   "root.document.addEventListener('visibilitychange', onVisibilityChange);",
@@ -100,11 +100,29 @@ hasAll(pn, [
   "root.addEventListener('blur', suspendAudio);", "root.addEventListener('focus'",
   "root.addEventListener('pointerdown', unlock, true);", "root.addEventListener('keydown', unlock, true);",
   'master.gain.setValueAtTime(0, ctx.currentTime)', 'master.gain.setValueAtTime(1, ctx.currentTime)',
-  'if (!enabled || !unlocked || !pageActive) return;', "if (ctx.state === 'running') ctx.suspend();",
+  'if (!sfxEnabled || !unlocked || !pageActive) return;', "if (ctx.state === 'running') ctx.suspend();",
   'isPageActive: function () { return pageActive; }', "if (root.document && root.document.hidden) return;",
-  "'pentomino.sound.v1'", 'select:', 'pick:', 'place:', 'invalid:', 'rotate:', 'flip:', 'undo:', 'hint:', 'drop:', 'clear:'
+  "'pentomino.sound.v1'", "'pentomino.sound.v2'",
+  'select:', 'pick:', 'place:', 'invalid:', 'rotate:', 'flip:', 'undo:', 'hint:', 'drop:', 'clear:', 'remove:', 'overlap:', 'star:'
 ], 'pentomino');
+/* BGM 자동 정지 배선: 백그라운드 진입 시 스케줄러 정지 + gain 0 + suspend, 복귀 시 켜 둔 경우에만 재시작 */
+hasAll(pn, [
+  'var BGM_BPM', 'BGM_MELODY', 'BGM_CHORDS', 'bgmPluck', 'bgmPad', 'scheduleBgmStep', 'scheduleBgm',
+  'function startBgm', 'function stopBgm', 'if (bgmTimer) { root.clearInterval(bgmTimer); bgmTimer = null; }',
+  'bgmTimer = root.setInterval(scheduleBgm, 100)',
+  'if (!was && bgmEnabled && pageActive) startBgm();',
+  'if (bgmEnabled && unlocked && pageActive) startBgm();',
+  'if (!ctx || !bgmEnabled || !unlocked || !pageActive) return;',
+  'if (sfxBus) sfxBus.gain.setValueAtTime(sfxEnabled ? 1 : 0, ctx.currentTime);',
+  'if (bgmBus) bgmBus.gain.setValueAtTime(bgmEnabled ? 1 : 0, ctx.currentTime);',
+  'isBgmRunning: isBgmRunning', 'isBgmOn: function', 'setBgm: setBgm', 'toggleBgm: toggleBgm'
+], 'pentomino BGM');
+ok(/function suspendAudio\(\) \{[\s\S]*?stopBgm\(\);[\s\S]*?master\.gain\.setValueAtTime\(0, ctx\.currentTime\);[\s\S]*?ctx\.suspend\(\);[\s\S]*?\}/.test(pn), 'pentomino: suspendAudio — BGM 스케줄러 정지 + master 0 + suspend');
+ok(/function resumeAudio\(\) \{[\s\S]*?master\.gain\.setValueAtTime\(1, ctx\.currentTime\);[\s\S]*?if \(bgmEnabled && unlocked && pageActive\) startBgm\(\);[\s\S]*?\}/.test(pn), 'pentomino: resumeAudio — master 1 복원 + 켜 둔 BGM 이면 스케줄러 재시작');
 ok(!/suspendAudio[^\n]*persist|pageActive[^\n]*persist\(/.test(pn), 'pentomino: 백그라운드 처리가 소리 설정을 저장하지 않음');
+ok(!/localStorage[^\n]*(bgmTimer|pageActive)/.test(pn), 'pentomino: BGM 재생 상태를 저장하지 않음');
+var pnHtml = read('pentomino/index.html');
+hasAll(pnHtml, ['id="levelsSfx"', 'id="levelsBgm"', 'id="menuSfx"', 'id="menuBgm"', 'id="btnRemove"', 'id="overlapLayer"'], 'pentomino v3 UI');
 
 /* 소리 없는 게임은 그대로 */
 ['index.html', 'script.js'].forEach(function (f) {

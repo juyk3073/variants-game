@@ -9,8 +9,13 @@
  *  · 빠진 조각(빈칸) 선택 v2: k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
  *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 max(w,h)/min(w,h) 최소 →
  *    밀도 최대 → 외곽 둘레 최소) 점수화한 상위 후보 중에서 (level, puzzleId) 시드로 결정적으로 고른다.
+ *  · 자유 배치 v3: 보드 경계 6×10 안에만 들어가면(clampToBoard) 겹침 여부와 무관하게 그대로 내려놓는다
+ *    (placeFree). 겹친 칸은 getOverlapCells / getPieceOverlapCells 가 알려 주고, 클리어(isComplete =
+ *    isValidBoardState)는 12조각이 모두 보드 안에 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만이다.
+ *    기존의 엄격한 canPlace / place 도 그대로 남아 있다(겹치면 불가).
+ *  · 별 v3: 레벨별 누적 클리어 횟수 → 5회★ 10회★★ 20회★★★ (starsForClears, 최대 3개).
  *
- *  브라우저: <script src="solutions.js?v=2"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
+ *  브라우저: <script src="solutions.js?v=3"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
  *  Node 테스트: require('./engine.js') + require('./solutions.js')
  */
 (function (root, factory) {
@@ -393,6 +398,75 @@
     return next;
   }
 
+  /* ── 자유 배치 (v3) ─────────────────────────────────────── */
+  /* clampToBoard: 조각이 6×10 보드 안에 온전히 들어오도록 (x,y)를 경계 안으로 당긴다.
+   *   방향이 없으면 null. 반환 { x, y, clamped } */
+  function clampToBoard(piece, o, x, y) {
+    var or = ORIENTATIONS[piece] && ORIENTATIONS[piece][o];
+    if (!or) return null;
+    var nx = Math.max(0, Math.min(COLS - or.w, Math.round(x)));
+    var ny = Math.max(0, Math.min(ROWS - or.h, Math.round(y)));
+    if (!isFinite(nx)) nx = 0;
+    if (!isFinite(ny)) ny = 0;
+    return { x: nx, y: ny, clamped: nx !== x || ny !== y };
+  }
+
+  /* placeFree: 겹침을 따지지 않고 보드 안(clamp)에 그대로 내려놓는다.
+   *   고정(잠금) 조각이거나 빠진 조각(puzzle.missing)이 아니면 null.
+   *   원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
+  function placeFree(puzzle, placements, piece, o, x, y) {
+    if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
+    if (puzzle) {
+      if (puzzle.missing && puzzle.missing.indexOf(piece) < 0) return null;
+      if (puzzle.locked) {
+        for (var i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === piece) return null;
+      }
+    }
+    var c = clampToBoard(piece, o, x, y);
+    if (!c) return null;
+    var next = clonePlacements(placements);
+    next[piece] = { o: o, x: c.x, y: c.y };
+    return next;
+  }
+
+  /* 칸별 점유 수 — 고정 조각 + 배치된 조각 전부. 보드 밖 배치는 무시. */
+  function coverageCounts(puzzle, placements) {
+    var cnt = new Array(CELLS), i, k;
+    for (i = 0; i < CELLS; i++) cnt[i] = 0;
+    if (puzzle && puzzle.locked) {
+      for (i = 0; i < puzzle.locked.length; i++) {
+        var lc = puzzle.locked[i].cells;
+        for (k = 0; k < lc.length; k++) if (lc[k] >= 0 && lc[k] < CELLS) cnt[lc[k]]++;
+      }
+    }
+    if (placements) {
+      for (var p in placements) {
+        if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+        var pl = placements[p];
+        var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
+        if (!cells) continue;
+        for (k = 0; k < cells.length; k++) cnt[cells[k]]++;
+      }
+    }
+    return cnt;
+  }
+
+  /* 겹친 칸 목록(오름차순) — 두 조각 이상이 같은 칸을 덮은 곳(고정↔사용자, 사용자↔사용자 모두) */
+  function getOverlapCells(puzzle, placements) {
+    var cnt = coverageCounts(puzzle, placements), out = [];
+    for (var i = 0; i < CELLS; i++) if (cnt[i] >= 2) out.push(i);
+    return out;
+  }
+
+  /* (piece,o,x,y)를 놓았을 때 다른 조각(고정 포함, 자기 자신 제외)과 겹칠 칸 목록 — 드래그 미리보기용 */
+  function getPieceOverlapCells(puzzle, placements, piece, o, x, y) {
+    var cells = cellsToBoard(piece, o, x, y);
+    if (!cells) return [];
+    var occ = occupancy(puzzle, placements, piece), out = [];
+    for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) out.push(cells[i]);
+    return out;
+  }
+
   function remove(placements, piece) {
     var next = clonePlacements(placements);
     delete next[piece];
@@ -405,36 +479,42 @@
     return n;
   }
 
-  /* isComplete: 빠진 조각을 전부 놓았고 60칸이 빈칸·겹침 없이 덮였는가 */
-  function isComplete(puzzle, placements) {
+  /* isValidBoardState: 빠진 조각을 전부 보드 안에 놓았고, 겹침 없이 60칸을 정확히 1칸씩 덮었는가 */
+  function isValidBoardState(puzzle, placements) {
     if (!puzzle) return false;
     if (placedCount(placements) !== puzzle.missing.length) return false;
-    var occ = occupancy(puzzle, placements, null);
-    for (var i = 0; i < CELLS; i++) if (!occ[i]) return false;
-    // 겹침 검사: 덮인 칸 수 합 = 5*(고정 + 배치) = 60
-    var covered = 5 * puzzle.locked.length;
-    for (var p in placements) if (Object.prototype.hasOwnProperty.call(placements, p)) covered += 5;
-    if (covered !== CELLS) return false;
-    // 배치가 서로 겹치지 않는지: 각 배치 칸이 모두 서로 다름을 확인
-    var seen = {};
-    for (var q in placements) {
-      if (!Object.prototype.hasOwnProperty.call(placements, q)) continue;
-      var pl = placements[q];
-      var cells = cellsToBoard(q, pl.o, pl.x, pl.y);
-      if (!cells) return false;
-      for (var k = 0; k < cells.length; k++) {
-        if (seen[cells[k]]) return false;
-        seen[cells[k]] = 1;
-      }
-      for (var m = 0; m < cells.length; m++) {
-        var lockedHit = false;
-        for (var li = 0; li < puzzle.locked.length; li++) {
-          if (puzzle.locked[li].cells.indexOf(cells[m]) >= 0) { lockedHit = true; break; }
-        }
-        if (lockedHit) return false;
+    var cnt = coverageCounts(puzzle, placements), i;
+    if (placements) {
+      for (var p in placements) {
+        if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+        var pl = placements[p];
+        if (!pl || !cellsToBoard(p, pl.o, pl.x, pl.y)) return false;   // 보드 밖 배치
       }
     }
+    for (i = 0; i < CELLS; i++) if (cnt[i] !== 1) return false;      // 빈칸 또는 겹침
     return true;
+  }
+
+  /* isComplete: 클리어 판정 — 12조각이 모두 보드 위에 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만 */
+  function isComplete(puzzle, placements) {
+    return isValidBoardState(puzzle, placements);
+  }
+
+  /* ── 별 (v3) — 레벨별 누적 클리어 횟수: 5회 ★ · 10회 ★★ · 20회 ★★★ (최대 3개) ── */
+  var STAR_THRESHOLDS = [5, 10, 20];
+  function starsForClears(count) {
+    var n = Math.floor(Number(count));
+    if (!isFinite(n) || n < STAR_THRESHOLDS[0]) return 0;
+    if (n >= STAR_THRESHOLDS[2]) return 3;
+    if (n >= STAR_THRESHOLDS[1]) return 2;
+    return 1;
+  }
+  /* 다음 별까지 필요한 누적 횟수 (이미 최대면 null) */
+  function nextStarThreshold(count) {
+    var n = Math.floor(Number(count));
+    if (!isFinite(n) || n < 0) n = 0;
+    for (var i = 0; i < STAR_THRESHOLDS.length; i++) if (n < STAR_THRESHOLDS[i]) return STAR_THRESHOLDS[i];
+    return null;
   }
 
   /* 트레이 초기 방향 맵 {piece: o} */
@@ -560,10 +640,19 @@
     occupancy: occupancy,
     canPlace: canPlace,
     place: place,
+    clampToBoard: clampToBoard,
+    placeFree: placeFree,
+    coverageCounts: coverageCounts,
+    getOverlapCells: getOverlapCells,
+    getPieceOverlapCells: getPieceOverlapCells,
     remove: remove,
     clonePlacements: clonePlacements,
     placedCount: placedCount,
+    isValidBoardState: isValidBoardState,
     isComplete: isComplete,
+    STAR_THRESHOLDS: STAR_THRESHOLDS,
+    starsForClears: starsForClears,
+    nextStarThreshold: nextStarThreshold,
     initialTrayOrients: initialTrayOrients,
     solutionCellsOf: solutionCellsOf,
     solutionPlacementOf: solutionPlacementOf,
