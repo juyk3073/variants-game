@@ -1,0 +1,437 @@
+/* 펜토미노 클래식 퍼즐 — 엔진 단위 테스트
+ * 실행: node tests/pentomino-engine.test.js
+ *
+ *  · 12 자유 펜토미노(F I L N P T U V W X Y Z): 각 5칸 · 서로 다른 모양 · 고유 방향 63가지
+ *    (F8 I2 L8 N8 P8 T4 U4 V4 W4 X1 Y8 Z4) · 회전 4회 항등 · 뒤집기 2회 항등
+ *  · 해답 모음 48개: 모두 6×10 60칸을 정확히 한 번씩 덮고, 12조각 각각이 실제 펜토미노 방향 배치인지
+ *  · 탐색기 검산: 6×10 타일링 전체 9356가지(= 2339 × 4 대칭) · 내장 48개 모두 전체 해답 집합에 속함
+ *  · 퍼즐 생성 Lv.1~Lv.12: 빠진 조각 수 = 레벨, 고정 조각·빈칸·해답 관계, 트레이 방향(해답 방향과 다름)
+ *  · 배치·겹침·완성 판정, 불변성, 되돌리기용 복사본
+ *  · 결정적 생성: (level, puzzleId) → 항상 같은 퍼즐 · 레벨별 기본 해답 12개 서로 다름 · 퍼즐 번호별 변화
+ *  · 정적 배선: index.html ?v=1 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
+ */
+'use strict';
+
+var fs = require('fs');
+var path = require('path');
+var BASE = path.join(__dirname, '..', 'docs', 'pentomino');
+var E = require(path.join(BASE, 'engine.js'));
+var SOL = require(path.join(BASE, 'solutions.js'));
+var html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+var js = fs.readFileSync(path.join(BASE, 'script.js'), 'utf8');
+var css = fs.readFileSync(path.join(BASE, 'style.css'), 'utf8');
+var snd = fs.readFileSync(path.join(BASE, 'sound.js'), 'utf8');
+var engSrc = fs.readFileSync(path.join(BASE, 'engine.js'), 'utf8');
+
+var pass = 0, fail = 0, failures = [];
+function ok(cond, label) {
+  if (cond) pass++;
+  else { fail++; failures.push(label); }
+}
+function eq(a, b, label) {
+  ok(a === b, label + ' (기대 ' + b + ', 실제 ' + a + ')');
+}
+function jeq(a, b, label) {
+  ok(JSON.stringify(a) === JSON.stringify(b), label);
+}
+function group(name) { console.log('\n' + name); }
+
+/* ─────────────────────────────────────────── 1. 조각 12종 */
+group('1. 12조각 · 63방향');
+eq(E.COLS, 6, '보드 가로 6열');
+eq(E.ROWS, 10, '보드 세로 10행');
+eq(E.CELLS, 60, '보드 60칸');
+eq(E.MAX_LEVEL, 12, '최고 레벨 12');
+eq(E.PIECES.join(''), 'FILNPTUVWXYZ', '조각 목록 12종 F I L N P T U V W X Y Z');
+
+var EXPECT_ORIENTS = { F: 8, I: 2, L: 8, N: 8, P: 8, T: 4, U: 4, V: 4, W: 4, X: 1, Y: 8, Z: 4 };
+var allKeys = {};
+var orientTotal = 0;
+
+function edgeConnected(cells) {
+  var seen = {}, stack = [cells[0]], set = {};
+  cells.forEach(function (c) { set[c[0] + ',' + c[1]] = 1; });
+  seen[cells[0][0] + ',' + cells[0][1]] = 1;
+  while (stack.length) {
+    var c = stack.pop();
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+      var k = (c[0] + d[0]) + ',' + (c[1] + d[1]);
+      if (set[k] && !seen[k]) { seen[k] = 1; stack.push([c[0] + d[0], c[1] + d[1]]); }
+    });
+  }
+  return Object.keys(seen).length === cells.length;
+}
+
+E.PIECES.forEach(function (p) {
+  var n = E.orientationCount(p);
+  eq(n, EXPECT_ORIENTS[p], p + ' 고유 방향 수');
+  orientTotal += n;
+  var seen = {};
+  for (var o = 0; o < n; o++) {
+    var or = E.orientation(p, o);
+    eq(or.cells.length, 5, p + '[' + o + '] 5칸');
+    var minX = 9, minY = 9, maxX = -1, maxY = -1, keys = {};
+    or.cells.forEach(function (c) {
+      minX = Math.min(minX, c[0]); minY = Math.min(minY, c[1]);
+      maxX = Math.max(maxX, c[0]); maxY = Math.max(maxY, c[1]);
+      keys[c[0] + ',' + c[1]] = 1;
+    });
+    eq(Object.keys(keys).length, 5, p + '[' + o + '] 칸 중복 없음');
+    ok(minX === 0 && minY === 0 && maxX === or.w - 1 && maxY === or.h - 1, p + '[' + o + '] 바운딩박스 정규화');
+    ok(edgeConnected(or.cells), p + '[' + o + '] 변으로 연결');
+    ok(!seen[or.key], p + ' 동형 방향 중복 없음 [' + o + ']');
+    seen[or.key] = 1;
+    ok(!allKeys[or.key], '다른 조각과 모양 중복 없음 ' + p + '[' + o + ']');
+    allKeys[or.key] = p;
+    ok(or.cells.every(function (c) { return c[0] >= 0 && c[1] >= 0 && c[0] < or.w && c[1] < or.h; }), p + '[' + o + '] 셀 범위');
+  }
+  /* 회전 4회 = 항등, 뒤집기 2회 = 항등 */
+  for (o = 0; o < n; o++) {
+    var r4 = o;
+    for (var k = 0; k < 4; k++) r4 = E.rotateOrientation(p, r4);
+    eq(r4, o, p + '[' + o + '] 회전 4회 항등');
+    var f2 = E.flipOrientation(p, E.flipOrientation(p, o));
+    eq(f2, o, p + '[' + o + '] 뒤집기 2회 항등');
+    ok(E.rotateOrientation(p, o) !== undefined, p + '[' + o + '] 회전 결과 존재');
+  }
+  /* 회전은 모든 방향에서 서로 다른 방향으로 가는 순환(치역 = 정의역) */
+  var img = {};
+  for (o = 0; o < n; o++) img[E.rotateOrientation(p, o)] = 1;
+  eq(Object.keys(img).length, n, p + ' 회전은 방향 집합의 순환');
+  if (p === 'F' || p === 'L' || p === 'Y') {
+    ok(E.flipOrientation(p, 0) !== 0, p + ' 비대칭 조각은 뒤집기가 모양을 바꿈');
+  }
+});
+eq(orientTotal, 63, '전체 고유 방향 63가지');
+eq(Object.keys(allKeys).length, 63, '63가지 모두 서로 다른 모양(12 자유 펜토미노)');
+eq(E.orientationCount('X'), 1, 'X 조각은 회전·뒤집기에 불변');
+eq(E.rotateOrientation('X', 0), 0, 'X 회전 = 그대로');
+eq(E.flipOrientation('X', 0), 0, 'X 뒤집기 = 그대로');
+
+/* cellsToBoard / placementForCells */
+jeq(E.cellsToBoard('I', 0, 1, 3), [19, 20, 21, 22, 23], 'I 가로 배치 칸 번호(1열 시작)');
+eq(E.cellsToBoard('I', 0, 1, 3).length, 5, '배치 칸 5개');
+ok(E.cellsToBoard('I', 0, 2, 3) === null, '가로 I 2열 시작은 보드 밖(2+5 > 6)');
+ok(E.cellsToBoard('I', 0, -1, 0) === null, '음수 좌표 거부');
+ok(E.cellsToBoard('I', 0, 1, 10) === null, '행이 넘치면 null');
+ok(E.cellsToBoard('I', 1, 5, 0) !== null, '세로 I 6열 시작 가능');
+ok(E.cellsToBoard('I', 1, 5, 6) === null, '세로 I 5행부터는 넘침(10행)');
+(function () {
+  var or = E.orientation('F', 0);
+  var cells = E.cellsToBoard('F', 0, 2, 3).slice().sort(function (a, b) { return a - b; });
+  var pl = E.placementForCells('F', cells);
+  ok(pl && pl.o === 0 && pl.x === 2 && pl.y === 3, 'placementForCells 역변환');
+  ok(or && E.placementForCells('F', [0, 1, 2, 3, 4]) === null, '펜토미노가 아닌 칸 집합은 null');
+  ok(E.placementForCells('F', [0, 1, 2, 3]) === null, '4칸은 null');
+})();
+
+/* ─────────────────────────────────────────── 2. 해답 모음 */
+group('2. 내장 해답 48개');
+eq(SOL.length, 48, '해답 48개');
+var sigSet = {};
+var bankOk = true;
+SOL.forEach(function (sol, idx) {
+  var keys = Object.keys(sol).sort();
+  if (keys.join('') !== E.PIECES.slice().sort().join('')) { bankOk = false; failures.push('해답 ' + idx + ' 조각 12개 아님'); }
+  var covered = {};
+  var sig = [];
+  E.PIECES.forEach(function (p) {
+    var c = sol[p];
+    if (!c || c.length !== 5) bankOk = false;
+    var uniq = {};
+    c.forEach(function (cell) {
+      if (cell < 0 || cell >= 60) bankOk = false;
+      if (uniq[cell] || covered[cell]) bankOk = false;
+      uniq[cell] = 1; covered[cell] = 1;
+    });
+    var pl = E.placementForCells(p, c);
+    if (!pl) { bankOk = false; failures.push('해답 ' + idx + ' ' + p + ' 형태 불일치'); return; }
+    var back = E.cellsToBoard(p, pl.o, pl.x, pl.y).slice().sort(function (a, b) { return a - b; });
+    var sorted = c.slice().sort(function (a, b) { return a - b; });
+    if (JSON.stringify(back) !== JSON.stringify(sorted)) { bankOk = false; failures.push('해답 ' + idx + ' ' + p + ' 역변환 불일치'); }
+    sig.push(p + ':' + sorted.join(','));
+  });
+  if (Object.keys(covered).length !== 60) { bankOk = false; failures.push('해답 ' + idx + ' 60칸 덮개 아님'); }
+  var sigStr = sig.join('|');
+  if (sigSet[sigStr]) { bankOk = false; failures.push('해답 ' + idx + ' 중복'); }
+  sigSet[sigStr] = idx;
+});
+ok(bankOk, '48개 해답 모두: 12조각 · 각 5칸 · 60칸 정확 덮개 · 실제 펜토미노 방향');
+eq(Object.keys(sigSet).length, 48, '48개 해답 모두 서로 다름');
+
+/* ─────────────────────────────────────────── 3. 탐색기 검산 */
+group('3. 탐색기 전체 해답 수 (9356 = 2339 × 4 대칭)');
+var solved = E.solveAll({ collect: true });
+eq(solved.count, 9356, '6×10 전체 타일링 수 9356');
+eq(solved.count, 2339 * 4, '대칭 4배 = 2339가지');
+eq(solved.solutions.length, 9356, '수집한 해답 수 일치');
+var solvedSigs = {};
+var firstFewOk = true;
+for (var si = 0; si < solved.solutions.length; si++) {
+  var s = solved.solutions[si];
+  var cov = {};
+  var sigParts = [];
+  E.PIECES.forEach(function (p) {
+    var c = s[p].slice().sort(function (a, b) { return a - b; });
+    c.forEach(function (cell) { cov[cell] = 1; });
+    if (!E.placementForCells(p, c)) firstFewOk = false;
+    sigParts.push(p + ':' + c.join(','));
+  });
+  if (Object.keys(cov).length !== 60) firstFewOk = false;
+  solvedSigs[sigParts.join('|')] = 1;
+}
+ok(firstFewOk, '탐색기 해답 전부 유효');
+var allInSolver = true;
+Object.keys(sigSet).forEach(function (sig) { if (!solvedSigs[sig]) allInSolver = false; });
+ok(allInSolver, '내장 해답 48개가 모두 실제 전체 해답 집합에 속함');
+var lim = E.solveAll({ limit: 5, collect: true });
+eq(lim.count, 5, 'limit 옵션 동작');
+var noCollect = { a: E.solveAll({ collect: false }).count };
+eq(noCollect.a, 9356, 'collect:false 도 같은 수');
+
+/* ─────────────────────────────────────────── 4. 퍼즐 생성 Lv.1~12 */
+group('4. 퍼즐 Lv.1 ~ Lv.12 (puzzleId 0)');
+function cellsOfPieces(list) {
+  var out = [];
+  list.forEach(function (x) { out = out.concat(x.cells); });
+  return out;
+}
+for (var lv = 1; lv <= 12; lv++) {
+  var pz = E.generatePuzzle(lv, 0, SOL);
+  eq(pz.level, lv, 'Lv.' + lv + ' level');
+  eq(pz.puzzleId, 0, 'Lv.' + lv + ' puzzleId');
+  eq(pz.key, 'L' + lv + 'P0', 'Lv.' + lv + ' key');
+  eq(pz.cols, 6, 'Lv.' + lv + ' cols 6');
+  eq(pz.rows, 10, 'Lv.' + lv + ' rows 10');
+  eq(pz.missing.length, lv, 'Lv.' + lv + ' 빠진 조각 수 = 레벨');
+  eq(pz.locked.length, 12 - lv, 'Lv.' + lv + ' 고정 조각 수 = 12 - 레벨');
+  eq(pz.tray.length, lv, 'Lv.' + lv + ' 트레이 조각 수 = 레벨');
+  eq(pz.holes.length, 5 * lv, 'Lv.' + lv + ' 빈칸 수 = 5 × 레벨');
+  eq(pz.solution.length, 12, 'Lv.' + lv + ' 해답 12조각');
+
+  /* 빠진 조각: 중복 없음 · PIECES 순서 · 트레이와 1:1 */
+  var missSet = {};
+  pz.missing.forEach(function (p, i) {
+    ok(!missSet[p], 'Lv.' + lv + ' 빠진 조각 중복 없음 ' + p);
+    missSet[p] = 1;
+    if (i > 0) ok(E.PIECES.indexOf(pz.missing[i - 1]) < E.PIECES.indexOf(p), 'Lv.' + lv + ' 빠진 조각 정렬 순서');
+  });
+  jeq(pz.tray.map(function (t) { return t.piece; }), pz.missing, 'Lv.' + lv + ' 트레이 = 빠진 조각');
+
+  /* 고정 조각 + 빈칸 = 60칸 정확 분할 */
+  var occ = {}, overlap = false;
+  pz.locked.forEach(function (lp) {
+    eq(lp.cells.length, 5, 'Lv.' + lv + ' 고정 ' + lp.piece + ' 5칸');
+    ok(!!E.placementForCells(lp.piece, lp.cells), 'Lv.' + lv + ' 고정 ' + lp.piece + ' 형태');
+    lp.cells.forEach(function (c) { if (occ[c]) overlap = true; occ[c] = 'L'; });
+  });
+  pz.holes.forEach(function (c) { if (occ[c]) overlap = true; occ[c] = 'H'; });
+  eq(Object.keys(occ).length, 60, 'Lv.' + lv + ' 고정 + 빈칸 = 60칸');
+  ok(!overlap, 'Lv.' + lv + ' 고정·빈칸 겹침 없음');
+
+  /* 고정 조각·빈칸은 해답의 부분집합과 정확히 일치 */
+  var solMap = {};
+  pz.solution.forEach(function (sp) { solMap[sp.piece] = sp.cells; });
+  var lockMatch = true, holeMatch = true;
+  pz.locked.forEach(function (lp) {
+    if (JSON.stringify(lp.cells) !== JSON.stringify(solMap[lp.piece].slice().sort(function (a, b) { return a - b; }))) lockMatch = false;
+  });
+  var holeFromSol = [];
+  pz.missing.forEach(function (p) { holeFromSol = holeFromSol.concat(solMap[p]); });
+  holeFromSol.sort(function (a, b) { return a - b; });
+  if (JSON.stringify(holeFromSol) !== JSON.stringify(pz.holes)) holeMatch = false;
+  ok(lockMatch, 'Lv.' + lv + ' 고정 조각 = 해답 그대로');
+  ok(holeMatch, 'Lv.' + lv + ' 빈칸 = 빠진 조각의 해답 칸');
+
+  /* 트레이 초기 방향: 해답 방향과 다름(방향이 2가지 이상인 조각) */
+  var trayOk = true;
+  pz.tray.forEach(function (t) {
+    var n = E.orientationCount(t.piece);
+    ok(t.o >= 0 && t.o < n, 'Lv.' + lv + ' 트레이 ' + t.piece + ' 방향 범위');
+    var sp = E.solutionPlacementOf(pz, t.piece);
+    if (!sp) trayOk = false;
+    if (n > 1 && sp && sp.o === t.o) trayOk = false;
+  });
+  ok(trayOk, 'Lv.' + lv + ' 트레이 방향은 해답 방향과 다름(가능한 조각)');
+
+  /* 해답대로 놓으면 완성 — 단계별 canPlace / isComplete */
+  var pls = {};
+  for (var mi = 0; mi < pz.missing.length; mi++) {
+    var p = pz.missing[mi];
+    var spc = E.solutionPlacementOf(pz, p);
+    ok(spc !== null, 'Lv.' + lv + ' ' + p + ' 해답 배치 존재');
+    ok(E.canPlace(pz, pls, p, spc.o, spc.x, spc.y), 'Lv.' + lv + ' ' + p + ' 해답 자리 canPlace');
+    var before = JSON.stringify(pls);
+    var next = E.place(pz, pls, p, spc.o, spc.x, spc.y);
+    ok(next !== null, 'Lv.' + lv + ' ' + p + ' place 성공');
+    eq(JSON.stringify(pls), before, 'Lv.' + lv + ' place 는 원본 placements 를 바꾸지 않음');
+    pls = next;
+    eq(E.placedCount(pls), mi + 1, 'Lv.' + lv + ' placedCount ' + (mi + 1));
+    eq(E.isComplete(pz, pls), mi === pz.missing.length - 1, 'Lv.' + lv + ' 완성 판정(' + (mi + 1) + '개)');
+  }
+  ok(E.isComplete(pz, pls), 'Lv.' + lv + ' 해답 배치로 완성');
+  var occFinal = E.occupancy(pz, pls, null);
+  ok(occFinal.every(function (v) { return v === 1; }), 'Lv.' + lv + ' 완성 시 60칸 모두 점유');
+
+  /* 하나 빼면 미완성 · 복사본 독립 */
+  var firstP = pz.missing[0];
+  var minus = E.remove(pls, firstP);
+  ok(!E.isComplete(pz, minus), 'Lv.' + lv + ' 한 조각 빼면 미완성');
+  eq(E.placedCount(minus), pz.missing.length - 1, 'Lv.' + lv + ' remove 후 개수');
+  eq(E.placedCount(pls), pz.missing.length, 'Lv.' + lv + ' remove 는 원본 불변');
+  var clone = E.clonePlacements(pls);
+  clone[firstP].x += 99;
+  ok(pls[firstP].x !== clone[firstP].x, 'Lv.' + lv + ' clonePlacements 독립');
+
+  /* 불가 배치: 보드 밖 · 고정 칸과 겹침 · 다른 조각과 겹침 */
+  ok(!E.canPlace(pz, {}, firstP, 0, 6, 0), 'Lv.' + lv + ' 6열 시작 불가');
+  ok(!E.canPlace(pz, {}, firstP, 0, -1, 0), 'Lv.' + lv + ' 음수 불가');
+  if (pz.locked.length) {
+    var lockedCell = pz.locked[0].cells[0];
+    var blocked = null;
+    outer:
+    for (var o = 0; o < E.orientationCount(firstP); o++) {
+      for (var y = 0; y < 10; y++) for (var x = 0; x < 6; x++) {
+        var cs2 = E.cellsToBoard(firstP, o, x, y);
+        if (cs2 && cs2.indexOf(lockedCell) >= 0) { blocked = { o: o, x: x, y: y }; break outer; }
+      }
+    }
+    ok(blocked !== null, 'Lv.' + lv + ' 고정 칸을 덮는 배치 존재');
+    if (blocked) ok(!E.canPlace(pz, {}, firstP, blocked.o, blocked.x, blocked.y), 'Lv.' + lv + ' 고정 칸과 겹치면 불가');
+  }
+  if (pz.missing.length >= 2) {
+    var secondP = pz.missing[1];
+    var sp0 = E.solutionPlacementOf(pz, firstP);
+    var pls1 = E.place(pz, {}, firstP, sp0.o, sp0.x, sp0.y);
+    ok(!E.canPlace(pz, pls1, secondP, sp0.o, sp0.x, sp0.y), 'Lv.' + lv + ' 다른 조각 자리와 겹치면 불가');
+    eq(E.place(pz, pls1, secondP, sp0.o, sp0.x, sp0.y), null, 'Lv.' + lv + ' 겹치는 place 는 null');
+    ok(E.canPlace(pz, pls1, firstP, sp0.o, sp0.x, sp0.y), 'Lv.' + lv + ' 자기 자신 자리는 다시 놓기 허용');
+  }
+}
+
+/* Lv.1 · Lv.12 성격 */
+(function () {
+  var p1 = E.generatePuzzle(1, 0, SOL);
+  eq(p1.locked.length, 11, 'Lv.1 고정 조각 11개');
+  eq(p1.holes.length, 5, 'Lv.1 빈칸 5칸');
+  eq(p1.missing.length, 1, 'Lv.1 빠진 조각 1개');
+  var p12 = E.generatePuzzle(12, 0, SOL);
+  eq(p12.locked.length, 0, 'Lv.12 고정 조각 0개(빈 보드)');
+  eq(p12.holes.length, 60, 'Lv.12 빈칸 60칸');
+  eq(p12.missing.length, 12, 'Lv.12 빠진 조각 12개');
+  jeq(p12.missing, E.PIECES, 'Lv.12 모든 조각이 빠짐');
+  /* 빈 Lv.12에서 아무 데나 놓기: (1,4)에 I 가로 */
+  ok(E.canPlace(p12, {}, 'I', 0, 1, 4), 'Lv.12 빈 보드 1열 시작 가능');
+  ok(!E.canPlace(p12, {}, 'I', 0, 2, 5), 'Lv.12 2열 시작은 가로 I 넘침');
+})();
+
+/* ─────────────────────────────────────────── 5. 결정성 · 다양성 */
+group('5. 결정적 생성 · 퍼즐 번호별 다양성');
+(function () {
+  var allSame = true;
+  for (var lv = 1; lv <= 12; lv++) {
+    for (var pid = 0; pid <= 5; pid++) {
+      var a = E.generatePuzzle(lv, pid, SOL);
+      var b = E.generatePuzzle(lv, pid, SOL);
+      if (JSON.stringify(a) !== JSON.stringify(b)) { allSame = false; failures.push('결정성 L' + lv + 'P' + pid); }
+      if (a.key !== 'L' + lv + 'P' + pid) allSame = false;
+    }
+  }
+  ok(allSame, '(level, puzzleId) → 항상 같은 퍼즐');
+  eq(E.hashSeed(3, 0), E.hashSeed(3, 0), 'hashSeed 결정적');
+  ok(E.hashSeed(3, 0) !== E.hashSeed(3, 1), 'hashSeed 는 puzzleId 별로 다름');
+  ok(!/Math\.random|Date\.now|new Date/.test(engSrc), 'engine.js 에 비결정적 난수·시각 없음');
+  ok(!/Math\.random|Date\.now|new Date/.test(js), 'script.js 에 비결정적 난수 없음');
+
+  /* 레벨별 기본 해답 12개가 서로 다름 (puzzleId 0, 1, 2, 3 모두) */
+  for (pid = 0; pid < 4; pid++) {
+    var seen = {};
+    for (lv = 1; lv <= 12; lv++) {
+      var pz = E.generatePuzzle(lv, pid, SOL);
+      ok(!seen[pz.solutionIndex], 'puzzleId ' + pid + ' Lv.' + lv + ' 해답 중복 없음');
+      seen[pz.solutionIndex] = 1;
+    }
+  }
+  /* 같은 레벨에서 퍼즐 번호를 바꾸면 해답이 달라짐 */
+  for (lv = 1; lv <= 12; lv++) {
+    ok(E.generatePuzzle(lv, 0, SOL).solutionIndex !== E.generatePuzzle(lv, 1, SOL).solutionIndex, 'Lv.' + lv + ' 퍼즐 1·2 해답 다름');
+  }
+  /* 같은 레벨에서 퍼즐 번호별 빠진 조각 조합이 달라짐 (Lv.5, 10개 번호) */
+  var combos = {};
+  for (pid = 0; pid < 10; pid++) combos[E.generatePuzzle(5, pid, SOL).missing.join('')] = 1;
+  ok(Object.keys(combos).length >= 5, 'Lv.5 퍼즐 번호별 빠진 조각 조합 다양 (10개 중 ' + Object.keys(combos).length + '가지)');
+  /* 음수 puzzleId / 범위 밖 level 보정 */
+  ok(E.generatePuzzle(-3, -1, SOL).level === 1, 'level 최소 1 보정');
+  ok(E.generatePuzzle(99, 0, SOL).level === 12, 'level 최대 12 보정');
+  ok(E.generatePuzzle(1, -1, SOL).puzzleId === -1, 'puzzleId 음수 유지');
+
+  /* 해답 모음 없이 호출하면 오류 */
+  var threw = false;
+  try { E.generatePuzzle(1, 0, []); } catch (e) { threw = true; }
+  ok(threw, '해답 모음 없으면 generatePuzzle 오류');
+})();
+
+/* ─────────────────────────────────────────── 6. 정적 배선 (HTML · JS · CSS · 소리) */
+group('6. 정적 배선');
+ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
+ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
+ok(html.indexOf('style.css?v=1') >= 0, 'style.css ?v=1');
+ok(html.indexOf('solutions.js?v=1') >= 0, 'solutions.js ?v=1');
+ok(html.indexOf('engine.js?v=1') >= 0, 'engine.js ?v=1');
+ok(html.indexOf('sound.js?v=1') >= 0, 'sound.js ?v=1');
+ok(html.indexOf('script.js?v=1') >= 0, 'script.js ?v=1');
+['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
+  'btnRotate', 'btnFlip', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
+  'clearNext', 'clearOther', 'clearLevels', 'menuSheet', 'menuReset', 'menuOther', 'menuSound', 'menuLevels',
+  'helpSheet', 'helpClose', 'timer', 'toast'].forEach(function (id) {
+  ok(html.indexOf('id="' + id + '"') >= 0, 'index.html #' + id);
+});
+ok(!/https?:\/\//.test(html), 'index.html 외부 리소스(CDN·폰트) 없음');
+ok(!/firebase/i.test(js) && !/firebase/i.test(html), 'v1은 솔로 전용 — Firebase 미연결');
+
+/* 공개 상태 (향후 온라인 대전 연동) */
+ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
+['getState: getState', 'getPuzzle: function', 'createPuzzle: function', 'startLevel: startLevel', 'getSave: function'].forEach(function (s) {
+  ok(js.indexOf(s) >= 0, 'PentominoGame API: ' + s);
+});
+['placedCount:', 'totalToPlace:', 'elapsedMs:', 'timerRunning:', 'puzzleId: puzzleId', 'puzzleKey:', 'remainingPieces:', 'hintsUsed:', 'cleared:'].forEach(function (s) {
+  ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
+});
+ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
+ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
+ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
+ok(js.indexOf('PentominoEngine') >= 0 && js.indexOf('PENTOMINO_SOLUTIONS') >= 0, 'engine · solutions 사용');
+ok(js.indexOf('visibilitychange') >= 0, 'script.js visibilitychange 타이머 동기화');
+ok(!/fetch\(|XMLHttpRequest/.test(js), '네트워크 호출 없음');
+
+/* 소리 자동 정지 (2026-12-25 전체 게임 공통 규칙) */
+['visibilitychange', 'pagehide', 'pageshow', 'blur', 'focus', 'suspend', 'resume'].forEach(function (s) {
+  ok(snd.indexOf(s) >= 0, 'sound.js ' + s);
+});
+['master.gain.setValueAtTime(0, ctx.currentTime)', 'master.gain.setValueAtTime(1, ctx.currentTime)',
+  'if (!enabled || !unlocked || !pageActive) return;', "root.document.addEventListener('visibilitychange', onVisibilityChange);",
+  "root.addEventListener('pagehide', suspendAudio);", "root.addEventListener('blur', suspendAudio);",
+  "root.addEventListener('pointerdown', unlock, true);", "'pentomino.sound.v1'",
+  'select:', 'pick:', 'place:', 'invalid:', 'rotate:', 'flip:', 'undo:', 'hint:', 'drop:', 'clear:'].forEach(function (s) {
+  ok(snd.indexOf(s) >= 0, 'sound.js ' + s);
+});
+ok(!/localStorage[^\n]*pageActive|pageActive[^\n]*localStorage/.test(snd), '소리 자동 정지는 사용자 음소거 설정을 저장하지 않음');
+ok(js.indexOf('PentominoSound') >= 0 && js.indexOf("Snd.play('place')") >= 0 && js.indexOf("Snd.play('clear')") >= 0, 'script.js 효과음 호출');
+
+/* CSS 팔레트 12색 · 잠금 스타일 */
+E.PIECES.forEach(function (p) {
+  ok(css.indexOf('.piece[data-piece="' + p + '"] { --c: #') >= 0, 'CSS 팔레트 ' + p);
+});
+['.piece.locked', '.clamp-placeholder', '.piece.snap.ok', '.piece.snap.bad', '.piece.hint', '.drag-layer',
+  '.board.clearing', '.tray-slot.selected', '.clear-card', '.sheet'].forEach(function (s) {
+  if (s === '.clamp-placeholder') return;
+  ok(css.indexOf(s) >= 0, 'CSS ' + s);
+});
+
+/* ─────────────────────────────────────────── 요약 */
+console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — 통과 ' + pass + ' / 실패 ' + fail);
+if (fail) {
+  console.log('\n실패 목록:');
+  failures.slice(0, 40).forEach(function (f) { console.log(' - ' + f); });
+  process.exit(1);
+}

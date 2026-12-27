@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1e1c18">
+<title>펜토미노 — 클래식 퍼즐</title>
+<meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 가로 6 × 세로 10 보드를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1~Lv.12).">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<!-- 공용 SVG defs (조각 광택 그라디언트 · 고정 조각 빗금 무늬) -->
+<svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="glossGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".34"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#000000" stop-opacity=".14"/>
+    </linearGradient>
+    <pattern id="hatchPat" width=".36" height=".36" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2=".36" stroke="#5c4526" stroke-opacity=".30" stroke-width=".09"/>
+    </pattern>
+  </defs>
+</svg>
+
+<main class="app" id="app">
+
+  <!-- ══════════ 레벨 선택 ══════════ -->
+  <section class="screen levels" id="screenLevels" aria-label="레벨 선택">
+    <div class="levels-wrap">
+      <header class="hero">
+        <div class="hero-mark" id="heroMark" aria-hidden="true"></div>
+        <h1>펜토미노</h1>
+        <p class="hero-sub">빠진 조각 수가 레벨 · 6×10 클래식</p>
+      </header>
+      <div class="level-grid" id="levelGrid" role="group" aria-label="레벨"></div>
+      <footer class="levels-foot">
+        <button type="button" class="ghost-chip" id="btnHowto">도움말</button>
+        <button type="button" class="ghost-chip" id="levelsSound" aria-label="소리 켜기/끄기">♪ 소리 켜짐</button>
+      </footer>
+      <p class="levels-note">12조각 · 6×10 · 60칸<br>12조각이 모두 빠지면 Lv.12 — 빈 보드에서 시작하는 클래식</p>
+    </div>
+  </section>
+
+  <!-- ══════════ 게임 ══════════ -->
+  <section class="screen game" id="screenGame" hidden aria-label="퍼즐">
+    <header class="topbar">
+      <button type="button" class="icon-btn" id="btnBack" aria-label="레벨 선택으로 돌아가기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="tb-mid">
+        <span class="lv-badge">Lv.<b id="lvNum">1</b></span>
+        <span class="tb-sub" id="tbSub" aria-live="polite"><b id="tbPlaced">0</b>/<span id="tbTotal">1</span></span>
+      </div>
+      <span class="timer" id="timer" aria-label="걸린 시간">0:00</span>
+      <button type="button" class="icon-btn" id="btnMenu" aria-label="메뉴">
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+      </button>
+    </header>
+
+    <div class="stage" id="stage">
+      <div class="board" id="board">
+        <div class="piece-layer" id="pieceLayer"></div>
+      </div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="controls" id="controls">
+      <button type="button" class="ctl" id="btnRotate" aria-label="시계 방향 90도 회전">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4.5V9h-4.5"/></svg>
+        <span>회전</span>
+      </button>
+      <button type="button" class="ctl" id="btnFlip" aria-label="좌우 뒤집기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18"/><path class="fill" d="M8.5 7.5L4 12l4.5 4.5z"/><path class="fill" d="M15.5 7.5L20 12l-4.5 4.5z"/></svg>
+        <span>뒤집기</span>
+      </button>
+      <button type="button" class="ctl" id="btnUndo" aria-label="되돌리기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+        <span>되돌리기</span>
+      </button>
+      <button type="button" class="ctl" id="btnHint" aria-label="힌트 보기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 18h5"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.7 10.7c.6.5 1.1 1.3 1.2 2.3h5c.1-1 .6-1.8 1.2-2.3A6 6 0 0 0 12 3z"/></svg>
+        <span>힌트</span>
+      </button>
+    </div>
+
+    <div class="tray" id="tray" aria-label="남은 조각">
+      <div class="tray-inner" id="trayInner"></div>
+    </div>
+  </section>
+
+  <!-- 드래그 중인 조각 (화면 위를 따라다님) -->
+  <div class="drag-layer" id="dragLayer" aria-hidden="true" hidden></div>
+
+  <!-- ══════════ 완성 오버레이 ══════════ -->
+  <div class="overlay" id="clearOverlay" hidden>
+    <div class="clear-card" role="dialog" aria-modal="true" aria-labelledby="clearTitle">
+      <div class="clear-badge" id="clearBadge" hidden>새 기록</div>
+      <h2 id="clearTitle">완성!</h2>
+      <p class="clear-sub" id="clearSub">Lv.1 · 1조각</p>
+      <div class="clear-stats">
+        <div class="stat"><span>걸린 시간</span><b id="clearTime">0:00</b></div>
+        <div class="stat"><span>힌트</span><b id="clearHints">0</b></div>
+        <div class="stat"><span>최고 기록</span><b id="clearBest">0:00</b></div>
+      </div>
+      <div class="clear-actions">
+        <button id="clearNext" class="btn primary" type="button">다음 레벨</button>
+        <button id="clearOther" class="btn" type="button">다른 퍼즐</button>
+        <button id="clearLevels" class="btn ghost" type="button">레벨 목록</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════ 메뉴 시트 ══════════ -->
+  <div class="sheet-backdrop" id="menuSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="메뉴">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-title" id="menuTitle">Lv.1 · 퍼즐 1</div>
+      <button id="menuReset" class="sheet-row" type="button">다시 풀기</button>
+      <button id="menuOther" class="sheet-row" type="button">다른 퍼즐</button>
+      <button id="menuHelp" class="sheet-row" type="button">도움말</button>
+      <button id="menuSound" class="sheet-row" type="button">♪ 소리 켜짐</button>
+      <button id="menuLevels" class="sheet-row" type="button">레벨 목록</button>
+    </div>
+  </div>
+
+  <!-- ══════════ 도움말 시트 ══════════ -->
+  <div class="sheet-backdrop" id="helpSheet" hidden>
+    <div class="sheet help" role="dialog" aria-modal="true" aria-label="도움말">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-title">도움말</div>
+      <ul class="help-list">
+        <li>12개의 펜토미노 조각을 <b>6×10</b> 보드에 빈칸 없이 채우면 완성입니다.</li>
+        <li><b>레벨 = 빠진 조각 수</b> — Lv.1은 1조각, Lv.12는 조각이 하나도 없는 빈 보드입니다.</li>
+        <li>트레이 조각을 <b>탭</b>해 고르고 <b>회전 · 뒤집기</b>로 방향을 맞춘 뒤, 보드로 <b>끌어</b> 놓으세요.</li>
+        <li>보드에 놓은 조각은 <b>탭</b>하면 트레이로 돌아오고, <b>끌어</b> 옮길 수도 있습니다.</li>
+        <li>회색 빗금 조각은 처음부터 고정된 조각이라 옮길 수 없습니다.</li>
+        <li>키보드: <b>R</b> 회전 · <b>F</b> 뒤집기 · <b>U</b> 되돌리기 · <b>H</b> 힌트</li>
+      </ul>
+      <button id="helpClose" class="btn primary" type="button">닫기</button>
+    </div>
+  </div>
+
+</main>
+
+<script src="solutions.js?v=1"></script>
+<script src="engine.js?v=1"></script>
+<script src="sound.js?v=1"></script>
+<script src="script.js?v=1"></script>
+</body>
+</html>
