@@ -1,5 +1,9 @@
 /* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관)
  *
+ *  · 보드 히트 테스트 v6: pickPieceAtCell(state, col, row) — 조각 svg/div 의 직사각형 바운딩 박스가 아니라
+ *    그 조각이 실제로 덮은 5칸(셀 좌표)에 (col,row)가 정확히 포함될 때만 그 조각을 돌려준다.
+ *    우선순위: 위 층(floating) 조각(렌더 역순 = PIECES 뒤쪽 우선) → 바닥(placed) 조각(렌더 역순) → null(빈칸·고정·보드 밖).
+ *
  *  · 보드: 가로 6열(COLS) × 세로 10행(ROWS) = 60칸. 칸 번호 = 행*6 + 열 (0~59).
  *  · 12조각 자유 펜토미노(F I L N P T U V W X Y Z) — 회전·뒤집기 고유 모양 63가지.
  *  · 레벨 = 빠진 조각 수(Lv.1~Lv.12). Lv.k 는 검증된 완전 해답 하나에서 조각 k개를 빼고
@@ -27,7 +31,7 @@
  *    상하반전 4대칭 중 사전순 최소(canonicalSolutionKey)를 정규화 키로 쓴다. 6×10 타일링 9356 = 2339 × 4 대칭.
  *  · 다음 퍼즐(v5.1): nextPuzzleIdOnClear — 클리어한 퍼즐의 다음 번호 (현재 + 1) % 해답 수 (순환).
  *
- *  브라우저: <script src="solutions.js?v=5"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
+ *  브라우저: <script src="solutions.js?v=6"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
  *  Node 테스트: require('./engine.js') + require('./solutions.js')
  */
 (function (root, factory) {
@@ -587,6 +591,47 @@
     return next;
   }
 
+  /* ── 보드 히트 테스트 (v6) ───────────────────────────────
+   * pickPieceAtCell(state, col, row) → 조각 글자 또는 null (순수 함수).
+   *   state = { puzzle, placements } · col, row 는 0부터 (열, 행).
+   *   정확한 그리드 셀 판정 — 조각 svg/div 의 직사각형 바운딩 박스를 쓰지 않고
+   *   그 조각이 실제로 덮은 5칸(cellsToBoard)에 (col,row)가 포함될 때만 그 조각이다.
+   *   우선순위:
+   *     1) 위 층(floating) 조각 중 그 칸을 실제로 덮은 조각 — 렌더 역순(PIECES 뒤쪽 = 나중에 그려져 위)
+   *     2) 바닥(placed) 조각 중 그 칸을 실제로 덮은 조각 — 렌더 역순
+   *     3) 그 외(빈칸 · 고정 빗금 조각 · 보드 밖) → null
+   *   렌더 순서(script.js renderBoardPieces)는 PIECES 순(F→Z)으로 append 하고 z-index 는
+   *   floating 6 · placed 2 · locked 1 이므로, 같은 층에서는 PIECES 뒤쪽이 시각적으로 위다. */
+  function pickPieceAtCell(state, col, row) {
+    if (!state || !state.puzzle) return null;
+    var placements = state.placements;
+    if (!placements || typeof placements !== 'object') return null;
+    var nx = Number(col), ny = Number(row);
+    if (!isFinite(nx) || !isFinite(ny)) return null;
+    var c = Math.floor(nx), r = Math.floor(ny);
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
+    var cell = r * COLS + c;
+    var puzzle = state.puzzle;
+    var floating = [], placed = [], i, k;
+    for (i = PIECES.length - 1; i >= 0; i--) {
+      var p = PIECES[i];
+      var pl = placements[p];
+      if (!pl) continue;
+      if (isFloating(puzzle, placements, p)) floating.push(p);
+      else placed.push(p);
+    }
+    for (var layer = 0; layer < 2; layer++) {
+      var list = layer === 0 ? floating : placed;
+      for (i = 0; i < list.length; i++) {
+        var piece = list[i], pp = placements[piece];
+        var cells = cellsToBoard(piece, pp.o, pp.x, pp.y);
+        if (!cells) continue;
+        for (k = 0; k < cells.length; k++) if (cells[k] === cell) return piece;
+      }
+    }
+    return null;
+  }
+
   /* isComplete (v5): 클리어 판정 — 12조각이 모두 바닥에(floating 0) 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만 */
   function isComplete(puzzle, placements) {
     if (!puzzle) return false;
@@ -903,6 +948,7 @@
     settleFloating: settleFloating,
     placeAny: placeAny,
     removeSettled: removeSettled,
+    pickPieceAtCell: pickPieceAtCell,
     rotate180BoardString: rotate180BoardString,
     flipLRBoardString: flipLRBoardString,
     flipUDBoardString: flipUDBoardString,

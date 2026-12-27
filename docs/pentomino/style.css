@@ -1,5 +1,6 @@
-/* 펜토미노 — style.css v5
+/* 펜토미노 — style.css v6
  * 담백한 나무 보드게임 톤(어두운 호두 배경 + 단풍색 보드 + 12조각 색 구분)
+ * v6: 보드 안 조각 pointer-events: none(보드 전체 pointerdown → 정확한 그리드 셀 히트 테스트) · floating 확대 1.02
  * v5: 위에 얹힌 조각(floating) 입체 그림자·살짝 확대·밝은 테두리 · 선택/재탭 회전 · Lv.12 해답 도감 · 레벨별 별 기준 카드
  * v3: 고정 조각 뚜렷한 빗금 · 선택 보드 조각 · 5버튼 컨트롤 · 별 3칸
  * 모바일 세로 320~390px 기준, 고정 높이(100dvh) 레이아웃 (스크롤 없음) */
@@ -264,7 +265,7 @@ html, body {
 
 /* ── 조각 SVG ── */
 .piece { overflow: visible; display: block; }
-.piece-layer .piece { position: absolute; }
+.piece-layer .piece { position: absolute; pointer-events: none; }   /* v6: 조각 svg 바운딩 박스가 클릭/터치를 가로채지 않도록 — 보드 pointerdown 이 hitTestBoardPiece 만 통과시킨다 */
 .piece .shape {
   fill: var(--c);
   stroke: rgba(0, 0, 0, .24); stroke-width: .035; stroke-linejoin: round;
@@ -287,10 +288,10 @@ html, body {
 }
 .piece.placed.selected .shape { stroke: #ffd766; stroke-width: .085; }
 
-/* v5: 위에 얹힌 조각(floating) — 높은 z-index · 입체 그림자 · 살짝 확대 · 밝은 테두리 */
+/* v5: 위에 얹힌 조각(floating) — 높은 z-index · 입체 그림자 · 살짝 확대 · 밝은 테두리 (v6: 확대 1.02 — 히트 영역은 정확한 그리드 셀) */
 .piece.placed.floating {
   z-index: 6;
-  scale: 1.04;
+  scale: 1.02;
   filter: drop-shadow(0 5px 3.5px rgba(24, 14, 4, .58)) drop-shadow(0 1px 1px rgba(24, 14, 4, .5));
 }
 .piece.placed.floating .shape { stroke: #fff4d6; stroke-width: .07; }

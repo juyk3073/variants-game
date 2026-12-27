@@ -1,5 +1,14 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v5)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v6)
  *  · 레벨 선택(12개) → 퍼즐 화면(보드 6×10 + 컨트롤 5개 + 트레이)
+ *  · v6 히트 테스트: 보드 위 조각은 DOM pointer-events: none — 보드 전체 pointerdown 좌표 (clientX, clientY)를
+ *          boardCellFromPoint 로 (col,row) 로 바꿔 hitTestBoardPiece → engine.pickPieceAtCell(정확한 5칸 점유 셀 판정).
+ *          조각 svg/div 의 직사각형 바운딩 박스(빈 모서리·scale 확대 영역)는 더 이상 클릭/터치를 가로채지 않는다.
+ *          우선순위: floating(위 층) → placed(바닥) → null(빈칸·고정 빗금·보드 밖). 트레이 조각도 실제 점유 칸 판정.
+ *  · v6 선택 기반 조작: 드래그(이동)는 이미 selected 된 조각 위에서 시작한 터치에서만 허용.
+ *          선택되지 않은 조각(또는 빈 곳) 위에서 좌→우 스와이프(Δx≥48px, |Δx|>|Δy|×1.4) → 그 조각은 건드리지 않고
+ *          현재 선택된 조각만 좌우 뒤집기. 짧은 탭(이동 < 10px) → 그 조각으로 선택 전환(회전 없음).
+ *          선택된 조각을 다시 탭 → 90° 회전, 선택된 조각을 끌면 이동(보드↔트레이).
+ *          (v5 이전: 선택 안 된 조각도 누르면 바로 집혀 드래그되면서 스와이프 뒤집기 시 다른 조각이 꺼내지던 버그 수정)
  *  · v5 위에 얹기: 보드 안 어디에 놓아도 트레이로 돌아가지 않는다(engine.placeAny).
  *          고정 조각·다른 조각과 겹치면 위 층(floating)에 얹히고(z-index·입체 그림자·scale 1.04·밝은 테두리),
  *          겹침이 없으면 바닥(placed)에 쏙 들어간다. 얹힌 조각은 항상 먼저 집힌다(DOM 뒤·z-index 높음).
@@ -22,7 +31,8 @@
   var Snd = window.PentominoSound;
 
   var SAVE_KEY = 'pentomino.save.v1';
-  var TAP_DIST = 7;
+  var TAP_DIST = 7;          // 선택된 조각 드래그 시작 최소 이동 px
+  var TAP_MAX_DIST = 10;     // v6: 짧은 탭(선택 전환)으로 인정하는 최대 이동 px — 이보다 움직이면 선택 안 바뀜
   var DRAG_LIFT_RATIO = 1.15;
   var ANIM_MS = 180;         // 회전·뒤집기 전환 시간 (CSS cubic-bezier(0.22, 1, 0.36, 1))
   var ANIM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -260,6 +270,52 @@
     return { minX: minX, minY: minY, w: maxX - minX + 1, h: maxY - minY + 1, rel: rel };
   }
 
+  /* ── 보드 히트 테스트 (v6) ─────────────────────────────
+   * 보드 안 조각 DOM 은 CSS `.piece-layer .piece { pointer-events: none; }` 이라 이벤트를 받지 않는다.
+   * 보드 전체(보드 밖 포함 화면 Game)의 pointerdown 좌표를 그대로 받아, boardEl 의 getBoundingClientRect()
+   * 기준 정확한 그리드 칸 (col,row) 을 구하고 engine.pickPieceAtCell 로 실제 5칸 점유 셀 판정만 한다. */
+  function boardCellFromPoint(clientX, clientY) {
+    if (!board) return null;
+    var r = board.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    var x = clientX - r.left, y = clientY - r.top;
+    if (x < 0 || y < 0 || x >= r.width || y >= r.height) return null;
+    var col = Math.floor(x / (r.width / E.COLS));
+    var row = Math.floor(y / (r.height / E.ROWS));
+    if (col < 0 || col >= E.COLS || row < 0 || row >= E.ROWS) return null;
+    return { col: col, row: row };
+  }
+
+  /* 보드 위 (clientX, clientY) 에 실제로 놓인 조각 — floating 우선 · placed 다음 · 빈칸/고정/보드 밖은 null */
+  function hitTestBoardPiece(clientX, clientY) {
+    if (!puzzle) return null;
+    var rc = boardCellFromPoint(clientX, clientY);
+    if (!rc) return null;
+    return E.pickPieceAtCell({ puzzle: puzzle, placements: placements }, rc.col, rc.row);
+  }
+
+  /* 트레이 슬롯 위 점이 그 조각의 실제 점유 칸인가 — svg 바운딩 박스의 빈 모서리는 조각이 아니다.
+   * 슬롯 여백(버튼 패딩)은 조각 버튼 영역이므로 인정한다. */
+  function hitTestTraySlot(slot, clientX, clientY) {
+    if (!slot) return null;
+    var piece = slot.getAttribute('data-piece');
+    if (!piece || placements[piece]) return null;
+    var or = E.orientation(piece, trayO[piece]);
+    if (!or) return null;
+    var svg = slot.querySelector('svg');
+    if (!svg) return piece;
+    var r = measurePieceEl(svg);
+    if (!r || !r.width || !r.height) return piece;
+    var x = clientX - r.left, y = clientY - r.top;
+    if (x < 0 || y < 0 || x >= r.width || y >= r.height) return piece;   // 슬롯 여백 → 조각 버튼으로 인정
+    var col = Math.floor(x / (r.width / or.w));
+    var row = Math.floor(y / (r.height / or.h));
+    for (var i = 0; i < or.cells.length; i++) {
+      if (or.cells[i][0] === col && or.cells[i][1] === row) return piece;
+    }
+    return null;   // svg 직사각형 안의 빈 모서리 → 조각 아님
+  }
+
   /* ── 보드 · 트레이 렌더 ──────────────────────────────── */
   function waveDelay(bb) {
     var d = (bb.minX + (E.ROWS - 1 - bb.minY)) * 26;
@@ -387,7 +443,7 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 5,
+      version: 6,
       screen: screen,
       level: level,
       puzzleId: puzzleId,
@@ -995,6 +1051,10 @@
   }
 
   /* ── 드래그 앤 드롭 (포인터 이벤트) ──────────────────── */
+  /* v6 선택 기반 조작:
+   *   ① selected === 그 조각 위에서 시작한 터치 → 드래그 후보(움직이면 이동, 안 움직이면 탭=회전).
+   *   ② 빈 곳 · 다른(비선택) 조각 위에서 시작한 터치 → 절대 집지 않는다.
+   *      좌→우 스와이프면 현재 선택된 조각만 뒤집기, 짧은 탭(<10px)이면 그 조각으로 선택 전환. */
   function onPointerDown(e) {
     if (screen !== 'game' || cleared || !puzzle) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1003,51 +1063,75 @@
     var t = e.target;
     if (!t || !t.closest) return;
     var slot = t.closest('.tray-slot');
-    var placedEl = t.closest('.piece.placed');
-    if (!slot && !placedEl) {
-      /* v5: 조각이 아닌 화면 빈 영역 — 선택된 조각이 있으면 왼쪽→오른쪽 스와이프 뒤집기 추적 */
-      if (!selected) return;
-      if (t.closest('button, .ctl, .sheet-backdrop, .overlay, .coll-card, .clear-card')) return;
-      swipe = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, fired: false };
-      window.addEventListener('pointermove', onSwipeMove, { passive: false });
-      window.addEventListener('pointerup', onSwipeUp);
-      window.addEventListener('pointercancel', onSwipeCancel);
+    var hit = null;          // { piece, source: 'board' | 'tray' } — 실제 점유 셀 판정으로 맞은 조각
+    var onTrayArea = false;
+    if (slot) {
+      onTrayArea = true;
+      var tp = hitTestTraySlot(slot, e.clientX, e.clientY);
+      if (tp) hit = { piece: tp, source: 'tray' };
+    } else {
+      var bp = hitTestBoardPiece(e.clientX, e.clientY);
+      if (bp) hit = { piece: bp, source: 'board' };
+    }
+
+    /* ① 선택된 조각 위에서 시작한 터치만 드래그(이동) 후보 */
+    if (hit && hit.piece === selected) {
+      Snd.unlock();
+      if (hit.source === 'tray') {
+        var piece = hit.piece;
+        var sRect = measurePieceEl(slot.querySelector('svg')) || slot.querySelector('svg').getBoundingClientRect();
+        var scale = cs / tcs;
+        drag = {
+          piece: piece, source: 'tray', o: trayO[piece],
+          pointerId: e.pointerId, pointerType: e.pointerType,
+          startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
+          grabX: (e.clientX - sRect.left) * scale, grabY: (e.clientY - sRect.top) * scale,
+          moved: false, target: null, valid: false, overBoard: false, center: null,
+          lift: e.pointerType === 'touch' ? Math.round(cs * DRAG_LIFT_RATIO) : 0,
+          slotEl: slot, orig: null, svg: null
+        };
+      } else {
+        var pp = hit.piece;
+        var pl = placements[pp];
+        if (!pl) return;
+        var cells = E.cellsToBoard(pp, pl.o, pl.x, pl.y);
+        if (!cells) return;
+        var bb = bboxOfCells(cells);
+        var bRect = board.getBoundingClientRect();
+        var cellW = bRect.width / E.COLS, cellH = bRect.height / E.ROWS;
+        var pLeft = bRect.left + bb.minX * cellW, pTop = bRect.top + bb.minY * cellH;
+        drag = {
+          piece: pp, source: 'board', o: pl.o,
+          pointerId: e.pointerId, pointerType: e.pointerType,
+          startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
+          grabX: e.clientX - pLeft, grabY: e.clientY - pTop,
+          moved: false, target: null, valid: false, overBoard: false, center: null,
+          lift: e.pointerType === 'touch' ? Math.round(cs * DRAG_LIFT_RATIO) : 0,
+          slotEl: null, orig: { o: pl.o, x: pl.x, y: pl.y }, svg: null
+        };
+      }
+      e.preventDefault();
+      window.addEventListener('pointermove', onPointerMove, { passive: false });
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
       return;
     }
+
+    /* ② 나머지(빈칸 · 비선택 조각 · 트레이 빈 모서리) → 드래그 없음.
+     *   버튼·시트 등 UI 조각은 무시하고, 화면 빈 곳/조각 위에서만 스와이프·짧은 탭 추적. */
+    if (!hit) {
+      if (!onTrayArea && t.closest('button, .ctl, .sheet-backdrop, .overlay, .coll-card, .clear-card')) return;
+      if (!selected) return;
+    }
     Snd.unlock();
-    if (slot) {
-      var piece = slot.getAttribute('data-piece');
-      if (!piece || placements[piece]) return;
-      var sRect = slot.querySelector('svg').getBoundingClientRect();
-      var scale = cs / tcs;
-      drag = {
-        piece: piece, source: 'tray', o: trayO[piece],
-        pointerId: e.pointerId, pointerType: e.pointerType,
-        startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
-        grabX: (e.clientX - sRect.left) * scale, grabY: (e.clientY - sRect.top) * scale,
-        moved: false, target: null, valid: false, overBoard: false, center: null,
-        lift: e.pointerType === 'touch' ? Math.round(cs * DRAG_LIFT_RATIO) : 0,
-        slotEl: slot, orig: null, svg: null
-      };
-    } else if (placedEl) {
-      var pp = placedEl.getAttribute('data-piece');
-      var pl = placements[pp];
-      if (!pl) return;
-      var pRect = placedEl.getBoundingClientRect();
-      drag = {
-        piece: pp, source: 'board', o: pl.o,
-        pointerId: e.pointerId, pointerType: e.pointerType,
-        startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
-        grabX: e.clientX - pRect.left, grabY: e.clientY - pRect.top,
-        moved: false, target: null, valid: false, overBoard: false, center: null,
-        lift: e.pointerType === 'touch' ? Math.round(cs * DRAG_LIFT_RATIO) : 0,
-        slotEl: null, orig: { o: pl.o, x: pl.x, y: pl.y }, svg: null
-      };
-    } else return;
-    e.preventDefault();
-    window.addEventListener('pointermove', onPointerMove, { passive: false });
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerCancel);
+    swipe = {
+      pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+      lastX: e.clientX, lastY: e.clientY, fired: false, moved: false,
+      hitPiece: hit ? hit.piece : null, hitSource: hit ? hit.source : null
+    };
+    window.addEventListener('pointermove', onSwipeMove, { passive: false });
+    window.addEventListener('pointerup', onSwipeUp);
+    window.addEventListener('pointercancel', onSwipeCancel);
   }
 
   function removeDragListeners() {
@@ -1057,6 +1141,8 @@
   }
 
   /* v5: 선택된 조각이 있을 때 조각이 아닌 화면 빈 곳을 왼쪽→오른쪽으로 쓱 밀면 좌우 뒤집기
+   * v6: 스와이프는 빈 곳뿐 아니라 다른 조각(비선택)·트레이 빈 모서리 위에서 시작해도 동작한다.
+   *     선택된 조각만 뒤집고, 손가락을 댄 다른 조각은 절대 집거나 옮기지 않는다.
    *   조건: Δx ≥ 48px 이고 |Δx| > |Δy| × 1.4 (오른쪽→왼쪽·세로 이동은 무시) */
   function swipeQualifies(dx, dy) {
     return dx >= SWIPE_MIN_X && Math.abs(dx) > Math.abs(dy) * SWIPE_SLOPE;
@@ -1074,9 +1160,11 @@
     if (!swipe || e.pointerId !== swipe.pointerId) return;
     swipe.lastX = e.clientX; swipe.lastY = e.clientY;
     if (e.cancelable) e.preventDefault();
-    if (!swipe.fired && swipeQualifies(swipe.lastX - swipe.startX, swipe.lastY - swipe.startY)) {
+    var dx = swipe.lastX - swipe.startX, dy = swipe.lastY - swipe.startY;
+    if (!swipe.moved && dx * dx + dy * dy >= TAP_MAX_DIST * TAP_MAX_DIST) swipe.moved = true;
+    if (!swipe.fired && swipeQualifies(dx, dy)) {
       swipe.fired = true;
-      fireSwipeFlip();
+      fireSwipeFlip();   // 선택된 조각이 있을 때만 뒤집기 — 시작한 다른 조각은 건드리지 않음
     }
   }
   function onSwipeUp(e) {
@@ -1084,7 +1172,15 @@
     var s = swipe;
     swipe = null;
     removeSwipeListeners();
-    if (!s.fired && swipeQualifies(e.clientX - s.startX, e.clientY - s.startY)) fireSwipeFlip();
+    if (!s.fired && swipeQualifies(e.clientX - s.startX, e.clientY - s.startY)) {
+      fireSwipeFlip();
+      return;
+    }
+    /* v6: 짧은 탭(이동 < 10px)이면 그 조각으로 선택 전환만 — 회전·이동 없음 */
+    var tdx = e.clientX - s.startX, tdy = e.clientY - s.startY;
+    if (!s.fired && !s.moved && s.hitPiece && tdx * tdx + tdy * tdy < TAP_MAX_DIST * TAP_MAX_DIST) {
+      selectPiece(s.hitPiece);
+    }
   }
   function onSwipeCancel(e) {
     if (!swipe || e.pointerId !== swipe.pointerId) return;
@@ -1113,7 +1209,7 @@
 
   function beginDragVisual() {
     drag.moved = true;
-    selected = drag.piece;   // v5: 드래그 시작 시 자동 선택
+    selected = drag.piece;   // v6: 드래그는 이미 선택된 조각에서만 시작 (selected === drag.piece)
     if (drag.source === 'tray') {
       if (drag.slotEl) drag.slotEl.classList.remove('selected');
       if (drag.slotEl) drag.slotEl.classList.add('dragging');
@@ -1403,13 +1499,16 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 5,
+    version: 6,
     getState: getState,
     getPuzzle: function () { return puzzle; },
     createPuzzle: function (lv, pid) { return E.generatePuzzle(lv, pid, SOL); },
     getSave: function () { return JSON.parse(JSON.stringify(save)); },
     startLevel: startLevel,
-    openCollection: openCollection
+    openCollection: openCollection,
+    hitTestBoardPiece: hitTestBoardPiece,
+    boardCellFromPoint: boardCellFromPoint,
+    pickPieceAtCell: function (col, row) { return E.pickPieceAtCell({ puzzle: puzzle, placements: placements }, col, row); }
   };
 
   /* ── 초기화 ──────────────────────────────────────────── */

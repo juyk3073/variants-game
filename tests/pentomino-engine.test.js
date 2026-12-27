@@ -11,7 +11,7 @@
  *  · 빈칸 덩어리 v2 (Lv.1~12 × 48개 퍼즐 = 576개): 빠진 조각 칸이 변으로 이어진 정확히 1개 컴포넌트인지,
  *    바운딩 박스 종횡비 max(w,h)/min(w,h)·밀도가 v1 랜덤 셔플 대비 뚜렷하게 개선됐는지 수치 비교,
  *    세로 띠(2×10 등) 같은 길쭉한 빈칸이 뽑히지 않는지 검증
- *  · 정적 배선: index.html ?v=5 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
+ *  · 정적 배선: index.html ?v=6 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
  *  · 별 v3(호환): 누적 클리어 횟수 0→0, 4→0, 5→1, 9→1, 10→2, 19→2, 20→3, 50→3 (최대 3개) · nextStarThreshold
  *  · 별 v5: 레벨별 누적 기준 — Lv.1 튜토리얼 1회 ★★★ · 2~3 3회(1/2/3) · 4~6 5회(2/3/5) · 7~9 10회(3/6/10) ·
  *    10~11 20회(5/10/20) · Lv.12 수집 챌린지 1/10/50개 (전체 2,339개)
@@ -23,7 +23,12 @@
  *    floating↔placed 전이(옮기기·빼기·회전) · floating 이 있으면 12조각 다 놓여도 클리어 아님 · isComplete = floating 0 + 60칸
  *  · Lv.12 해답 키 v5: 60칸 보드 문자열의 4대칭(원본·180°회전·좌우·상하반전) 최소 정규형 키 — 전체 9356 → 고유 2339
  *  · 다음 퍼즐 v5.1: nextPuzzleIdOnClear — 클리어 즉시 nextPuzzleIds 전진·영구 저장 → 재진입/새로고침/다음 퍼즐 모두 새 퍼즐
- *  · v5 정적 배선: 선택→재탭 회전, 화면 좌→우 스와이프 뒤집기, 얹기, 도감 팝업, ?v=5
+ *  · v5 정적 배선: 선택→재탭 회전, 화면 좌→우 스와이프 뒤집기, 얹기, 도감 팝업
+ *  · v6 보드 히트 테스트: pickPieceAtCell — 모든 12조각×63방향 바운딩 박스 빈 모서리 null · 실제 점유 셀만 그 조각 ·
+ *    floating 우선(바운딩 박스 빈칸은 밑의 바닥 조각 또는 null) · 고정 빗금/보드 밖 null · 무작위 20상태×60칸 참조 일치 ·
+ *    Lv.7 P2 스크린샷 배치 60/60칸((1,3)→null · (2,1)→I · (3,3)→W)
+ *  · v6 정적 배선: 보드 조각 pointer-events: none · boardCellFromPoint · hitTestBoardPiece · hitTestTraySlot ·
+ *    선택된 조각 위 터치만 드래그(선택 안 된 조각은 짧은 탭=선택 전환, 좌→우 스와이프=선택 조각만 뒤집기) · ?v=6
  */
 'use strict';
 
@@ -1162,16 +1167,226 @@ group('5h. 클리어 후 다음 퍼즐 자동 전진 (v5.1) — nextPuzzleIdOnCl
   eq(save.nextPuzzleIds[12], 1, 'Lv.12 는 P1');
 })();
 
+/* ─────────────────────────────────────────── 5i. 보드 히트 테스트 (v6) */
+group('5i. 보드 히트 테스트 v6 — pickPieceAtCell(정확한 5칸 셀 판정 · floating 우선 · 빈 모서리 null)');
+(function () {
+  var empty = E.generatePuzzle(12, 0, SOL);   // 고정 조각 0 — 자유 배치 기준 퍼즐
+  eq(empty.locked.length, 0, '기준 퍼즐(Lv.12) 고정 조각 0개');
+
+  /* ① 모든 12조각 × 63방향: 바운딩 박스 안 실제 점유 칸만 그 조각 · 빈 모서리는 null */
+  var bboxTotal = 0, cornerTotal = 0, badHit = 0, badCorner = 0;
+  E.PIECES.forEach(function (p) {
+    for (var o = 0; o < E.orientationCount(p); o++) {
+      var or = E.orientation(p, o);
+      var placements1 = {}; placements1[p] = { o: o, x: 0, y: 0, floating: false };
+      var state1 = { puzzle: empty, placements: placements1 };
+      var owner = {};
+      E.cellsToBoard(p, o, 0, 0).forEach(function (c) { owner[c] = p; });
+      for (var y = 0; y < or.h; y++) for (var x = 0; x < or.w; x++) {
+        bboxTotal++;
+        var exp = owner[y * E.COLS + x] || null;
+        if (exp === null) cornerTotal++;
+        var got = E.pickPieceAtCell(state1, x, y);
+        if (got !== exp) { if (exp === null) badCorner++; else badHit++; }
+      }
+    }
+  });
+  eq(badHit, 0, '모든 조각·방향의 실제 점유 칸 → 그 조각 (' + bboxTotal + '칸 검사)');
+  eq(badCorner, 0, '모든 조각·방향의 직사각형 바운딩 박스 안 빈 모서리 ' + cornerTotal + '칸 → null');
+  ok(cornerTotal > 0, '빈 모서리 셀이 존재 (바운딩 박스 != 점유 셀)');
+  var noneState = { puzzle: empty, placements: {} };
+  var allNull = true;
+  for (var c0 = 0; c0 < 60; c0++) if (E.pickPieceAtCell(noneState, c0 % 6, Math.floor(c0 / 6)) !== null) allNull = false;
+  ok(allNull, '빈 보드 60칸 전부 → null');
+
+  /* ② 사용자 신고 3지점 — Lv.7 P2 스크린샷 배치 재현 (1-indexed 행,열):
+   *   W (1,1)(1,2)(2,2)(2,3)(3,3) · I (2,1)~(6,1) · Y (3,2)(4,2)(4,3)(5,2)(6,2) · N · P 는 바닥,
+   *   U (7,1)(7,3)(8,1)(8,2)(8,3) · Z (8,6)(9,4)(9,5)(9,6)(10,4) 는 고정 조각 위라 floating */
+  var pz7 = E.generatePuzzle(7, 2, SOL);
+  eq(pz7.missing.join(''), 'INPUWYZ', 'Lv.7 P2 빠진 조각 INPUWYZ');
+  eq(pz7.locked.map(function (l) { return l.piece; }).join(''), 'FLTVX', 'Lv.7 P2 고정 조각 FLTVX (스크린샷 빗금과 일치)');
+  function rc(r, c) { return (r - 1) * E.COLS + (c - 1); }
+  var shotCells = {
+    W: [[1, 1], [1, 2], [2, 2], [2, 3], [3, 3]],
+    I: [[2, 1], [3, 1], [4, 1], [5, 1], [6, 1]],
+    Y: [[3, 2], [4, 2], [4, 3], [5, 2], [6, 2]],
+    N: [[3, 5], [4, 5], [4, 6], [5, 6], [6, 6]],
+    P: [[5, 3], [5, 4], [5, 5], [6, 3], [6, 4]],
+    U: [[7, 1], [7, 3], [8, 1], [8, 2], [8, 3]],
+    Z: [[8, 6], [9, 4], [9, 5], [9, 6], [10, 4]]
+  };
+  var pls7 = {};
+  var shotShapeOk = true;
+  E.PIECES.forEach(function (p) {
+    if (!shotCells[p]) return;
+    var cells = shotCells[p].map(function (rv) { return rc(rv[0], rv[1]); }).sort(function (a, b) { return a - b; });
+    var pl = E.placementForCells(p, cells);
+    if (!pl) { shotShapeOk = false; failures.push(p + ' 스크린샷 배치 형태 불일치'); fail++; return; }
+    pls7 = E.placeAny(pz7, pls7, p, pl.o, pl.x, pl.y);
+  });
+  ok(shotShapeOk, '스크린샷 7조각 칸 집합이 모두 실제 펜토미노 방향');
+  jeq(E.floatingPieces(pz7, pls7), ['U', 'Z'], '스크린샷 배치: U·Z 만 floating (고정 조각 위) · W·I·Y·N·P 는 바닥');
+  var SHOT_EXPECT = (
+    'WW....' +
+    'IWW...' +
+    'IYW.N.' +
+    'IYY.NN' +
+    'IYPPPN' +
+    'IYPP?N' +
+    'U?U???' +
+    'UUU??Z' +
+    '???ZZZ' +
+    '???Z??'
+  ).split('').map(function (ch) { return (ch === '.' || ch === '?') ? null : ch; });
+  var state7 = { puzzle: pz7, placements: pls7 };
+  var mismatches = [];
+  for (var ci = 0; ci < 60; ci++) {
+    var got7 = E.pickPieceAtCell(state7, ci % 6, Math.floor(ci / 6));
+    if (got7 !== SHOT_EXPECT[ci]) mismatches.push('(r' + (Math.floor(ci / 6) + 1) + ',c' + (ci % 6 + 1) + ') 기대 ' + SHOT_EXPECT[ci] + ' 실제 ' + got7);
+  }
+  eq(mismatches.length, 0, '스크린샷 Lv.7 배치 60/60칸 일치' + (mismatches.length ? ' — ' + mismatches.join(', ') : ''));
+  eq(E.pickPieceAtCell(state7, 2, 0), null, '신고 지점 (1,3) 빈칸 → null (W 바운딩 박스 안이지만 W 칸 아님)');
+  eq(E.pickPieceAtCell(state7, 0, 1), 'I', '신고 지점 (2,1) → I (W 바운딩 박스 안이지만 W 칸 아님)');
+  eq(E.pickPieceAtCell(state7, 2, 2), 'W', '신고 지점 (3,3) → W (Y 바운딩 박스 안이지만 Y 칸 아님)');
+  eq(E.pickPieceAtCell(state7, 1, 3), 'Y', '(4,2) → Y');
+  eq(E.pickPieceAtCell(state7, 2, 3), 'Y', '(4,3) → Y');
+  eq(E.pickPieceAtCell(state7, 1, 6), null, '(7,2) 고정 F 빗금 → null');
+  eq(E.pickPieceAtCell(state7, 2, 8), null, '(9,3) 고정 X 빗금 → null');
+  eq(E.pickPieceAtCell(state7, 4, 8), 'Z', '(9,5) Z(floating, 고정 X 위) → Z');
+  eq(E.pickPieceAtCell(state7, 3, 9), 'Z', '(10,4) Z(floating, 고정 X 위) → Z');
+  eq(E.pickPieceAtCell(state7, 0, 8), null, '(9,1) 고정 V 빗금 → null');
+
+  /* ③ floating 조각이 실제로 덮은 셀만 floating · floating 바운딩 박스 안 빈칸은 밑의 바닥 조각 또는 null */
+  var pPl = E.placeAny(empty, {}, 'P', 0, 0, 0);          // P 바닥: (r0c0,r0c1,r1c0,r1c1,r2c0)
+  ok(!E.isFloating(empty, pPl, 'P'), 'P 바닥 배치');
+  var wOverP = E.placeAny(empty, pPl, 'W', 0, 0, 0);     // W: (r0c0,r1c0,r1c1,r2c1,r2c2) → P 와 겹침 → floating
+  ok(E.isFloating(empty, wOverP, 'W'), 'W 를 P 위에 → floating');
+  ok(!E.isFloating(empty, wOverP, 'P'), '밑의 P 는 placed 유지');
+  var stOver = { puzzle: empty, placements: wOverP };
+  [['r0c0', 0, 0], ['r1c0', 0, 1], ['r1c1', 1, 1], ['r2c1', 1, 2], ['r2c2', 2, 2]].forEach(function (a) {
+    eq(E.pickPieceAtCell(stOver, a[1], a[2]), 'W', 'floating W 점유 셀 ' + a[0] + ' → W');
+  });
+  eq(E.pickPieceAtCell(stOver, 1, 0), 'P', 'W 바운딩 박스 빈 모서리 (r1,c2) — 밑에 P → P');
+  eq(E.pickPieceAtCell(stOver, 0, 2), 'P', 'W 바운딩 박스 빈 모서리 (r3,c1) — 밑에 P → P');
+  eq(E.pickPieceAtCell(stOver, 2, 0), null, 'W 바운딩 박스 빈 모서리 (r1,c3) — 아무것도 없음 → null');
+  eq(E.pickPieceAtCell(stOver, 2, 1), null, 'W 바운딩 박스 빈 모서리 (r2,c3) — 아무것도 없음 → null');
+
+  /* ④ floating 우선순위 — floating 이 placed 보다 먼저, 같은 층은 렌더 역순(PIECES 뒤쪽 우선) */
+  var iOver = E.placeAny(empty, wOverP, 'I', 0, 1, 1);   // 가로 I: (r1,c1..5) — W·P 와 겹침 → floating
+  ok(E.isFloating(empty, iOver, 'I'), 'I 도 floating (W·P 와 겹침)');
+  var stTwo = { puzzle: empty, placements: iOver };
+  eq(E.pickPieceAtCell(stTwo, 1, 1), 'W', 'floating W·I 가 겹친 (r2,c2) → 렌더 역순 W');
+  eq(E.pickPieceAtCell(stTwo, 3, 1), 'I', 'W 바깥 (r2,c4) → floating I');
+  eq(E.pickPieceAtCell(stTwo, 1, 0), 'P', '(r1,c2) — W·I 바운딩 박스 빈 모서리, 밑에 P → P');
+
+  /* placed Y(인덱스 10) 위에 floating I(인덱스 1) — floating 이 항상 placed 보다 우선 */
+  var yPl = E.placeAny(empty, {}, 'Y', 0, 0, 0);         // Y: (r0c1,r1c0,r1c1,r1c2,r1c3)
+  var iOnY = E.placeAny(empty, yPl, 'I', 0, 1, 1);      // 가로 I at x=1,y=1: (r1,c1..5) — Y 와 겹침 → floating
+  ok(!E.isFloating(empty, iOnY, 'Y') && E.isFloating(empty, iOnY, 'I'), 'placed Y 위 floating I');
+  var stF = { puzzle: empty, placements: iOnY };
+  eq(E.pickPieceAtCell(stF, 1, 1), 'I', 'floating I 가 placed Y(렌더 뒤쪽)를 이김 — (r2,c2) → I');
+  eq(E.pickPieceAtCell(stF, 2, 1), 'I', '(r2,c3) → I');
+  eq(E.pickPieceAtCell(stF, 1, 0), 'Y', '(r1,c2) I 칸 아님(바운딩 박스 빈 모서리) → 밑의 Y');
+  eq(E.pickPieceAtCell(stF, 0, 0), null, '(r1,c1) Y 바운딩 박스 빈 모서리 → null');
+  eq(E.pickPieceAtCell(stF, 3, 0), null, '(r1,c4) Y 바운딩 박스 빈 모서리 → null');
+
+  /* ⑤ floating 플래그가 없는(v4식 placeFree) placements 도 겹침으로 floating 판정 */
+  var freeW = E.placeFree(empty, {}, 'P', 0, 0, 0);
+  var freeI = E.placeFree(empty, freeW, 'I', 0, 1, 1);
+  ok(E.isFloating(empty, freeI, 'I'), 'placeFree(플래그 없음) 도 겹침으로 isFloating 판정');
+  eq(E.pickPieceAtCell({ puzzle: empty, placements: freeI }, 2, 1), 'I', '플래그 없는 겹침 — I 만 덮은 칸 (r2,c3) → I');
+  eq(E.pickPieceAtCell({ puzzle: empty, placements: freeI }, 0, 0), 'P', '플래그 없는 배치 — P 만 덮은 칸 (r1,c1) → P');
+  eq(E.pickPieceAtCell({ puzzle: empty, placements: freeI }, 3, 1), 'I', '플래그 없는 배치 — I 바운딩 박스 점유 칸 (r2,c4) → I');
+
+  /* ⑥ 고정 빗금 조각 칸 → null · 고정 위에 얹은 floating 은 그 칸에서 우선 · 그 바운딩 박스 빈 모서리는 null */
+  var lockCell = pz7.locked[0].cells[0];
+  eq(E.pickPieceAtCell({ puzzle: pz7, placements: {} }, lockCell % 6, Math.floor(lockCell / 6)), null, '고정 빗금 조각 칸 → null');
+  var coverLock = null;
+  for (var oo = 0; oo < E.orientationCount('I') && !coverLock; oo++) {
+    for (var yy = 0; yy < 10 && !coverLock; yy++) for (var xx = 0; xx < 6 && !coverLock; xx++) {
+      var cc = E.cellsToBoard('I', oo, xx, yy);
+      if (cc && cc.indexOf(lockCell) >= 0) coverLock = { o: oo, x: xx, y: yy, cells: cc };
+    }
+  }
+  ok(coverLock !== null, '고정 칸을 덮는 I 배치 존재');
+  var onLock = E.placeAny(pz7, {}, 'I', coverLock.o, coverLock.x, coverLock.y);
+  ok(E.isFloating(pz7, onLock, 'I'), '고정 위에 얹은 I → floating');
+  eq(E.pickPieceAtCell({ puzzle: pz7, placements: onLock }, lockCell % 6, Math.floor(lockCell / 6)), 'I', '고정 위에 얹은 floating I 점유 셀 → I');
+  var iOr = E.orientation('I', coverLock.o);
+  var checkCornerOk = true;
+  for (var y2 = 0; y2 < iOr.h; y2++) for (var x2 = 0; x2 < iOr.w; x2++) {
+    var cellIdx = (coverLock.y + y2) * E.COLS + (coverLock.x + x2);
+    if (coverLock.cells.indexOf(cellIdx) >= 0) continue;
+    if (E.pickPieceAtCell({ puzzle: pz7, placements: onLock }, coverLock.x + x2, coverLock.y + y2) !== null) checkCornerOk = false;
+  }
+  ok(checkCornerOk, 'floating I 바운딩 박스 안 빈 모서리(고정·빈칸) → null');
+
+  /* ⑦ 보드 밖 · 잘못된 입력 */
+  eq(E.pickPieceAtCell(state7, -1, 0), null, 'col -1 → null');
+  eq(E.pickPieceAtCell(state7, 6, 0), null, 'col 6 → null');
+  eq(E.pickPieceAtCell(state7, 0, -1), null, 'row -1 → null');
+  eq(E.pickPieceAtCell(state7, 0, 10), null, 'row 10 → null');
+  eq(E.pickPieceAtCell(null, 0, 0), null, 'state null → null');
+  eq(E.pickPieceAtCell({ puzzle: pz7, placements: null }, 0, 0), null, 'placements null → null');
+  eq(E.pickPieceAtCell({}, 0, 0), null, 'puzzle 없음 → null');
+  eq(E.pickPieceAtCell(state7, 2.9, 2.1), 'W', '소수 좌표는 floor — (2.9,2.1) → (r3,c3) W');
+
+  /* ⑧ 무작위(시드 결정적) 20상태 × 60칸 — pickPieceAtCell = 독립 렌더 순서 참조 계산 */
+  function refPick(puzzle, placements, col, row) {
+    var cell = row * E.COLS + col;
+    var layers = [[], []];   // [floating, placed]
+    E.PIECES.forEach(function (p) {
+      var pl = placements[p]; if (!pl) return;
+      var cs3 = E.cellsToBoard(p, pl.o, pl.x, pl.y); if (!cs3 || cs3.indexOf(cell) < 0) return;
+      layers[E.isFloating(puzzle, placements, p) ? 0 : 1].push(p);
+    });
+    var L = layers[0].length ? layers[0] : layers[1];
+    return L.length ? L[L.length - 1] : null;   // 렌더 역순 = PIECES 뒤쪽
+  }
+  var randomMismatch = 0, randomChecked = 0, randomHasFloat = 0, randomHasOverlap = 0, randomPlacedOk = 0;
+  for (var seedIdx = 0; seedIdx < 20; seedIdx++) {
+    var rnd = E.mulberry32(0x5eed0000 + seedIdx * 7919);
+    var rp = {};
+    E.PIECES.forEach(function (p) {
+      var n = E.orientationCount(p);
+      var o = Math.floor(rnd() * n); if (o >= n) o = n - 1;
+      var or = E.orientation(p, o);
+      var x = Math.floor(rnd() * (E.COLS - or.w + 1));
+      var y = Math.floor(rnd() * (E.ROWS - or.h + 1));
+      rp = E.placeAny(empty, rp, p, o, x, y);
+    });
+    if (rp && E.placedCount(rp) === 12) randomPlacedOk++;
+    if (E.floatingPieces(empty, rp).length) randomHasFloat++;
+    if (E.getOverlapCells(empty, rp).length) randomHasOverlap++;
+    var rs = { puzzle: empty, placements: rp };
+    for (var rc0 = 0; rc0 < 60; rc0++) {
+      randomChecked++;
+      var rx = rc0 % 6, ry = Math.floor(rc0 / 6);
+      var g1 = E.pickPieceAtCell(rs, rx, ry);
+      var e1 = refPick(empty, rp, rx, ry);
+      if (g1 !== e1) randomMismatch++;
+      if (g1 !== null) {
+        var gp = rp[g1];
+        var gc = E.cellsToBoard(g1, gp.o, gp.x, gp.y);
+        if (!gc || gc.indexOf(rc0) < 0) randomMismatch++;
+      }
+    }
+  }
+  eq(randomPlacedOk, 20, '무작위 20상태 모두 12조각 placeAny 배치');
+  eq(randomMismatch, 0, '무작위 20상태 × 60칸 = ' + randomChecked + '칸 pickPieceAtCell = 렌더 순서 참조 계산 · 반환 조각은 실제 점유');
+  ok(randomHasFloat > 0 && randomHasOverlap > 0, '무작위 상태에 floating·겹침 포함 (' + randomHasFloat + '개 상태 floating, ' + randomHasOverlap + '개 상태 겹침)');
+})();
+
 /* ─────────────────────────────────────────── 6. 정적 배선 (HTML · JS · CSS · 소리) */
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=5') >= 0, 'style.css ?v=5');
-ok(html.indexOf('solutions.js?v=5') >= 0, 'solutions.js ?v=5');
-ok(html.indexOf('engine.js?v=5') >= 0, 'engine.js ?v=5');
-ok(html.indexOf('sound.js?v=5') >= 0, 'sound.js ?v=5');
-ok(html.indexOf('script.js?v=5') >= 0, 'script.js ?v=5');
-ok(html.indexOf('?v=1') < 0 && html.indexOf('?v=2') < 0 && html.indexOf('?v=3') < 0 && html.indexOf('?v=4') < 0, 'index.html 에 ?v=1·?v=2·?v=3·?v=4 남아 있지 않음');
+ok(html.indexOf('style.css?v=6') >= 0, 'style.css ?v=6');
+ok(html.indexOf('solutions.js?v=6') >= 0, 'solutions.js ?v=6');
+ok(html.indexOf('engine.js?v=6') >= 0, 'engine.js ?v=6');
+ok(html.indexOf('sound.js?v=6') >= 0, 'sound.js ?v=6');
+ok(html.indexOf('script.js?v=6') >= 0, 'script.js ?v=6');
+ok(html.indexOf('?v=1') < 0 && html.indexOf('?v=2') < 0 && html.indexOf('?v=3') < 0 && html.indexOf('?v=4') < 0 && html.indexOf('?v=5') < 0, 'index.html 에 ?v=1~?v=5 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
   'clearStars', 'clearStarMsg', 'clearNext', 'clearOther', 'clearLevels', 'menuSheet', 'menuReset', 'menuOther',
@@ -1191,8 +1406,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 5,') >= 0, 'getState version 5');
-ok(js.indexOf('version: 5,') >= 0 && /window\.PentominoGame = \{\s*version: 5,/.test(js), 'window.PentominoGame.version = 5');
+ok(js.indexOf('version: 6,') >= 0, 'getState version 6');
+ok(js.indexOf('version: 6,') >= 0 && /window\.PentominoGame = \{\s*version: 6,/.test(js), 'window.PentominoGame.version = 6');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1208,7 +1423,7 @@ ok(js.indexOf('E.placeFree(') < 0, 'script.js 는 placeFree 대신 placeAny 사�
 ok(js.indexOf('E.clampToBoard(') >= 0, 'script.js clampToBoard 사용');
 ok(js.indexOf('function tapPiece') >= 0 && js.indexOf('if (selected === piece) {') >= 0, '탭: 이미 선택된 조각을 다시 탭하면 회전');
 ok(js.indexOf('selectPiece(piece);') >= 0 && js.indexOf('function selectPiece') >= 0, '탭: 선택 안 된 조각은 선택만');
-ok(js.indexOf('selected = drag.piece;   // v5: 드래그 시작 시 자동 선택') >= 0, '드래그 시작 시 자동 선택');
+ok(js.indexOf('selected = drag.piece;   // v6: 드래그는 이미 선택된 조각에서만 시작') >= 0, 'v6: 드래그 시작 시 자동 선택 아님 — 이미 선택된 조각만 드래그');
 ok(js.indexOf('SWIPE_MIN_X = 48') >= 0 && js.indexOf('SWIPE_SLOPE = 1.4') >= 0, '스와이프 기준 Δx 48px · |Δx| > |Δy|×1.4');
 ok(js.indexOf('function onSwipeMove') >= 0 && js.indexOf('function onSwipeUp') >= 0 && js.indexOf('function fireSwipeFlip') >= 0, '화면 빈 곳 좌→우 스와이프 뒤집기');
 ok(js.indexOf("toast('뒤집기')") >= 0, '스와이프 뒤집기 토스트 "뒤집기"');
@@ -1242,6 +1457,21 @@ ok(js.indexOf('nextPuzzleId: save.nextPuzzleIds[level]') >= 0, 'getState.nextPuz
 ok(html.indexOf('튜토리얼') >= 0 && html.indexOf('스와이프') >= 0 && html.indexOf('2,339') >= 0 && html.indexOf('얹') >= 0, '도움말 새 규칙(튜토리얼·스와이프·얹기·2,339) 안내');
 ok(html.indexOf('붉은 빗금') < 0 && html.indexOf('겹치는 자리는') < 0 && html.indexOf('빠르게 <b>두 번 탭') < 0, 'v4 겹침 거부·두 번 탭 안내 제거');
 ok(html.indexOf('한 번 더 탭') >= 0 && html.indexOf('왼쪽 → 오른쪽') >= 0, '도움말 조작 안내(재탭 회전 · 좌→우 스와이프)');
+
+/* v6 히트 테스트 · 선택 기반 조작 배선 */
+ok(engSrc.indexOf('function pickPieceAtCell') >= 0 && js.indexOf('E.pickPieceAtCell(') >= 0, 'v6: engine.pickPieceAtCell + script.js 사용');
+ok(js.indexOf('function boardCellFromPoint') >= 0 && js.indexOf('function hitTestBoardPiece') >= 0, 'v6: boardCellFromPoint · hitTestBoardPiece 단일 히트 경로');
+ok(js.indexOf('Math.floor(x / (r.width / E.COLS))') >= 0 && js.indexOf('Math.floor(y / (r.height / E.ROWS))') >= 0, 'v6: getBoundingClientRect 기준 (col,row) 셀 계산');
+ok(js.indexOf('function hitTestTraySlot') >= 0 && js.indexOf('hitTestTraySlot(slot, e.clientX, e.clientY)') >= 0, 'v6: 트레이 조각도 실제 점유 셀 판정');
+ok(js.indexOf("closest('.piece.placed')") < 0, 'v6: 보드 조각 DOM(placedEl) 기반 히트 제거 — 좌표→셀 판정만');
+ok(css.indexOf('.piece-layer .piece { position: absolute; pointer-events: none; }') >= 0, 'v6 CSS: 보드 안 조각 pointer-events none');
+ok(js.indexOf('var TAP_MAX_DIST = 10;') >= 0, 'v6: 짧은 탭 최대 이동 10px');
+ok(js.indexOf('if (hit && hit.piece === selected) {') >= 0, 'v6: 선택된 조각 위 터치만 드래그');
+ok(js.indexOf('hitPiece: hit ? hit.piece : null') >= 0 && js.indexOf('selectPiece(s.hitPiece);') >= 0, 'v6: 비선택 조각은 짧은 탭일 때만 선택 전환');
+ok(js.indexOf('if (!s.fired && !s.moved && s.hitPiece') >= 0, 'v6: 짧은 탭(이동<10px)에서만 선택');
+ok(js.indexOf('fireSwipeFlip();   // 선택된 조각이 있을 때만 뒤집기 — 시작한 다른 조각은 건드리지 않음') >= 0, 'v6: 다른 조각 위 스와이프 → 선택 조각만 뒤집기');
+ok(js.indexOf('hitTestBoardPiece: hitTestBoardPiece') >= 0 && js.indexOf('pickPieceAtCell: function') >= 0, 'PentominoGame.hitTestBoardPiece · pickPieceAtCell 공개');
+ok(html.indexOf('이동(드래그)은 선택된 조각에서만') >= 0 && html.indexOf('화면 어디서든(빈 곳·다른 조각 위 포함)') >= 0, '도움말 v6 조작 안내(선택 후 드래그 · 어디서든 스와이프)');
 
 /* 소리 자동 정지 (2026-12-25 전체 게임 공통 규칙) + v3 BGM */
 ['visibilitychange', 'pagehide', 'pageshow', 'blur', 'focus', 'suspend', 'resume'].forEach(function (s) {
@@ -1281,7 +1511,7 @@ E.PIECES.forEach(function (p) {
   '.lt-stars', '.lt-prog', '.lt-req', '.clear-sub.solution-new', '.coll-card', '.coll-grid', '.coll-thumb', '.coll-item', '.coll-badge'].forEach(function (s) {
   ok(css.indexOf(s) >= 0, 'CSS ' + s);
 });
-ok(css.indexOf('scale: 1.04') >= 0 && css.indexOf('z-index: 6') >= 0, 'CSS floating 확대 1.04 · 높은 z-index');
+ok(css.indexOf('scale: 1.02') >= 0 && css.indexOf('scale: 1.04') < 0 && css.indexOf('z-index: 6') >= 0, 'CSS floating 확대 1.02 · 높은 z-index (v6: 히트 영역과 시각 불일치 최소화)');
 ok(css.indexOf('filter: drop-shadow(0 5px 3.5px') >= 0, 'CSS floating 입체 그림자');
 ok(css.indexOf('.piece.snap.warn') < 0 && css.indexOf('.piece.snap.bad') < 0 && css.indexOf('.board.has-overlap') < 0 && css.indexOf('.ov-cell') < 0, 'CSS v4 붉은 겹침 경고 제거');
 ok(html.indexOf('id="hatchPat"') >= 0 && html.indexOf('id="insetShade"') >= 0, 'index.html 빗금 패턴 · 고정 조각 안쪽 음영 필터');
