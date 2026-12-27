@@ -9,14 +9,25 @@
  *  · 빠진 조각(빈칸) 선택 v2: k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
  *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 max(w,h)/min(w,h) 최소 →
  *    밀도 최대 → 외곽 둘레 최소) 점수화한 상위 후보 중에서 (level, puzzleId) 시드로 결정적으로 고른다.
- *  · 배치 판정 (v4 UI 기준): 보드 6×10 안에 들어오도록 clampToBoard 한 뒤 canPlace / place 로
- *    다른 조각·고정 조각과 1칸도 겹치지 않는 자리에만 놓는다. 빈칸이 안 맞아도 겹치지만 않으면 자유롭게 놓을 수 있다.
- *    placeFree(v3 자유 배치 — 겹쳐도 배치)는 호환용 API로 남아 있고, 겹침 검사(getOverlapCells /
- *    getPieceOverlapCells)와 함께 테스트·외부 연동에 쓴다. 클리어(isComplete = isValidBoardState)는
- *    12조각이 모두 보드 안에 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만이다.
- *  · 별 v3: 레벨별 누적 클리어 횟수 → 5회★ 10회★★ 20회★★★ (starsForClears, 최대 3개).
+ *  · 배치 판정 (v5 UI 기준): 보드 6×10 안이면 어디에나 내려놓는다(placeAny — clampToBoard 후 배치).
+ *    겹치지 않는 자리면 바닥(placed), 고정 조각·다른 조각과 겹치면 위 층(floating)에 얹힌다.
+ *    엄격 배치 canPlace / place 와 자유 배치 placeFree(v3 호환)는 호환용 API로 남아 있고, 겹침 검사
+ *    (getOverlapCells / getPieceOverlapCells)와 함께 테스트·외부 연동에 쓴다. 클리어(isComplete)는
+ *    12조각이 모두 바닥에 있고(floating 0) 겹침·벗어남 없이 60칸을 정확히 덮을 때만이다.
+ *  · 별 v3(호환): 레벨별 누적 클리어 횟수 → 5회★ 10회★★ 20회★★★ (starsForClears, 최대 3개).
+ *  · 별 v5: 레벨별 누적 클리어 기준이 다르다(starsForLevel · starThresholdsForLevel · nextStarThresholdForLevel)
+ *      Lv.1 튜토리얼 1회 → ★★★ / Lv.2~3 1·2·3회 / Lv.4~6 2·3·5회 / Lv.7~9 3·6·10회 / Lv.10~11 5·10·20회 /
+ *      Lv.12 수집 챌린지 1·10·50개 (6×10 고유 해답 2,339개, LV12_TOTAL).
+ *  · 위에 얹기(v5): placeAny 로 보드 안 어디에나 내려놓는다. 놓인 조각이 고정 조각·다른 조각과
+ *    1칸이라도 겹치면 그 조각은 '얹힌 조각'(placements[p].floating = true)으로 위 층에 뜨고,
+ *    겹침이 없으면 바닥(false)에 쏙 들어간다. 조각을 빼거나 옮기면(removeSettled / settleFloating) 겹침이
+ *    사라진 얹힌 조각은 자동으로 바닥으로 내려앉는다. 클리어(isComplete)는 12조각 모두가
+ *    바닥(floating 0)이고 겹침 없이 60칸을 정확히 덮을 때만.
+ *  · Lv.12 해답 도감(v5): 해답 하나를 60칸 문자열(행 우선, 칸마다 조각 글자)로 만들어 원본·180°회전·좌우반전·
+ *    상하반전 4대칭 중 사전순 최소(canonicalSolutionKey)를 정규화 키로 쓴다. 6×10 타일링 9356 = 2339 × 4 대칭.
+ *  · 다음 퍼즐(v5.1): nextPuzzleIdOnClear — 클리어한 퍼즐의 다음 번호 (현재 + 1) % 해답 수 (순환).
  *
- *  브라우저: <script src="solutions.js?v=4"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
+ *  브라우저: <script src="solutions.js?v=5"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
  *  Node 테스트: require('./engine.js') + require('./solutions.js')
  */
 (function (root, factory) {
@@ -386,7 +397,10 @@
   function clonePlacements(placements) {
     var out = {};
     if (placements) for (var p in placements) {
-      if (Object.prototype.hasOwnProperty.call(placements, p)) out[p] = { o: placements[p].o, x: placements[p].x, y: placements[p].y };
+      if (Object.prototype.hasOwnProperty.call(placements, p)) {
+        out[p] = { o: placements[p].o, x: placements[p].x, y: placements[p].y };
+        if (typeof placements[p].floating === 'boolean') out[p].floating = placements[p].floating;
+      }
     }
     return out;
   }
@@ -412,7 +426,7 @@
     return { x: nx, y: ny, clamped: nx !== x || ny !== y };
   }
 
-  /* placeFree (v3 호환 — v4 UI 는 쓰지 않고 canPlace/place 로 겹침을 막는다): 겹침을 따지지 않고
+  /* placeFree (v3 호환 — v5 UI 는 placeAny 로 위에 얹기를 한다): 겹침을 따지지 않고
    *   보드 안(clamp)에 그대로 내려놓는다. 고정(잠금) 조각이거나 빠진 조각(puzzle.missing)이 아니면 null.
    *   원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
   function placeFree(puzzle, placements, piece, o, x, y) {
@@ -496,12 +510,233 @@
     return true;
   }
 
-  /* isComplete: 클리어 판정 — 12조각이 모두 보드 위에 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만 */
+  /* ── 위에 얹기 (v5) ─────────────────────────────────────── */
+  /* 겹침 판정: placements[p] 의 칸이 고정 조각·다른 조각(바닥·얹힘 모두)과 1칸이라도 겹치는가 */
+  function overlapsOthers(puzzle, placements, piece) {
+    if (!placements || !placements[piece]) return false;
+    var pl = placements[piece];
+    var cells = cellsToBoard(piece, pl.o, pl.x, pl.y);
+    if (!cells) return false;
+    var occ = occupancy(puzzle, placements, piece);
+    for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) return true;
+    return false;
+  }
+
+  /* isFloating: 위 층(floating, 얹힌 조각)인가.
+   *   층은 placements[p].floating 에 저장된다(placeAny 가 정하고, 조각을 빼거나 옮길 때 재정착).
+   *   v4식 placements(플래그 없음 — placeFree/place)는 겹침 여부로 계산해 준다. */
+  function isFloating(puzzle, placements, piece) {
+    if (!placements || !placements[piece]) return false;
+    var pl = placements[piece];
+    if (typeof pl.floating === 'boolean') return pl.floating;
+    return overlapsOthers(puzzle, placements, piece);
+  }
+
+  /* floatingPieces: 위 층에 얹힌 조각 목록 (PIECES 순) */
+  function floatingPieces(puzzle, placements) {
+    var out = [];
+    if (!placements) return out;
+    for (var i = 0; i < PIECES.length; i++) {
+      var p = PIECES[i];
+      if (placements[p] && isFloating(puzzle, placements, p)) out.push(p);
+    }
+    return out;
+  }
+
+  /* settleFloating: 얹혀 있던 조각 중 겹침이 완전히 사라진 조각은 바닥으로 내려앉힌다(플래그를 직접 바꾼다).
+   *   placeAny·removeSettled 가 호출한다. exceptPiece 자신은 새 층을 이미 계산했으므로 건드리지 않는다. */
+  function settleFloating(puzzle, placements, exceptPiece) {
+    if (!placements) return placements;
+    for (var i = 0; i < PIECES.length; i++) {
+      var p = PIECES[i];
+      if (p === exceptPiece) continue;
+      if (placements[p] && placements[p].floating === true && !overlapsOthers(puzzle, placements, p)) {
+        placements[p].floating = false;
+      }
+    }
+    return placements;
+  }
+
+  /* placeAny (v5): 겹침을 따지지 않고 보드 안에 그대로 내려놓는다(트레이로 돌아가지 않음).
+   *    · 놓인 자리가 고정 조각·다른 조각(바닥 포함)과 겹치면 floating = true (위에 얹힘)
+   *    · 겹침이 없으면 floating = false (바닥에 쏙 들어감)
+   *    · 옮기면서 밑에 있던 얹힌 조각의 겹침이 사라지면 그 조각은 자동으로 바닥으로 내려앉는다.
+   *    보드 밖 좌표는 clampToBoard 로 보드 안에 당긴다. 고정(잠금) 조각이거나 빠진 조각이 아니면 null.
+   *    원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
+  function placeAny(puzzle, placements, piece, o, x, y) {
+    if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
+    if (puzzle) {
+      if (puzzle.missing && puzzle.missing.indexOf(piece) < 0) return null;
+      if (puzzle.locked) {
+        for (var i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === piece) return null;
+      }
+    }
+    var c = clampToBoard(piece, o, x, y);
+    if (!c) return null;
+    var next = clonePlacements(placements);
+    next[piece] = { o: o, x: c.x, y: c.y, floating: false };
+    next[piece].floating = overlapsOthers(puzzle, next, piece);
+    settleFloating(puzzle, next, piece);
+    return next;
+  }
+
+  /* removeSettled (v5): 조각을 보드에서 빼고, 그 위에 얹혀 있다가 겹침이 사라진 조각을 바닥으로 내려앉힌다. */
+  function removeSettled(puzzle, placements, piece) {
+    var next = remove(placements, piece);
+    settleFloating(puzzle, next, piece);
+    return next;
+  }
+
+  /* isComplete (v5): 클리어 판정 — 12조각이 모두 바닥에(floating 0) 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만 */
   function isComplete(puzzle, placements) {
+    if (!puzzle) return false;
+    if (floatingPieces(puzzle, placements).length > 0) return false;
     return isValidBoardState(puzzle, placements);
   }
 
-  /* ── 별 (v3) — 레벨별 누적 클리어 횟수: 5회 ★ · 10회 ★★ · 20회 ★★★ (최대 3개) ── */
+  /* ── Lv.12 고유 해답 정규화 키 (v5) ──────────────────────
+   *   보드 문자열: 60칸을 행 우선(y=0..9, x=0..5)으로 이어 붙인 60글자, 각 칸 = 그 칸을 덮은 조각 글자(F I L N P T U V W X Y Z).
+   *   4대칭 = 원본 · 180° 회전 · 좌우반전(LR) · 상하반전(UD) — 6×10 직사각형 보드의 대칭은 이 4가지뿐.
+   *   canonicalSolutionKey: 4대칭 중 사전순으로 가장 앞서는 문자열. 전체 9356 해답 → 고유 키 2339개. */
+  var LV12_TOTAL = 2339;
+  var LV12_STAR_THRESHOLDS = [1, 10, 50];
+
+  function rotate180BoardString(s) {
+    var out = new Array(CELLS);
+    for (var i = 0; i < CELLS; i++) out[CELLS - 1 - i] = s.charAt(i);
+    return out.join('');
+  }
+  function flipLRBoardString(s) {
+    var out = new Array(CELLS);
+    for (var y = 0; y < ROWS; y++) {
+      for (var x = 0; x < COLS; x++) out[y * COLS + (COLS - 1 - x)] = s.charAt(y * COLS + x);
+    }
+    return out.join('');
+  }
+  function flipUDBoardString(s) {
+    var out = new Array(CELLS);
+    for (var y = 0; y < ROWS; y++) {
+      for (var x = 0; x < COLS; x++) out[(ROWS - 1 - y) * COLS + x] = s.charAt(y * COLS + x);
+    }
+    return out.join('');
+  }
+  function canonicalSolutionKey(s) {
+    if (typeof s !== 'string' || s.length !== CELLS) return null;
+    var cands = [s, rotate180BoardString(s), flipLRBoardString(s), flipUDBoardString(s)];
+    cands.sort();
+    return cands[0];
+  }
+
+  /* placements(12조각이 겹침 없이 60칸을 덮은 상태) → 60칸 문자열. 아니면 null */
+  function boardStringFromPlacements(placements) {
+    if (!placements) return null;
+    var arr = new Array(CELLS), i;
+    for (i = 0; i < CELLS; i++) arr[i] = null;
+    var used = 0;
+    for (var p in placements) {
+      if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+      if (PIECES.indexOf(p) < 0) return null;
+      var pl = placements[p];
+      if (!pl) return null;
+      var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
+      if (!cells) return null;
+      for (var k = 0; k < cells.length; k++) {
+        if (arr[cells[k]] !== null) return null;   // 겹침
+        arr[cells[k]] = p;
+      }
+      used++;
+    }
+    if (used !== PIECES.length) return null;
+    for (i = 0; i < CELLS; i++) if (arr[i] === null) return null;
+    return arr.join('');
+  }
+
+  /* solution: [{piece, cells[5]}] (puzzle.solution) 또는 { F:[5], ... } (해답 모음 항목) → 60칸 문자열 */
+  function boardStringFromSolution(solution) {
+    if (!solution) return null;
+    var arr = new Array(CELLS), i;
+    for (i = 0; i < CELLS; i++) arr[i] = null;
+    function put(piece, cells) {
+      if (PIECES.indexOf(piece) < 0 || !cells || cells.length !== 5) return false;
+      for (var k = 0; k < 5; k++) {
+        var c = cells[k];
+        if (!(c >= 0 && c < CELLS) || arr[c] !== null) return false;
+        arr[c] = piece;
+      }
+      return true;
+    }
+    if (Array.isArray(solution)) {
+      if (solution.length !== PIECES.length) return null;
+      for (i = 0; i < solution.length; i++) {
+        if (!solution[i] || !put(solution[i].piece, solution[i].cells)) return null;
+      }
+    } else if (typeof solution === 'object') {
+      var n = 0;
+      for (var p = 0; p < PIECES.length; p++) {
+        var piece = PIECES[p];
+        if (!solution[piece]) return null;
+        if (!put(piece, solution[piece])) return null;
+        n++;
+      }
+      if (n !== PIECES.length) return null;
+    } else return null;
+    for (i = 0; i < CELLS; i++) if (arr[i] === null) return null;
+    return arr.join('');
+  }
+  function canonicalKeyFromPlacements(placements) {
+    var s = boardStringFromPlacements(placements);
+    return s ? canonicalSolutionKey(s) : null;
+  }
+  function canonicalKeyFromSolution(solution) {
+    var s = boardStringFromSolution(solution);
+    return s ? canonicalSolutionKey(s) : null;
+  }
+
+  /* ── 별 (v5) — 레벨별 누적 클리어 기준 (최대 3개) ────────
+   *   Lv.1 튜토리얼: 1회 → ★★★ 즉시
+   *   Lv.2~3: 1·2·3회 / Lv.4~6: 2·3·5회 / Lv.7~9: 3·6·10회 / Lv.10~11: 5·10·20회
+   *   Lv.12 수집 챌린지: 고유 해답 1·10·50개 (진행은 항상 N / 2,339) */
+  var STAR_RULES = {
+    1: [1, 1, 1], 2: [1, 2, 3], 3: [1, 2, 3],
+    4: [2, 3, 5], 5: [2, 3, 5], 6: [2, 3, 5],
+    7: [3, 6, 10], 8: [3, 6, 10], 9: [3, 6, 10],
+    10: [5, 10, 20], 11: [5, 10, 20], 12: [1, 10, 50]
+  };
+  function starThresholdsForLevel(level) {
+    return STAR_RULES[clampLevel(level)].slice();
+  }
+  function starsForLevel(level, count) {
+    var t = STAR_RULES[clampLevel(level)];
+    var n = Math.floor(Number(count));
+    if (!isFinite(n) || n < t[0]) return 0;
+    if (n >= t[2]) return 3;
+    if (n >= t[1]) return 2;
+    return 1;
+  }
+  function nextStarThresholdForLevel(level, count) {
+    var t = STAR_RULES[clampLevel(level)];
+    var n = Math.floor(Number(count));
+    if (!isFinite(n) || n < 0) n = 0;
+    for (var i = 0; i < 3; i++) if (n < t[i]) return t[i];
+    return null;
+  }
+  /* 세 번째 별(★★★)까지 필요한 기준 — 레벨 카드 요구 표시용 */
+  function threeStarThreshold(level) {
+    return STAR_RULES[clampLevel(level)][2];
+  }
+
+  /* v5.1: 클리어한 퍼즐의 "다음 퍼즐 번호" — (현재 + 1) % 해답 수 (48개를 다 돌면 0으로 순환).
+   *   클리어 즉시 이 값으로 save.nextPuzzleIds[level] 을 갱신해야
+   *   레벨 목록 재진입·새로고침 후 재진입·다음 퍼즐 버튼 모두 방금 깬 퍼즐이 아닌 새 퍼즐을 연다. */
+  function nextPuzzleIdOnClear(currentPuzzleId, bankCount) {
+    var cur = Math.floor(Number(currentPuzzleId));
+    if (!isFinite(cur) || cur < 0) cur = 0;
+    var n = Math.floor(Number(bankCount));
+    if (!isFinite(n) || n <= 0) return cur + 1;
+    return (cur + 1) % n;
+  }
+
+  /* ── 별 (v3 호환) — 레벨별 누적 클리어 횟수: 5회 ★ · 10회 ★★ · 20회 ★★★ (최대 3개) ── */
   var STAR_THRESHOLDS = [5, 10, 20];
   function starsForClears(count) {
     var n = Math.floor(Number(count));
@@ -654,6 +889,28 @@
     STAR_THRESHOLDS: STAR_THRESHOLDS,
     starsForClears: starsForClears,
     nextStarThreshold: nextStarThreshold,
+    STAR_RULES: STAR_RULES,
+    LV12_TOTAL: LV12_TOTAL,
+    LV12_STAR_THRESHOLDS: LV12_STAR_THRESHOLDS,
+    starThresholdsForLevel: starThresholdsForLevel,
+    starsForLevel: starsForLevel,
+    nextStarThresholdForLevel: nextStarThresholdForLevel,
+    threeStarThreshold: threeStarThreshold,
+    nextPuzzleIdOnClear: nextPuzzleIdOnClear,
+    isFloating: isFloating,
+    floatingPieces: floatingPieces,
+    overlapsOthers: overlapsOthers,
+    settleFloating: settleFloating,
+    placeAny: placeAny,
+    removeSettled: removeSettled,
+    rotate180BoardString: rotate180BoardString,
+    flipLRBoardString: flipLRBoardString,
+    flipUDBoardString: flipUDBoardString,
+    canonicalSolutionKey: canonicalSolutionKey,
+    boardStringFromPlacements: boardStringFromPlacements,
+    boardStringFromSolution: boardStringFromSolution,
+    canonicalKeyFromPlacements: canonicalKeyFromPlacements,
+    canonicalKeyFromSolution: canonicalKeyFromSolution,
     initialTrayOrients: initialTrayOrients,
     solutionCellsOf: solutionCellsOf,
     solutionPlacementOf: solutionPlacementOf,

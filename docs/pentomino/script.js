@@ -1,20 +1,18 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v4)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v5)
  *  · 레벨 선택(12개) → 퍼즐 화면(보드 6×10 + 컨트롤 5개 + 트레이)
- *  · v4 겹침 금지: 보드에 놓인 다른 조각·고정 조각과 1칸이라도 겹치는 자리에는 내려놓을 수 없다
- *          (engine.canPlace / engine.place 기준). 빈칸이 안 맞아도 겹치지 않는 자리는 그대로 자유롭게 놓는다.
- *          드래그 중 겹치는 자리는 붉은 경고 미리보기(고스트·겹침 칸)를 보여 주고, 놓으면 트레이/직전 위치로
- *          되돌아가며 가벼운 흔들림 + invalid 효과음 + 토스트. 클리어는 12조각이 모두 보드 안에 있고
- *          겹침 없이 60칸을 정확히 덮을 때만(engine.isComplete = isValidBoardState).
- *  · v3 탭: 한 번 탭 = 시계 90° 회전 / 두 번 탭(DOUBLE_TAP_MS 260ms 안) = 좌우 뒤집기 —
- *          트레이 조각·보드에 놓인 조각 모두. 회전·뒤집기는 FLIP 기반 180ms 부드러운 전환.
- *          v4: 보드 조각을 회전·뒤집었을 때 clampToBoard 후에도 다른 조각과 겹치면 적용하지 않고
- *          원래 방향 유지 + shake + invalid 효과음 + 토스트(첫 탭 회전이 막혀도 두 번째 탭의 flip(before)는 독립 검사).
- *  · v3 빼기: 보드 조각을 트레이 쪽으로 끌어 내리거나, 선택 후 하단 '빼기' 버튼.
- *  · v3 별: 레벨별 누적 클리어 횟수(clearedCounts) 5회 ★ · 10회 ★★ · 20회 ★★★ (최대 3개).
- *  · 저장(localStorage 'pentomino.save.v1'): 클리어 여부 · 누적 클리어 횟수 · 레벨별 최고 시간 · 레벨별 퍼즐 번호
+ *  · v5 위에 얹기: 보드 안 어디에 놓아도 트레이로 돌아가지 않는다(engine.placeAny).
+ *          고정 조각·다른 조각과 겹치면 위 층(floating)에 얹히고(z-index·입체 그림자·scale 1.04·밝은 테두리),
+ *          겹침이 없으면 바닥(placed)에 쏙 들어간다. 얹힌 조각은 항상 먼저 집힌다(DOM 뒤·z-index 높음).
+ *          클리어는 12조각 모두 placed(floating 0 + 겹침 0칸)로 60칸을 정확히 덮을 때만(engine.isComplete).
+ *  · v5 탭/스와이프: 한 번 탭 = 선택만(회전 안 함). 선택된 조각을 한 번 더 탭 = 시계 90° 회전(180ms).
+ *          선택된 상태로 조각이 아닌 화면 빈 곳을 왼쪽→오른쪽으로 쓱(Δx ≥ 48px, |Δx| > |Δy|·1.4) = 좌우 뒤집기.
+ *          드래그 시작 시 자동 선택. 보드 조각을 회전·뒤집어 겹치면 자동으로 floating 으로 올라가고, 겹침이 없어지면 내려앉는다.
+ *  · v5 별: 레벨별 누적 기준(engine.starsForLevel) — Lv.1 튜토리얼 1회 ★★★, 2~3 3회, 4~6 5회, 7~9 10회, 10~11 20회.
+ *          Lv.12 수집 챌린지: 4대칭 정규화 키(canonicalKeyFromPlacements)를 save.lv12Solutions 에 영구 저장,
+ *          고유 해답 2,339개 중 N개(★1 · ★★10 · ★★★50). 상단 도감 버튼에서 미니 썸네일 그리드로 본다.
+ *  · 저장(localStorage 'pentomino.save.v1'): 클리어 여부 · 누적 클리어 횟수 · 레벨별 최고 시간 · 레벨별 퍼즐 번호 · lv12Solutions[]
  *  · 향후 온라인 1:1 스피드 대결 연동을 위해 window.PentominoGame.getState() 로
- *    { level, puzzleId, placedCount, totalToPlace, placements, elapsedMs, cleared, clearedCount, stars, overlapCells ... } 를 읽을 수 있고,
- *    같은 (level, puzzleId) 는 항상 같은 퍼즐(engine.generatePuzzle — 결정적)을 만든다.
+ *    { level, puzzleId, placedCount, totalToPlace, placements, floating, selected, lv12Count, starThreshold, stars ... } 를 읽을 수 있다.
  */
 (function () {
   'use strict';
@@ -26,9 +24,11 @@
   var SAVE_KEY = 'pentomino.save.v1';
   var TAP_DIST = 7;
   var DRAG_LIFT_RATIO = 1.15;
-  var DOUBLE_TAP_MS = 260;   // 두 번째 탭이 이 시간 안이면 좌우 뒤집기
   var ANIM_MS = 180;         // 회전·뒤집기 전환 시간 (CSS cubic-bezier(0.22, 1, 0.36, 1))
   var ANIM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  var SWIPE_MIN_X = 48;      // 화면 왼쪽→오른쪽 스와이프 뒤집기 최소 가로 이동 px
+  var SWIPE_SLOPE = 1.4;     // 가로 이동이 세로 이동의 1.4배를 넘어야 함
+  var LV12_TOTAL = E.LV12_TOTAL || 2339;
 
   var PIECE_COLORS = {
     F: '#d2536b', I: '#e08a3c', L: '#e3bd45', N: '#9aa83f', P: '#57a05f', T: '#3fa4a0',
@@ -42,13 +42,15 @@
   var levelGrid = $('levelGrid'), heroMark = $('heroMark');
   var btnHowto = $('btnHowto'), levelsSfx = $('levelsSfx'), levelsBgm = $('levelsBgm');
   var btnBack = $('btnBack'), lvNum = $('lvNum'), tbPlaced = $('tbPlaced'), tbTotal = $('tbTotal'), timerEl = $('timer');
-  var btnMenu = $('btnMenu'), stage = $('stage'), board = $('board'), pieceLayer = $('pieceLayer'), overlapLayer = $('overlapLayer'), toastEl = $('toast');
+  var btnMenu = $('btnMenu'), stage = $('stage'), board = $('board'), pieceLayer = $('pieceLayer'), toastEl = $('toast');
+  var btnCollection = $('btnCollection'), collBadge = $('collBadge');
+  var collectionSheet = $('collectionSheet'), collectionGrid = $('collectionGrid'), collectionCount = $('collectionCount'), collectionEmpty = $('collectionEmpty'), collectionClose = $('collectionClose');
   var btnRotate = $('btnRotate'), btnFlip = $('btnFlip'), btnRemove = $('btnRemove'), btnUndo = $('btnUndo'), btnHint = $('btnHint');
   var tray = $('tray'), trayInner = $('trayInner'), dragLayer = $('dragLayer');
   var clearOverlay = $('clearOverlay'), clearTitle = $('clearTitle'), clearSub = $('clearSub'), clearBadge = $('clearBadge');
   var clearStars = $('clearStars'), clearStarMsg = $('clearStarMsg');
   var clearTime = $('clearTime'), clearHints = $('clearHints'), clearBest = $('clearBest');
-  var clearNext = $('clearNext'), clearOther = $('clearOther'), clearLevels = $('clearLevels');
+  var clearNext = $('clearNext'), clearOther = $('clearOther'), clearLevels = $('clearLevels'), clearCollection = $('clearCollection');
   var menuSheet = $('menuSheet'), menuTitle = $('menuTitle'), menuReset = $('menuReset'), menuOther = $('menuOther');
   var menuHelp = $('menuHelp'), menuSfx = $('menuSfx'), menuBgm = $('menuBgm'), menuLevels = $('menuLevels');
   var helpSheet = $('helpSheet'), helpClose = $('helpClose');
@@ -63,10 +65,10 @@
   E.PIECES.forEach(function (p) { if (relLum(PIECE_COLORS[p]) > 0.26) DARK_LABEL[p] = 1; });
 
   /* ── 저장 ─────────────────────────────────────────────── */
-  /* v2 저장 형식: clearedCounts[level] = 누적 클리어 횟수. 예전 v1 의 cleared[level]=true 는
-   * clearedCounts[level]=1 로 옮겨 준다(기존 기록 호환). cleared[level] 은 clearedCounts>0 과 같다. */
+  /* v5 저장 형식: clearedCounts[level] 누적 클리어 횟수 + lv12Solutions[60글자 정규화 키] (Lv.12 도감, 순서 = 찾은 순서).
+   * 예전 v1 의 cleared[level]=true 는 clearedCounts[level]=1 로 옮겨 준다(기존 기록 호환). */
   function loadSave() {
-    var s = { v: 2, cleared: {}, clearedCounts: {}, best: {}, puzzleIds: {} };
+    var s = { v: 3, cleared: {}, clearedCounts: {}, best: {}, puzzleIds: {}, nextPuzzleIds: {}, lv12Solutions: [] };
     try {
       var raw = window.localStorage && window.localStorage.getItem(SAVE_KEY);
       if (raw) {
@@ -90,17 +92,40 @@
             var lv3 = parseInt(k, 10);
             if (lv3 >= 1 && lv3 <= E.MAX_LEVEL && isFinite(o.puzzleIds[k]) && o.puzzleIds[k] >= 0) s.puzzleIds[lv3] = Math.floor(o.puzzleIds[k]);
           }
+          if (o.nextPuzzleIds) for (k in o.nextPuzzleIds) {
+            var lv4 = parseInt(k, 10);
+            if (lv4 >= 1 && lv4 <= E.MAX_LEVEL && isFinite(o.nextPuzzleIds[k]) && o.nextPuzzleIds[k] >= 0) s.nextPuzzleIds[lv4] = Math.floor(o.nextPuzzleIds[k]);
+          }
+          if (Array.isArray(o.lv12Solutions)) {
+            var seen = {};
+            for (var i = 0; i < o.lv12Solutions.length; i++) {
+              var key = o.lv12Solutions[i];
+              if (typeof key !== 'string' || key.length !== E.CELLS) continue;
+              if (!/^[FILNPTUVWXYZ]{60}$/.test(key)) continue;
+              if (E.canonicalSolutionKey(key) !== key) continue;   // 정규화 키만 남긴다
+              if (seen[key]) continue;
+              seen[key] = 1;
+              s.lv12Solutions.push(key);
+            }
+          }
         }
       }
     } catch (e) { /* 저장소를 못 쓰는 환경 무시 */ }
     for (var lv in s.clearedCounts) s.cleared[lv] = true;
+    /* 예전 저장(puzzleIds 만 있음) → nextPuzzleIds 가 없으면 puzzleIds 로 채운다 */
+    for (var lp in s.puzzleIds) {
+      if (s.puzzleIds.hasOwnProperty(lp) && !s.nextPuzzleIds.hasOwnProperty(lp)) s.nextPuzzleIds[lp] = s.puzzleIds[lp];
+    }
     return s;
   }
   function writeSave() {
     try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
   }
   function clearedCountOf(lv) { return save.clearedCounts[lv] || 0; }
-  function starsOf(lv) { return E.starsForClears(clearedCountOf(lv)); }
+  function lv12Count() { return save.lv12Solutions.length; }
+  /* 레벨 진행 수: Lv.12 는 모은 고유 해답 수, 나머지는 누적 클리어 횟수 */
+  function progressCountOf(lv) { return lv === 12 ? lv12Count() : clearedCountOf(lv); }
+  function starsOf(lv) { return E.starsForLevel(lv, progressCountOf(lv)); }
 
   /* ── 상태 ─────────────────────────────────────────────── */
   var save = loadSave();
@@ -119,8 +144,7 @@
   var cs = 56, tcs = 15;     // 보드 칸 px · 트레이 칸 px
   var snapEl = null;
   var drag = null;
-  var lastTap = null;        // { piece, source, time, beforeO, afterO } — 두 번 탭 판정용 (afterO = 첫 탭 결과 방향)
-  var previewOverlap = null; // 드래그 중 미리 보여 줄 겹침 칸 (없으면 null → 실제 겹침 칸)
+  var swipe = null;          // { pointerId, startX, startY, lastX, lastY, fired } — 선택 조각 좌→우 스와이프 뒤집기 추적
   var clearTimer = 0, toastTimer = 0;
 
   /* ── 타이머 ───────────────────────────────────────────── */
@@ -257,9 +281,10 @@
       if (!pl || p === excludePiece) return;
       var cells = E.cellsToBoard(p, pl.o, pl.x, pl.y);
       if (!cells) return;
+      var floating = E.isFloating(puzzle, placements, p);
       var bb = bboxOfCells(cells);
       html += pieceMarkup(p, bb.rel, bb.w, bb.h, cs, {
-        cls: 'placed' + (selected === p ? ' selected' : '') + (popPiece === p ? ' pop' : ''), gloss: true,
+        cls: 'placed' + (floating ? ' floating' : '') + (selected === p ? ' selected' : '') + (popPiece === p ? ' pop' : ''), gloss: true,
         style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;--wv:' + waveDelay(bb) + 'ms;'
       });
     });
@@ -275,24 +300,6 @@
     }
     pieceLayer.innerHTML = html;
     snapEl = null;
-    renderOverlapLayer();
-  }
-
-  /* ── 겹침 경고 레이어 (v3) ─────────────────────────────
-   * 실제 겹침 칸(고정↔사용자, 사용자↔사용자)을 붉은 대각선 빗금 + 붉은 테두리로 표시.
-   * 드래그 중에는 내려놓을 자리에서 겹칠 칸을 미리 보여 준다(previewOverlap). */
-  function renderOverlapLayer() {
-    if (!overlapLayer) return;
-    if (!puzzle) { overlapLayer.innerHTML = ''; return; }
-    var preview = previewOverlap !== null;
-    var cells = preview ? previewOverlap : E.getOverlapCells(puzzle, placements);
-    var html = '';
-    for (var i = 0; i < cells.length; i++) {
-      var c = cells[i], x = c % E.COLS, y = Math.floor(c / E.COLS);
-      html += '<span class="ov-cell' + (preview ? ' preview' : '') + '" data-cell="' + c + '" style="left:' + (x * cs) + 'px;top:' + (y * cs) + 'px;width:' + cs + 'px;height:' + cs + 'px;"></span>';
-    }
-    overlapLayer.innerHTML = html;
-    board.classList.toggle('has-overlap', !preview && cells.length > 0);
   }
 
   function renderTray() {
@@ -340,10 +347,19 @@
   function updateHud() {
     if (!puzzle) return;
     var pc = E.placedCount(placements);
+    var floating = E.floatingPieces(puzzle, placements);
     lvNum.textContent = puzzle.level;
     tbPlaced.textContent = pc;
     tbTotal.textContent = puzzle.missing.length;
-    tbSub.title = '레벨 ' + puzzle.level + ' · ' + puzzle.missing.length + '조각 중 ' + pc + '개 놓음';
+    tbSub.title = '레벨 ' + puzzle.level + ' · ' + puzzle.missing.length + '조각 중 ' + pc + '개 놓음' + (floating.length ? ' · 위에 얹힘 ' + floating.length : '');
+    /* v5: Lv.12 도감 버튼 (모은 해답 수 배지) */
+    var isLv12 = puzzle.level === 12;
+    btnCollection.hidden = !isLv12;
+    if (isLv12) {
+      var n12 = lv12Count();
+      collBadge.textContent = String(n12);
+      btnCollection.setAttribute('aria-label', '해답 도감 (' + n12 + ' / ' + LV12_TOTAL.toLocaleString('en-US') + ')');
+    }
     btnUndo.disabled = cleared || undoStack.length === 0;
     btnRotate.disabled = cleared;
     btnFlip.disabled = cleared;
@@ -367,24 +383,36 @@
     var remaining = puzzle ? puzzle.missing.filter(function (p) { return !placements[p]; }) : [];
     var trayRem = {};
     remaining.forEach(function (p) { trayRem[p] = trayO[p]; });
-    var count = clearedCountOf(level);
+    var count = progressCountOf(level);
+    var starThreshold = E.starThresholdsForLevel(level);
+    var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 4,
+      version: 5,
       screen: screen,
       level: level,
       puzzleId: puzzleId,
       puzzleKey: puzzle ? puzzle.key : null,
+      nextPuzzleId: save.nextPuzzleIds[level],
       placedCount: E.placedCount(placements),
       totalToPlace: puzzle ? puzzle.missing.length : level,
       placedPieces: Object.keys(placements),
       placements: E.clonePlacements(placements),
+      floating: floating,
+      floatingCount: floating.length,
       remainingPieces: remaining,
       trayOrients: trayRem,
       selected: selected,
       selectedOnBoard: !!(selected && placements[selected]),
+      selectedFloating: !!(selected && placements[selected] && floating.indexOf(selected) >= 0),
       overlapCells: puzzle ? E.getOverlapCells(puzzle, placements) : [],
-      clearedCount: count,
-      stars: E.starsForClears(count),
+      clearedCount: clearedCountOf(level),
+      progressCount: count,
+      lv12Count: lv12Count(),
+      lv12Total: LV12_TOTAL,
+      lv12Solutions: save.lv12Solutions.slice(),
+      starThreshold: starThreshold,
+      nextStarThreshold: E.nextStarThresholdForLevel(level, count),
+      stars: starsOf(level),
       elapsedMs: Math.round(timerNow()),
       timerRunning: timerOn,
       hintsUsed: hintsUsed,
@@ -393,15 +421,6 @@
     };
   }
   function shallowCopy(o) { var r = {}; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k]; return r; }
-
-  /* ── 가벼운 흔들림 (v4: 겹침 거부·회전 불가) ──────────── */
-  function shakeEl(el) {
-    if (!el || !el.classList) return;
-    el.classList.remove('shake');
-    void el.offsetWidth;      // 연속 흔들림도 다시 시작되도록 강제 reflow
-    el.classList.add('shake');
-    window.setTimeout(function () { if (el && el.classList) el.classList.remove('shake'); }, 380);
-  }
 
   /* ── 토스트 ───────────────────────────────────────────── */
   function toast(msg) {
@@ -455,26 +474,53 @@
     for (var i = 0; i < 3; i++) h += '<i class="st' + (i < stars ? ' on' : '') + '">★</i>';
     return h;
   }
-  /* 진행 숫자: 3/5 → 7/10 → 14/20 → 20+ */
-  function progressText(count) {
-    if (count >= E.STAR_THRESHOLDS[2]) return '20+';
-    if (count >= E.STAR_THRESHOLDS[1]) return count + '/20';
-    if (count >= E.STAR_THRESHOLDS[0]) return count + '/10';
-    return count + '/5';
+  /* v5 레벨 카드: 레벨별 별 기준 (★★★까지 필요한 횟수/해답 수) 과 진행 표시 */
+  function levelCardInfo(lv) {
+    var stars = starsOf(lv);
+    var count = progressCountOf(lv);
+    var req = E.threeStarThreshold(lv);
+    if (lv === 12) {
+      var totalStr = LV12_TOTAL.toLocaleString('en-US');
+      return {
+        stars: stars, count: count, req: req,
+        sub: count >= LV12_TOTAL ? '완전 정복' : '수집 챌린지',
+        prog: count.toLocaleString('en-US') + ' / ' + totalStr,
+        reqText: '★★★ ' + req + '개',
+        aria: 'Lv.12 · 수집 챌린지 · 모은 해답 ' + count + ' / ' + LV12_TOTAL + ' · 별 ' + stars + '개 (★★★ ' + req + '개)',
+        cls: ' challenge' + (count >= LV12_TOTAL ? ' perfect' : '')
+      };
+    }
+    if (lv === 1) {
+      return {
+        stars: stars, count: count, req: 1,
+        sub: '튜토리얼',
+        prog: count > 0 ? '완료' : '0/1',
+        reqText: '★★★ 1회',
+        aria: 'Lv.1 · 튜토리얼 · 1회 클리어하면 별 3개 · 완료 ' + count + '회 · 별 ' + stars + '개',
+        cls: ' tutorial'
+      };
+    }
+    return {
+      stars: stars, count: count, req: req,
+      sub: lv + '조각',
+      prog: count + '/' + req,
+      reqText: '★★★ ' + req + '회',
+      aria: 'Lv.' + lv + ' · ' + lv + '조각 · ' + req + '회 클리어하면 별 3개 · 완료 ' + count + '회 · 별 ' + stars + '개',
+      cls: ''
+    };
   }
 
   function renderLevelGrid() {
     var html = '';
     for (var lv = 1; lv <= E.MAX_LEVEL; lv++) {
-      var count = clearedCountOf(lv);
-      var done = count > 0;
-      var stars = E.starsForClears(count);
+      var info = levelCardInfo(lv);
+      var done = info.stars > 0;
       var best = save.best[lv];
-      var prog = progressText(count);
-      html += '<button type="button" class="level-tile' + (done ? ' cleared' : '') + (stars >= 3 ? ' star3' : '') + '" data-level="' + lv + '" data-count="' + count + '" data-stars="' + stars + '" aria-label="Lv.' + lv + ' · ' + lv + '조각 · 완료 ' + count + '회 · 별 ' + stars + '개' + (done ? ' · 완료' : '') + '">' +
+      html += '<button type="button" class="level-tile' + (done ? ' cleared' : '') + (info.stars >= 3 ? ' star3' : '') + info.cls + '" data-level="' + lv + '" data-count="' + info.count + '" data-stars="' + info.stars + '" data-req="' + info.req + '" aria-label="' + info.aria + '">' +
         '<span class="lt-head"><span class="lt-num">Lv.' + lv + '</span>' + (best ? '<span class="lt-best">' + fmtTime(best) + '</span>' : '') + '</span>' +
-        '<span class="lt-stars' + (stars >= 3 ? ' full' : '') + '" aria-hidden="true">' + starsMarkup(stars) + '</span>' +
-        '<span class="lt-foot"><span class="lt-sub">' + lv + '조각</span><span class="lt-prog">' + prog + '</span></span>' +
+        '<span class="lt-stars' + (info.stars >= 3 ? ' full' : '') + '" aria-hidden="true">' + starsMarkup(info.stars) + '</span>' +
+        '<span class="lt-foot"><span class="lt-sub">' + info.sub + '</span><span class="lt-prog">' + info.prog + '</span></span>' +
+        '<span class="lt-req">' + info.reqText + '</span>' +
         (done ? '<span class="lt-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' : '') +
         '</button>';
     }
@@ -482,13 +528,22 @@
   }
 
   /* ── 레벨 시작 · 퍼즐 로드 ───────────────────────────── */
+  /* v5.1: startLevel(lv) 은 이 레벨에서 "다음에 열 퍼즐"인 save.nextPuzzleIds[lv] 를 연다.
+   *   · 클리어하지 않고 나갔다 돌아오면 nextPuzzleIds[lv] 는 그대로 → 방금 풀던 퍼즐 그대로.
+   *   · 클리어하면 onClear 에서 nextPuzzleIds[lv] = 다음 번호(+1, 48개면 0으로 순환) → 다시 들어가면 새 퍼즐.
+   *   · pid 를 직접 넘기면 그 번호를 연다(다음 레벨 버튼·외부 제어용). */
   function startLevel(lv, pid) {
     level = E.clampLevel(lv);
+    var bankLen = (SOL && SOL.length) ? SOL.length : 48;
+    var nextSaved = save.nextPuzzleIds[level];
     var saved = save.puzzleIds[level];
-    puzzleId = (pid === undefined || pid === null) ? (isFinite(saved) && saved >= 0 ? saved : 0) : Math.max(0, Math.floor(pid));
+    var base = (isFinite(nextSaved) && nextSaved >= 0) ? nextSaved : ((isFinite(saved) && saved >= 0) ? saved : 0);
+    puzzleId = (pid === undefined || pid === null) ? base : Math.max(0, Math.floor(pid));
+    puzzleId = ((puzzleId % bankLen) + bankLen) % bankLen;
     save.puzzleIds[level] = puzzleId;
+    save.nextPuzzleIds[level] = puzzleId;
     writeSave();
-    hideMenu(); hideHelp(); hideClearOverlay();
+    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
     showScreen('game');
     loadPuzzle();
   }
@@ -504,10 +559,10 @@
     cleared = false;
     popPiece = null;
     drag = null;
-    lastTap = null;
-    previewOverlap = null;
+    if (swipe) cancelSwipe();
     dragLayer.hidden = true; dragLayer.innerHTML = '';
     board.classList.remove('clearing');
+    hideCollection();
     hideClearOverlay();
     timerReset();
     fitLayout();
@@ -517,8 +572,10 @@
 
   function doOtherPuzzle() {
     if (!puzzle) return;
-    puzzleId += 1;
+    var bankLen = (SOL && SOL.length) ? SOL.length : 48;
+    puzzleId = (puzzleId + 1) % bankLen;
     save.puzzleIds[level] = puzzleId;
+    save.nextPuzzleIds[level] = puzzleId;
     writeSave();
     hideMenu(); hideClearOverlay();
     loadPuzzle();
@@ -534,8 +591,7 @@
     hintsUsed = 0;
     cleared = false;
     popPiece = null;
-    lastTap = null;
-    previewOverlap = null;
+    if (swipe) cancelSwipe();
     board.classList.remove('clearing');
     hideClearOverlay();
     timerReset();
@@ -546,16 +602,17 @@
 
   function goLevels() {
     timerReset();
-    hideMenu(); hideHelp(); hideClearOverlay();
+    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
     if (drag) { cancelDrag(); }
+    if (swipe) cancelSwipe();
     cleared = false;
     showScreen('levels');
     emitState();
   }
 
-  /* ── 시트(메뉴·도움말) ───────────────────────────────── */
+  /* ── 시트(메뉴·도움말·도감) ───────────────────────────── */
   function updateSheetState() {
-    sheetOpen = !menuSheet.hidden || !helpSheet.hidden;
+    sheetOpen = !menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden;
     syncTimer();
   }
   function openMenu() {
@@ -569,7 +626,7 @@
   function openHelp() { helpSheet.hidden = false; updateSheetState(); }
   function hideHelp() { if (!helpSheet.hidden) { helpSheet.hidden = true; updateSheetState(); } }
 
-  /* ── 선택 · 회전 · 뒤집기 · 탭(회전/두 번 탭=뒤집기) (v3) ───── */
+  /* ── 선택 · 회전 · 뒤집기 — v5 탭(선택 → 재탭 회전) · 스와이프 뒤집기 ───── */
   function recordOf(piece) {
     if (placements[piece]) return placements[piece].o;
     if (Object.prototype.hasOwnProperty.call(trayO, piece)) return trayO[piece];
@@ -588,16 +645,15 @@
   }
 
   /* FLIP 전환: 새 방향 모양에서 출발해 이전 모양으로 보이게 시작하고, 180ms 동안 제자리로.
-   *   rot      : 새 모양을 -90° 돌렸던 자리(= 이전 모양)에서 0°로 → 시계 +90° 정방향 회전
-   *   flip     : 새 모양을 좌우 반전(scaleX(-1))해서 0°로 → 좌우 뒤집기
-   *   flipundo : 두 번 탭 — 직전 탭의 90° 회전을 되돌리면서 뒤집기 (rotate(90deg) scaleX(-1) → 0°/scaleX(1))
+   *   rot  : 새 모양을 -90° 돌렸던 자리(= 이전 모양)에서 0°로 → 시계 +90° 정방향 회전
+   *   flip : 새 모양을 좌우 반전(scaleX(-1))해서 0°로 → 좌우 뒤집기
    * position 은 translate(dx,dy) 로 이전 중심 → 새 중심을 함께 부드럽게 옮긴다. */
   function animatePieceTransform(el, kind, oldRect) {
     if (!el || !oldRect) return;
     var nb = el.getBoundingClientRect();
     var dx = (oldRect.left + oldRect.width / 2) - (nb.left + nb.width / 2);
     var dy = (oldRect.top + oldRect.height / 2) - (nb.top + nb.height / 2);
-    var r0 = kind === 'rot' ? 'rotate(-90deg)' : (kind === 'flipundo' ? 'rotate(90deg)' : 'rotate(0deg)');
+    var r0 = kind === 'rot' ? 'rotate(-90deg)' : 'rotate(0deg)';
     var f0 = kind === 'rot' ? 'scaleX(1)' : 'scaleX(-1)';
     var from = 'translate(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px) ' + r0 + ' ' + f0;
     var to = 'translate(0px,0px) rotate(0deg) scaleX(1)';
@@ -626,30 +682,14 @@
     emitState();
   }
 
-  /* 회전·뒤집기 거부 (v4): 원래 방향 유지 + 선택 + 가벼운 흔들림 + invalid + 토스트 */
-  function rejectOrientationChange(piece, source) {
-    popPiece = null;
-    selected = piece;
-    renderTray();
-    renderBoardPieces();
-    updateHud();
-    emitState();
-    Snd.play('invalid');
-    var el = source === 'board'
-      ? pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]')
-      : trayInner.querySelector('.tray-slot[data-piece="' + piece + '"]');
-    shakeEl(el);
-    toast('공간이 부족해 돌릴 수 없어요');
-  }
-
   /* 방향 변경 적용 — 트레이 조각은 trayO, 보드 조각은 placements 를 바꾸고 FLIP 애니메이션을 트는다.
-   * v4: 보드 조각은 clampToBoard 후에도 다른 조각·고정 조각과 겹치면(canPlace false) 적용하지 않는다.
-   * 반환: 적용됐으면 true, 거부됐으면 false. */
+   * v5: 보드 조각은 clampToBoard 한 새 방향으로 항상 적용한다. 다른 조각·고정 조각과 겹치면 자동으로
+   *     floating(위에 얹힘), 겹침이 없으면 placed(바닥)로 내려앉는다 — 층은 engine.isFloating 계산. */
   function applyOrientationChange(piece, source, newO, animKind) {
     var curO = recordOf(piece);
     if (curO === null) return false;
     if (newO === curO) {
-      // 모양이 그대로인 방향 전환(예: X 조각) — 선택만 하고 소리만
+      // 모양이 그대로인 방향 전환(예: X 조각, 대칭 방향) — 소리만
       selected = piece;
       Snd.play(animKind === 'rot' ? 'rotate' : 'flip');
       renderTray();
@@ -661,22 +701,23 @@
     if (source === 'board' && placements[piece]) {
       var pl = placements[piece];
       var c = E.clampToBoard(piece, newO, pl.x, pl.y);
-      /* v4: 겹치면 회전·뒤집기 자체를 적용하지 않는다 — 원래 방향 유지 */
-      if (!c || !E.canPlace(puzzle, placements, piece, newO, c.x, c.y)) {
-        rejectOrientationChange(piece, source);
-        return false;
-      }
+      if (!c) return false;
+      var wasFloating = E.isFloating(puzzle, placements, piece);
       var oldBoardRect = measurePieceEl(pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]'));
       pushUndo();
-      placements = E.clonePlacements(placements);
-      placements[piece] = { o: newO, x: c.x, y: c.y };
+      var reoriented = E.placeAny(puzzle, placements, piece, newO, c.x, c.y);
+      if (!reoriented) return false;
+      placements = reoriented;
       selected = piece;
       popPiece = null;
+      var nowFloating = E.isFloating(puzzle, placements, piece);
       renderBoardPieces();
       animatePieceTransform(pieceLayer.querySelector('.piece.placed[data-piece="' + piece + '"]'), animKind, oldBoardRect);
       Snd.play(animKind === 'rot' ? 'rotate' : 'flip');
       updateHud();
       emitState();
+      if (nowFloating && !wasFloating) toast('겹쳐서 위에 얹혔어요');
+      else if (!nowFloating && wasFloating) toast('빈칸에 쏙 들어갔어요');
       if (!cleared && E.isComplete(puzzle, placements)) onClear();
       return true;
     }
@@ -691,32 +732,20 @@
     return true;
   }
 
-  function nowMs() {
-    try { return (window.performance && window.performance.now) ? window.performance.now() : 0; } catch (e) { return 0; }
-  }
-
-  /* 한 번 탭 = 시계 90° 회전(+ 선택 유지), 두 번 탭(DOUBLE_TAP_MS 안) = 직전 회전을 되돌리며 좌우 뒤집기.
-   * 트레이 조각·보드에 놓인 조각 모두에 적용. 고정(빗금) 조각은 여기까지 오지 않는다.
-   * v4: 첫 탭 회전이 공간 부족으로 막혔어도 두 번째 탭의 flip(첫 탭 이전 방향)은 독립적으로 겹침 검사 후
-   *     가능하면 뒤집기 적용, 불가능하면 거부한다. (beforeO = 첫 탭 이전 방향, afterO = 첫 탭 뒤 실제 방향) */
+  /* v5 탭: 아직 선택되지 않은 조각을 한 번 탭 → 선택만(회전 안 함).
+   *        이미 선택된 조각을 한 번 더 탭 → 시계 방향 90° 회전(180ms FLIP).
+   * 뒤집기: 선택된 상태에서 조각이 아닌 화면 빈 곳을 왼쪽→오른쪽 스와이프(또는 뒤집기 버튼). */
   function tapPiece(piece, source) {
     if (cleared || !puzzle || !piece) return;
     if (source === 'board' && !placements[piece]) return;
     if (source === 'tray' && (placements[piece] || recordOf(piece) === null)) return;
-    var now = nowMs();
-    var curO = recordOf(piece);
-    var isDouble = !!(lastTap && lastTap.piece === piece && lastTap.source === source &&
-      (now - lastTap.time) <= DOUBLE_TAP_MS &&
-      curO === lastTap.afterO);
-    if (isDouble) {
-      var flipFromPrev = E.flipOrientation(piece, lastTap.beforeO);
-      lastTap = null;
-      applyOrientationChange(piece, source, flipFromPrev, 'flipundo');
+    if (selected === piece) {
+      var curO = recordOf(piece);
+      if (curO === null) return;
+      applyOrientationChange(piece, source, E.rotateOrientation(piece, curO), 'rot');
       return;
     }
-    var newO = E.rotateOrientation(piece, curO);
-    var applied = applyOrientationChange(piece, source, newO, 'rot');
-    lastTap = { piece: piece, source: source, time: now, beforeO: curO, afterO: applied ? recordOf(piece) : curO };
+    selectPiece(piece);
   }
 
   function transformActive(kind) {
@@ -739,7 +768,6 @@
     }
     var curO = recordOf(selected);
     if (curO === null) return;
-    lastTap = null;
     var newO = kind === 'rot' ? E.rotateOrientation(selected, curO) : E.flipOrientation(selected, curO);
     applyOrientationChange(selected, placements[selected] ? 'board' : 'tray', newO, kind);
   }
@@ -754,7 +782,6 @@
       toast('보드에서 뺄 조각을 먼저 탭해 고르세요');
       return;
     }
-    lastTap = null;
     pickUpFromBoard(selected);
   }
 
@@ -771,8 +798,6 @@
     trayO = snap.trayO;
     selected = null;
     popPiece = null;
-    lastTap = null;
-    previewOverlap = null;
     if (hintPiece && placements[hintPiece]) hintPiece = null;
     Snd.play('undo');
     renderBoardPieces();
@@ -797,7 +822,7 @@
   }
 
   /* ── 놓기 · 집기 · 완성 ──────────────────────────────── */
-  function afterBoardChange(placedPiece, overlapCount) {
+  function afterBoardChange(placedPiece, floating) {
     if (hintPiece && placements[hintPiece]) hintPiece = null;
     popPiece = placedPiece || null;
     renderBoardPieces();
@@ -810,10 +835,7 @@
         if (el) el.classList.remove('pop');
       }, 280);
     }
-    if (overlapCount > 0) {
-      Snd.play('overlap');
-      toast('겹친 칸 ' + overlapCount + '개 — 붉은 빗금을 맞춰 보세요');
-    }
+    if (floating) toast('위에 얹었어요 — 빈칸으로 옮기면 쏙 들어가요');
     if (!cleared && E.isComplete(puzzle, placements)) onClear();
   }
 
@@ -821,11 +843,10 @@
     var pl = placements[piece];
     if (!pl) return;
     pushUndo();
-    delete placements[piece];
+    placements = E.removeSettled(puzzle, placements, piece);
     trayO[piece] = pl.o;
     selected = piece;
     popPiece = null;
-    lastTap = null;
     if (hintPiece && placements[hintPiece]) hintPiece = null;
     Snd.play('remove');
     renderBoardPieces();
@@ -838,54 +859,98 @@
     cleared = true;
     selected = null;
     hintPiece = null;
-    previewOverlap = null;
-    lastTap = null;
+    if (swipe) cancelSwipe();
     renderBoardPieces();
     syncTimer();
     var ms = Math.round(timerAccum);
     var prev = save.best[level];
     var isNew = !prev || ms < prev;
-    /* 누적 클리어 횟수 + 별 (v3) */
+    /* 누적 클리어 횟수 (v5: 별은 레벨별 기준·Lv.12는 모은 해답 수) */
+    var prevStars = starsOf(level);
     var prevCount = clearedCountOf(level);
     var count = prevCount + 1;
-    var prevStars = E.starsForClears(prevCount);
-    var stars = E.starsForClears(count);
-    var newStar = stars > prevStars;
-    var nextT = E.nextStarThreshold(count);
     save.clearedCounts[level] = count;
     save.cleared[level] = true;
     if (isNew) save.best[level] = ms;
+    /* v5.1: 방금 깬 퍼즐은 끝 — 클리어 즉시 이 레벨의 다음 퍼즐 번호로 전진·저장한다.
+     *   레벨 목록에서 다시 들어가든 · 새로고침 후 들어가든 · 다음 퍼즐을 누르든 항상 새 퍼즐이 열린다. */
+    var bankLen = (SOL && SOL.length) ? SOL.length : 48;
+    save.nextPuzzleIds[level] = E.nextPuzzleIdOnClear(puzzleId, bankLen);
+
+    /* Lv.12 수집 챌린지: 4대칭 정규화 키를 해답 도감(lv12Solutions)에 영구 저장 */
+    var isLv12 = level === 12;
+    var lv12New = false;
+    if (isLv12) {
+      var key = E.canonicalKeyFromPlacements(placements);
+      if (key && save.lv12Solutions.indexOf(key) < 0) {
+        save.lv12Solutions.push(key);
+        lv12New = true;
+      }
+    }
     writeSave();
+    var stars = starsOf(level);
+    var newStar = stars > prevStars;
+    var nextT = E.nextStarThresholdForLevel(level, progressCountOf(level));
     updateHud();
     board.classList.add('clearing');
     Snd.play('clear');
     emitState();
     window.clearTimeout(clearTimer);
     clearTimer = window.setTimeout(function () {
-      clearTitle.textContent = 'Lv.' + level + ' 완성!';
-      clearSub.textContent = 'Lv.' + level + ' · ' + level + '조각 · ' + count + '번째 클리어' + (puzzleId > 0 ? ' · 퍼즐 ' + (puzzleId + 1) : '');
+      var i, sh = '';
+      if (isLv12) {
+        var totalStr = LV12_TOTAL.toLocaleString('en-US');
+        var n12 = lv12Count();
+        var nStr = n12.toLocaleString('en-US');
+        var perfect = n12 >= LV12_TOTAL;
+        clearTitle.textContent = lv12New ? '새 해답 발견!' : '이미 찾은 해답';
+        clearSub.textContent = lv12New
+          ? '새 해답 발견! ' + nStr + ' / ' + totalStr
+          : '이미 찾은 해답이에요 (' + nStr + ' / ' + totalStr + ')';
+        clearSub.classList.toggle('solution-new', lv12New);
+        for (i = 0; i < 3; i++) {
+          sh += '<span class="cs-star' + (i < stars ? ' on' : '') + (newStar && i === stars - 1 ? ' new' : '') + '" data-i="' + i + '">★</span>';
+        }
+        clearStars.innerHTML = sh;
+        clearStars.setAttribute('aria-label', '별 ' + stars + '개 (최대 3개)');
+        clearStars.setAttribute('data-stars', String(stars));
+        clearStars.classList.toggle('new-star', newStar || perfect);
+        if (perfect) clearStarMsg.textContent = '완전 정복! ' + nStr + ' / ' + totalStr + ' ★★★';
+        else if (newStar) clearStarMsg.textContent = stars >= 3 ? '별 3개 최대 달성! ★★★' : '새 별 획득! ★ ' + stars + '개 · 다음 별까지 ' + (nextT - n12) + '개';
+        else if (nextT === null) clearStarMsg.textContent = '최대 별 달성! ★★★';
+        else clearStarMsg.textContent = '다음 별까지 ' + (nextT - n12) + '개';
+        clearStarMsg.classList.toggle('new', newStar || perfect);
+        clearBadge.textContent = lv12New ? '새 해답' : '중복';
+        clearBadge.hidden = !lv12New;
+        clearCollection.hidden = false;
+      } else {
+        clearTitle.textContent = level === 1 ? '튜토리얼 완료!' : 'Lv.' + level + ' 완성!';
+        clearSub.textContent = 'Lv.' + level + ' · ' + level + '조각 · ' + count + '번째 클리어' + (puzzleId > 0 ? ' · 퍼즐 ' + (puzzleId + 1) : '');
+        clearSub.classList.remove('solution-new');
+        /* 별 3칸 — 이번에 새로 얻은 별은 반짝 강조 */
+        for (i = 0; i < 3; i++) {
+          sh += '<span class="cs-star' + (i < stars ? ' on' : '') + (newStar && i === stars - 1 ? ' new' : '') + '" data-i="' + i + '">★</span>';
+        }
+        clearStars.innerHTML = sh;
+        clearStars.setAttribute('aria-label', '별 ' + stars + '개 (최대 3개)');
+        clearStars.setAttribute('data-stars', String(stars));
+        clearStars.classList.toggle('new-star', newStar);
+        if (newStar) {
+          clearStarMsg.textContent = stars >= 3 ? '별 3개 최대 달성! ★★★' : '새 별 획득! ★ ' + stars + '개 · 다음 별까지 ' + (nextT - count) + '번';
+        } else if (nextT === null) {
+          clearStarMsg.textContent = '최대 별 달성! ★★★ (누적 ' + count + '회)';
+        } else {
+          clearStarMsg.textContent = '다음 별까지 ' + (nextT - count) + '번';
+        }
+        clearStarMsg.classList.toggle('new', newStar);
+        clearBadge.textContent = '새 기록';
+        clearBadge.hidden = !isNew;
+        clearCollection.hidden = true;
+      }
       clearTime.textContent = fmtTime(ms);
       clearHints.textContent = String(hintsUsed);
       clearBest.textContent = fmtTime(save.best[level]);
-      clearBadge.hidden = !isNew;
-      /* 별 3칸 — 이번에 새로 얻은 별은 반짝 강조 */
-      var sh = '';
-      for (var i = 0; i < 3; i++) {
-        sh += '<span class="cs-star' + (i < stars ? ' on' : '') + (newStar && i === stars - 1 ? ' new' : '') + '" data-i="' + i + '">★</span>';
-      }
-      clearStars.innerHTML = sh;
-      clearStars.setAttribute('aria-label', '별 ' + stars + '개 (최대 3개)');
-      clearStars.setAttribute('data-stars', String(stars));
-      clearStars.classList.toggle('new-star', newStar);
-      if (newStar) {
-        clearStarMsg.textContent = stars >= 3 ? '별 3개 최대 달성! ★★★' : '새 별 획득! ★ ' + stars + '개 · 다음 별까지 ' + (nextT - count) + '번';
-      } else if (nextT === null) {
-        clearStarMsg.textContent = '최대 별 달성! ★★★ (누적 ' + count + '회)';
-      } else {
-        clearStarMsg.textContent = '다음 별까지 ' + (nextT - count) + '번';
-      }
-      clearStarMsg.classList.toggle('new', newStar);
-      if (newStar) {
+      if (newStar || (isLv12 && lv12New)) {
         window.setTimeout(function () { Snd.play('star'); }, 620);
       }
       if (level < E.MAX_LEVEL) {
@@ -908,7 +973,7 @@
     if (snapEl && snapEl.parentNode) snapEl.parentNode.removeChild(snapEl);
     snapEl = null;
   }
-  /* state: 'ok' = 겹침 없음(흰 점선), 'warn' = 겹침 있음(내려놓기 불가, 붉은 경고 미리보기) */
+  /* state: 'ok' = 빈칸(바닥에 쏙 들어감), 'float' = 다른 조각·고정 조각 위(그 자리 위에 얹힘) */
   function setSnapGhost(piece, o, tx, ty, state) {
     clearSnapGhost();
     var or = E.orientation(piece, o);
@@ -919,11 +984,11 @@
     }
     if (!abs.length) return;
     var bb = bboxOfCells(abs);
-    var ok = state !== 'warn';
+    var isFloat = state === 'float';
     var holder = document.createElement('div');
     holder.innerHTML = pieceMarkup(piece, bb.rel, bb.w, bb.h, cs, {
-      cls: 'snap ' + (ok ? 'ok' : 'warn'), noLabel: true,
-      gloss: ok, style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;'
+      cls: 'snap ' + (isFloat ? 'float' : 'ok'), noLabel: true,
+      gloss: !isFloat, style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;'
     });
     snapEl = holder.firstChild;
     pieceLayer.appendChild(snapEl);
@@ -933,13 +998,22 @@
   function onPointerDown(e) {
     if (screen !== 'game' || cleared || !puzzle) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (drag) return;
-    if (!clearOverlay.hidden || !menuSheet.hidden || !helpSheet.hidden) return;
+    if (drag || swipe) return;
+    if (!clearOverlay.hidden || !menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden) return;
     var t = e.target;
     if (!t || !t.closest) return;
     var slot = t.closest('.tray-slot');
     var placedEl = t.closest('.piece.placed');
-    if (!slot && !placedEl) return;
+    if (!slot && !placedEl) {
+      /* v5: 조각이 아닌 화면 빈 영역 — 선택된 조각이 있으면 왼쪽→오른쪽 스와이프 뒤집기 추적 */
+      if (!selected) return;
+      if (t.closest('button, .ctl, .sheet-backdrop, .overlay, .coll-card, .clear-card')) return;
+      swipe = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, fired: false };
+      window.addEventListener('pointermove', onSwipeMove, { passive: false });
+      window.addEventListener('pointerup', onSwipeUp);
+      window.addEventListener('pointercancel', onSwipeCancel);
+      return;
+    }
     Snd.unlock();
     if (slot) {
       var piece = slot.getAttribute('data-piece');
@@ -982,6 +1056,50 @@
     window.removeEventListener('pointercancel', onPointerCancel);
   }
 
+  /* v5: 선택된 조각이 있을 때 조각이 아닌 화면 빈 곳을 왼쪽→오른쪽으로 쓱 밀면 좌우 뒤집기
+   *   조건: Δx ≥ 48px 이고 |Δx| > |Δy| × 1.4 (오른쪽→왼쪽·세로 이동은 무시) */
+  function swipeQualifies(dx, dy) {
+    return dx >= SWIPE_MIN_X && Math.abs(dx) > Math.abs(dy) * SWIPE_SLOPE;
+  }
+  function fireSwipeFlip() {
+    if (!selected || cleared || !puzzle) return false;
+    var curO = recordOf(selected);
+    if (curO === null) return false;
+    var newO = E.flipOrientation(selected, curO);
+    applyOrientationChange(selected, placements[selected] ? 'board' : 'tray', newO, 'flip');
+    toast('뒤집기');
+    return true;
+  }
+  function onSwipeMove(e) {
+    if (!swipe || e.pointerId !== swipe.pointerId) return;
+    swipe.lastX = e.clientX; swipe.lastY = e.clientY;
+    if (e.cancelable) e.preventDefault();
+    if (!swipe.fired && swipeQualifies(swipe.lastX - swipe.startX, swipe.lastY - swipe.startY)) {
+      swipe.fired = true;
+      fireSwipeFlip();
+    }
+  }
+  function onSwipeUp(e) {
+    if (!swipe || e.pointerId !== swipe.pointerId) return;
+    var s = swipe;
+    swipe = null;
+    removeSwipeListeners();
+    if (!s.fired && swipeQualifies(e.clientX - s.startX, e.clientY - s.startY)) fireSwipeFlip();
+  }
+  function onSwipeCancel(e) {
+    if (!swipe || e.pointerId !== swipe.pointerId) return;
+    cancelSwipe();
+  }
+  function removeSwipeListeners() {
+    window.removeEventListener('pointermove', onSwipeMove);
+    window.removeEventListener('pointerup', onSwipeUp);
+    window.removeEventListener('pointercancel', onSwipeCancel);
+  }
+  function cancelSwipe() {
+    removeSwipeListeners();
+    swipe = null;
+  }
+
   function buildDragPiece() {
     var or = E.orientation(drag.piece, drag.o);
     dragLayer.innerHTML = pieceMarkup(drag.piece, or.cells, or.w, or.h, cs, { cls: 'drag-piece', gloss: true });
@@ -995,8 +1113,7 @@
 
   function beginDragVisual() {
     drag.moved = true;
-    selected = null;
-    lastTap = null;
+    selected = drag.piece;   // v5: 드래그 시작 시 자동 선택
     if (drag.source === 'tray') {
       if (drag.slotEl) drag.slotEl.classList.remove('selected');
       if (drag.slotEl) drag.slotEl.classList.add('dragging');
@@ -1027,21 +1144,14 @@
     var tyRaw = Math.round((floatTop - b.top) / cs);
     var cl = E.clampToBoard(drag.piece, drag.o, txRaw, tyRaw);
     var tx = cl ? cl.x : txRaw, ty = cl ? cl.y : tyRaw;
-    /* v4: 겹치는 칸이 있으면 붉은 경고 미리보기 — 놓을 수 없는 자리임을 미리 알린다 */
+    /* v5: 겹치는 칸이 있으면 그 자리 위에 얹힘(floating), 없으면 빈칸에 쏙(placed) */
     var overlap = E.getPieceOverlapCells(puzzle, placements, drag.piece, drag.o, tx, ty);
-    /* v4: 겹침이 1칸이라도 있으면 놓을 수 없다(canPlace 기준). 빈칸이 안 맞아도 겹치지만 않으면 놓을 수 있다. */
-    var fits = E.canPlace(puzzle, placements, drag.piece, drag.o, tx, ty);
-    drag.target = { x: tx, y: ty, valid: fits && overlap.length === 0, o: drag.o, overlap: overlap.length };
-    drag.valid = drag.target.valid;
-    if (overBoard) {
-      setSnapGhost(drag.piece, drag.o, tx, ty, overlap.length ? 'warn' : 'ok');
-      previewOverlap = overlap.slice();
-    } else {
-      clearSnapGhost();
-      previewOverlap = null;
-    }
-    renderOverlapLayer();
-    if (drag.svg) drag.svg.classList.toggle('warn', overBoard && overlap.length > 0);
+    var willFloat = overlap.length > 0;
+    drag.target = { x: tx, y: ty, o: drag.o, overlap: overlap.length, floating: willFloat, valid: !!cl };
+    drag.valid = !!cl;
+    if (overBoard) setSnapGhost(drag.piece, drag.o, tx, ty, willFloat ? 'float' : 'ok');
+    else clearSnapGhost();
+    if (drag.svg) drag.svg.classList.toggle('float', overBoard && willFloat);
   }
 
   function onPointerMove(e) {
@@ -1068,7 +1178,6 @@
     if (!drag) return;
     var d = drag;
     drag = null;
-    previewOverlap = null;
     cleanupDragVisual();
     if (d.source === 'tray' && d.slotEl) d.slotEl.classList.remove('dragging');
     renderTray();
@@ -1087,40 +1196,22 @@
     var d = drag;
     if (!d.moved) {
       drag = null;
-      /* v3: 드래그가 아닌 탭 — 한 번 탭 회전 / 두 번 탭 뒤집기 (트레이·보드 공통) */
+      /* v5: 드래그가 아닌 탭 — 선택돼 있지 않으면 선택만, 이미 선택된 조각이면 90° 회전 */
       tapPiece(d.piece, d.source);
       return;
     }
     finishDrag(d);
   }
 
-  /* v4: 겹쳐서 거부된 드롭 — 트레이(또는 직전 보드 위치)로 되돌리고 흔들림 + invalid + 토스트 */
-  function rejectOverlapDrop(d) {
-    if (d.source === 'tray') trayO[d.piece] = d.o;
-    popPiece = null;
-    selected = d.piece;
-    Snd.play('invalid');
-    renderBoardPieces();
-    renderTray();
-    updateHud();
-    emitState();
-    var el = d.source === 'board'
-      ? pieceLayer.querySelector('.piece.placed[data-piece="' + d.piece + '"]')
-      : trayInner.querySelector('.tray-slot[data-piece="' + d.piece + '"]');
-    shakeEl(el);
-    toast('다른 블록과 겹쳐서 놓을 수 없어요');
-  }
-
   function finishDrag(d) {
     drag = null;
-    previewOverlap = null;
     cleanupDragVisual();
     var b = board.getBoundingClientRect();
     var target = d.target;
     var attempted = d.moved && d.overBoard;
     var pieceBelowBoard = d.center && d.center.y > b.bottom + cs * 0.15;
 
-    if (attempted && target) {
+    if (attempted && target && target.valid) {
       if (d.source === 'board' && d.orig && target.x === d.orig.x && target.y === d.orig.y && d.o === d.orig.o) {
         // 제자리로 돌아옴 — 변화 없음
         selected = d.piece;
@@ -1131,30 +1222,24 @@
         emitState();
         return;
       }
-      /* v4: 다른 조각·고정 조각과 1칸이라도 겹치면 내려놓지 않는다 — 트레이/직전 위치로 되돌림 */
-      if (!target.valid) {
-        rejectOverlapDrop(d);
-        return;
-      }
-      /* v4: 겹침 없는 자리만 내려놓는다(canPlace 기준 · 빈칸이 안 맞아도 겹치지만 않으면 자유롭게) */
-      var next = E.place(puzzle, placements, d.piece, d.o, target.x, target.y);
+      /* v5: 보드 안이면 어디에나 내려놓는다 — 빈칸이면 바닥에 쏙, 겹치면 그 자리 위에 얹힘(floating) */
+      var next = E.placeAny(puzzle, placements, d.piece, d.o, target.x, target.y);
       if (next) {
         pushUndo();
         placements = next;
         trayO[d.piece] = d.o;
         selected = d.piece;
-        Snd.play('place');
-        afterBoardChange(d.piece, 0);
+        var floating = E.isFloating(puzzle, placements, d.piece);
+        if (floating) Snd.play('drop'); else Snd.play('place');
+        afterBoardChange(d.piece, floating);
         return;
       }
-      rejectOverlapDrop(d);
-      return;
     }
 
     // 보드에서 끌어낸 조각을 보드 아래(트레이 쪽)로 내려놓음 → 트레이로 즉시 복귀
     if (d.source === 'board' && pieceBelowBoard) {
       pushUndo();
-      delete placements[d.piece];
+      placements = E.removeSettled(puzzle, placements, d.piece);
       trayO[d.piece] = d.o;
       selected = d.piece;
       Snd.play('remove');
@@ -1174,6 +1259,61 @@
     emitState();
   }
 
+  /* ── Lv.12 해답 도감 (v5) ─────────────────────────────────
+   *   save.lv12Solutions 에 모인 정규화 키(60글자)를 6×10 미니 썸네일 캔버스로 그린다. */
+  function drawCollectionThumb(canvas, key) {
+    var ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx) return;
+    var S = 12;
+    canvas.width = E.COLS * S; canvas.height = E.ROWS * S;
+    for (var y = 0; y < E.ROWS; y++) {
+      for (var x = 0; x < E.COLS; x++) {
+        var ch = key.charAt(y * E.COLS + x);
+        ctx.fillStyle = PIECE_COLORS[ch] || '#888';
+        ctx.fillRect(x * S, y * S, S, S);
+        ctx.strokeStyle = 'rgba(20, 14, 4, .32)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x * S + 0.5, y * S + 0.5, S - 1, S - 1);
+      }
+    }
+  }
+  function renderCollection() {
+    var list = save.lv12Solutions;
+    collectionCount.textContent = list.length.toLocaleString('en-US') + ' / ' + LV12_TOTAL.toLocaleString('en-US');
+    collectionEmpty.hidden = list.length > 0;
+    collectionGrid.innerHTML = '';
+    if (!list.length) return;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < list.length; i++) {
+      var item = document.createElement('div');
+      item.className = 'coll-item';
+      item.setAttribute('data-key', list[i]);
+      var cv = document.createElement('canvas');
+      cv.className = 'coll-thumb';
+      drawCollectionThumb(cv, list[i]);
+      item.appendChild(cv);
+      var idx = document.createElement('span');
+      idx.className = 'coll-idx';
+      idx.textContent = '#' + (i + 1);
+      item.appendChild(idx);
+      frag.appendChild(item);
+    }
+    collectionGrid.appendChild(frag);
+  }
+  function openCollection() {
+    if (screen !== 'game' || !puzzle) return;
+    if (drag) cancelDrag();
+    if (swipe) cancelSwipe();
+    renderCollection();
+    collectionSheet.hidden = false;
+    updateSheetState();
+  }
+  function hideCollection() {
+    if (collectionSheet.hidden) return;
+    collectionSheet.hidden = true;
+    updateSheetState();
+  }
+
   /* ── 이벤트 연결 ─────────────────────────────────────── */
   levelGrid.addEventListener('click', function (e) {
     var tile = e.target && e.target.closest ? e.target.closest('.level-tile') : null;
@@ -1186,6 +1326,9 @@
   levelsBgm.addEventListener('click', toggleBgmSound);
   btnBack.addEventListener('click', goLevels);
   btnMenu.addEventListener('click', openMenu);
+  btnCollection.addEventListener('click', openCollection);
+  collectionClose.addEventListener('click', hideCollection);
+  collectionSheet.addEventListener('click', function (e) { if (e.target === collectionSheet) hideCollection(); });
   btnRotate.addEventListener('click', doRotate);
   btnFlip.addEventListener('click', doFlip);
   btnRemove.addEventListener('click', doRemove);
@@ -1194,6 +1337,7 @@
 
   clearNext.addEventListener('click', function () { if (level < E.MAX_LEVEL) startLevel(level + 1); });
   clearOther.addEventListener('click', function () { hideClearOverlay(); doOtherPuzzle(); });
+  clearCollection.addEventListener('click', openCollection);
   clearLevels.addEventListener('click', goLevels);
 
   menuReset.addEventListener('click', function () { hideMenu(); doReset(); toast('처음 상태로 되돌렸어요'); });
@@ -1216,7 +1360,7 @@
   screenGame.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   document.addEventListener('visibilitychange', function () { syncTimer(); });
-  window.addEventListener('pagehide', function () { pageSuspended = true; if (drag) cancelDrag(); syncTimer(); });
+  window.addEventListener('pagehide', function () { pageSuspended = true; if (drag) cancelDrag(); if (swipe) cancelSwipe(); syncTimer(); });
   window.addEventListener('pageshow', function () { pageSuspended = false; syncTimer(); });
 
   var resizeRaf = 0;
@@ -1225,26 +1369,30 @@
     resizeRaf = window.requestAnimationFrame(function () {
       resizeRaf = 0;
       if (drag) cancelDrag();
+      if (swipe) cancelSwipe();
       if (screen === 'game' && puzzle) fitLayout();
     });
   });
   window.addEventListener('orientationchange', function () {
     window.setTimeout(function () {
       if (drag) cancelDrag();
+      if (swipe) cancelSwipe();
       if (screen === 'game' && puzzle) fitLayout();
     }, 120);
   });
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (!collectionSheet.hidden) { hideCollection(); return; }
       if (!helpSheet.hidden) { hideHelp(); return; }
       if (!menuSheet.hidden) { hideMenu(); return; }
       if (drag) { cancelDrag(); return; }
-      if (screen === 'game' && selected) { selected = null; lastTap = null; renderTray(); renderBoardPieces(); updateHud(); emitState(); }
+      if (swipe) { cancelSwipe(); return; }
+      if (screen === 'game' && selected) { selected = null; renderTray(); renderBoardPieces(); updateHud(); emitState(); }
       return;
     }
     if (screen !== 'game' || cleared || !clearOverlay.hidden) return;
-    if (!menuSheet.hidden || !helpSheet.hidden) return;
+    if (!menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden) return;
     var k = (e.key || '').toLowerCase();
     if (k === 'r') { e.preventDefault(); doRotate(); }
     else if (k === 'f') { e.preventDefault(); doFlip(); }
@@ -1255,12 +1403,13 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 4,
+    version: 5,
     getState: getState,
     getPuzzle: function () { return puzzle; },
     createPuzzle: function (lv, pid) { return E.generatePuzzle(lv, pid, SOL); },
     getSave: function () { return JSON.parse(JSON.stringify(save)); },
-    startLevel: startLevel
+    startLevel: startLevel,
+    openCollection: openCollection
   };
 
   /* ── 초기화 ──────────────────────────────────────────── */
