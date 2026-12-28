@@ -92,7 +92,7 @@ hasAll(mt, [
 ok(!/handleBackgroundPause[^\n]*saveSettings|saveSettings[^\n]*handleBackgroundPause/.test(mt), 'mit-blackjack: 백그라운드 처리가 설정을 저장하지 않음');
 
 /* 펜토미노 (v5 — 효과음 + BGM 스케줄러) */
-checkCommon('pentomino', 'pentomino/sound.js', 'pentomino/index.html', 7);
+checkCommon('pentomino', 'pentomino/sound.js', 'pentomino/index.html', 8);
 var pn = read('pentomino/sound.js');
 hasAll(pn, [
   "root.document.addEventListener('visibilitychange', onVisibilityChange);",

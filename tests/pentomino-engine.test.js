@@ -11,9 +11,9 @@
  *  · 빈칸 덩어리 v2 (Lv.1~12 × 48개 퍼즐 = 576개): 빠진 조각 칸이 변으로 이어진 정확히 1개 컴포넌트인지,
  *    바운딩 박스 종횡비 max(w,h)/min(w,h)·밀도가 v1 랜덤 셔플 대비 뚜렷하게 개선됐는지 수치 비교,
  *    세로 띠(2×10 등) 같은 길쭉한 빈칸이 뽑히지 않는지 검증
- *  · 정적 배선: index.html ?v=7 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
+ *  · 정적 배선: index.html ?v=8 캐시 · 공개 상태(window.PentominoGame) · 소리 자동 정지 배선
  *  · 별 v3(호환): 누적 클리어 횟수 0→0, 4→0, 5→1, 9→1, 10→2, 19→2, 20→3, 50→3 (최대 3개) · nextStarThreshold
- *  · 별 v5: 레벨별 누적 기준 — Lv.1 튜토리얼 1회 ★★★ · 2~3 3회(1/2/3) · 4~6 5회(2/3/5) · 7~9 10회(3/6/10) ·
+ *  · 별 v5: 레벨별 누적 기준 — Lv.1 튜토리얼 1회 ★★★ · 2~3 3회(1/2/3) · 4~6 5회(1/3/5) · 7~9 10회(1/5/10) ·
  *    10~11 20회(5/10/20) · Lv.12 수집 챌린지 1/10/50개 (전체 2,339개)
  *  · 자유 배치 v3: clampToBoard · placeFree(겹쳐도 배치) · getOverlapCells / getPieceOverlapCells ·
  *    isValidBoardState(= isComplete) — 겹침 있으면 클리어 불가, 60칸 완벽 덮기만 클리어, 엄격한 canPlace/place 유지
@@ -32,7 +32,7 @@
  *  · v7 Lv.1 인터랙티브 튜토리얼: 4단계 문구(선택→회전→뒤집기→완성) · 실제 행동 감지 자동 전환 · 다음/× 버튼 ·
  *    상단 ? 버튼(튜토리얼 다시 보기·도움말) · 대상 조각 하이라이트 펄스 · 고정 조각 위 얹힘 힌트 · level === 1 전용
  *  · v7 Lv.12 컬렉션: 용어 통일 · lv12Meta(#N·YYYY-MM-DD, 하위 호환) · 진행률 바(N / 2,339 · X.X%) ·
- *    썸네일 #N+날짜 · 탭 확대 보기(큰 6×10 보드) · 레벨 선택 화면 컬렉션 (N / 2,339) 버튼 · ?v=7
+ *    썸네일 #N+날짜 · 탭 확대 보기(큰 6×10 보드) · 레벨 선택 화면 컬렉션 (N / 2,339) 버튼 · ?v=8
  */
 'use strict';
 
@@ -557,7 +557,7 @@ group('5c. 별 — 누적 클리어 횟수 5/10/20 → ★/★★/★★★ (최
 /* ─────────────────────────────────────────── 5c-2. 별 v5 */
 group('5c-2. 별 v5 — 레벨별 누적 기준 (Lv.1 튜토리얼 1회 ★★★ · 2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 · Lv.12 해답 1/10/50개)');
 (function () {
-  var EXP = { 1: [1, 1, 1], 2: [1, 2, 3], 3: [1, 2, 3], 4: [2, 3, 5], 5: [2, 3, 5], 6: [2, 3, 5], 7: [3, 6, 10], 8: [3, 6, 10], 9: [3, 6, 10], 10: [5, 10, 20], 11: [5, 10, 20], 12: [1, 10, 50] };
+  var EXP = { 1: [1, 1, 1], 2: [1, 2, 3], 3: [1, 2, 3], 4: [1, 3, 5], 5: [1, 3, 5], 6: [1, 3, 5], 7: [1, 5, 10], 8: [1, 5, 10], 9: [1, 5, 10], 10: [5, 10, 20], 11: [5, 10, 20], 12: [1, 10, 50] };
   for (var lv = 1; lv <= 12; lv++) {
     jeq(E.starThresholdsForLevel(lv), EXP[lv], 'Lv.' + lv + ' 별 기준 ' + EXP[lv].join('/'));
     eq(E.threeStarThreshold(lv), EXP[lv][2], 'Lv.' + lv + ' ★★★ 기준 ' + EXP[lv][2] + '회/개');
@@ -577,13 +577,13 @@ group('5c-2. 별 v5 — 레벨별 누적 기준 (Lv.1 튜토리얼 1회 ★★�
   [2, 3].forEach(function (l) {
     [[0, 0], [1, 1], [2, 2], [3, 3], [4, 3], [10, 3]].forEach(function (c) { eq(E.starsForLevel(l, c[0]), c[1], 'Lv.' + l + ' ' + c[0] + '회 → 별 ' + c[1]); });
   });
-  /* Lv.4~6: 2회 ★ · 3회 ★★ · 5회 ★★★ */
+  /* Lv.4~6: 1회 ★ · 3회 ★★ · 5회 ★★★ */
   [4, 5, 6].forEach(function (l) {
-    [[0, 0], [1, 0], [2, 1], [3, 2], [4, 2], [5, 3], [9, 3]].forEach(function (c) { eq(E.starsForLevel(l, c[0]), c[1], 'Lv.' + l + ' ' + c[0] + '회 → 별 ' + c[1]); });
+    [[0, 0], [1, 1], [2, 1], [3, 2], [4, 2], [5, 3], [9, 3]].forEach(function (c) { eq(E.starsForLevel(l, c[0]), c[1], 'Lv.' + l + ' ' + c[0] + '회 → 별 ' + c[1]); });
   });
-  /* Lv.7~9: 3회 ★ · 6회 ★★ · 10회 ★★★ */
+  /* Lv.7~9: 1회 ★ · 5회 ★★ · 10회 ★★★ */
   [7, 8, 9].forEach(function (l) {
-    [[0, 0], [2, 0], [3, 1], [5, 1], [6, 2], [9, 2], [10, 3], [30, 3]].forEach(function (c) { eq(E.starsForLevel(l, c[0]), c[1], 'Lv.' + l + ' ' + c[0] + '회 → 별 ' + c[1]); });
+    [[0, 0], [1, 1], [2, 1], [4, 1], [5, 2], [9, 2], [10, 3], [30, 3]].forEach(function (c) { eq(E.starsForLevel(l, c[0]), c[1], 'Lv.' + l + ' ' + c[0] + '회 → 별 ' + c[1]); });
   });
   /* Lv.10~11: 5회 ★ · 10회 ★★ · 20회 ★★★ */
   [10, 11].forEach(function (l) {
@@ -615,14 +615,14 @@ group('5c-2. 별 v5 — 레벨별 누적 기준 (Lv.1 튜토리얼 1회 ★★�
   eq(E.nextStarThresholdForLevel(2, 1), 2, 'Lv.2 1회 → 2');
   eq(E.nextStarThresholdForLevel(2, 2), 3, 'Lv.2 2회 → 3');
   eq(E.nextStarThresholdForLevel(2, 3), null, 'Lv.2 3회 → null');
-  eq(E.nextStarThresholdForLevel(4, 0), 2, 'Lv.4 0회 → 2');
-  eq(E.nextStarThresholdForLevel(4, 1), 2, 'Lv.4 1회 → 2');
+  eq(E.nextStarThresholdForLevel(4, 0), 1, 'Lv.4 0회 → 1');
+  eq(E.nextStarThresholdForLevel(4, 1), 3, 'Lv.4 1회 → 3');
   eq(E.nextStarThresholdForLevel(4, 2), 3, 'Lv.4 2회 → 3');
   eq(E.nextStarThresholdForLevel(4, 3), 5, 'Lv.4 3회 → 5');
   eq(E.nextStarThresholdForLevel(4, 5), null, 'Lv.4 5회 → null');
-  eq(E.nextStarThresholdForLevel(7, 0), 3, 'Lv.7 0회 → 3');
-  eq(E.nextStarThresholdForLevel(7, 3), 6, 'Lv.7 3회 → 6');
-  eq(E.nextStarThresholdForLevel(7, 6), 10, 'Lv.7 6회 → 10');
+  eq(E.nextStarThresholdForLevel(7, 0), 1, 'Lv.7 0회 → 1');
+  eq(E.nextStarThresholdForLevel(7, 1), 5, 'Lv.7 1회 → 5');
+  eq(E.nextStarThresholdForLevel(7, 5), 10, 'Lv.7 5회 → 10');
   eq(E.nextStarThresholdForLevel(7, 10), null, 'Lv.7 10회 → null');
   eq(E.nextStarThresholdForLevel(10, 0), 5, 'Lv.10 0회 → 5');
   eq(E.nextStarThresholdForLevel(10, 4), 5, 'Lv.10 4회 → 5');
@@ -1402,12 +1402,12 @@ group('5i. 보드 히트 테스트 v6 — pickPieceAtCell(정확한 5칸 셀 판
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=7') >= 0, 'style.css ?v=7');
-ok(html.indexOf('solutions.js?v=7') >= 0, 'solutions.js ?v=7');
-ok(html.indexOf('engine.js?v=7') >= 0, 'engine.js ?v=7');
-ok(html.indexOf('sound.js?v=7') >= 0, 'sound.js ?v=7');
-ok(html.indexOf('script.js?v=7') >= 0, 'script.js ?v=7');
-ok(html.indexOf('?v=1') < 0 && html.indexOf('?v=2') < 0 && html.indexOf('?v=3') < 0 && html.indexOf('?v=4') < 0 && html.indexOf('?v=5') < 0 && html.indexOf('?v=6') < 0, 'index.html 에 ?v=1~?v=6 남아 있지 않음');
+ok(html.indexOf('style.css?v=8') >= 0, 'style.css ?v=8');
+ok(html.indexOf('solutions.js?v=8') >= 0, 'solutions.js ?v=8');
+ok(html.indexOf('engine.js?v=8') >= 0, 'engine.js ?v=8');
+ok(html.indexOf('sound.js?v=8') >= 0, 'sound.js ?v=8');
+ok(html.indexOf('script.js?v=8') >= 0, 'script.js ?v=8');
+ok(html.indexOf('?v=1') < 0 && html.indexOf('?v=2') < 0 && html.indexOf('?v=3') < 0 && html.indexOf('?v=4') < 0 && html.indexOf('?v=5') < 0 && html.indexOf('?v=6') < 0 && html.indexOf('?v=7') < 0, 'index.html 에 ?v=1~?v=7 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
   'clearStars', 'clearStarMsg', 'clearNext', 'clearLevels', 'menuSheet', 'menuReset',
