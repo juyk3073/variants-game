@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1e1c18">
 <title>펜토미노 — 클래식 퍼즐</title>
-<meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 가로 6 × 세로 10 보드를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1 인터랙티브 튜토리얼~Lv.12 빈 보드 모양 컬렉션 2,339개), 레벨별 누적 클리어로 별 3개까지.">
-<link rel="stylesheet" href="style.css?v=9">
+<meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 3가지 보드(6×10 클래식 · 5×12 세로 · 8×8 가운데 2×2 구멍)를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1 인터랙티브 튜토리얼~Lv.12 빈 보드 모양 컬렉션 2,339 / 1,010 / 65개), 레벨별 누적 클리어로 별 3개까지.">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
@@ -35,8 +35,14 @@
       <header class="hero">
         <div class="hero-mark" id="heroMark" aria-hidden="true"></div>
         <h1>펜토미노</h1>
-        <p class="hero-sub">빠진 조각 수가 레벨 · 6×10 클래식</p>
+        <p class="hero-sub" id="heroSub">빠진 조각 수가 레벨 · 6×10 클래식</p>
       </header>
+      <!-- ══════════ 보드 선택 탭 (v10) — 한 탭으로 6×10 · 5×12 · 8×8 구멍 전환 ══════════ -->
+      <div class="board-tabs" id="boardTabs" role="tablist" aria-label="보드 선택">
+        <button type="button" class="board-tab" data-board="6x10" role="tab" aria-selected="true"><b>6×10</b><span>클래식</span></button>
+        <button type="button" class="board-tab" data-board="5x12" role="tab" aria-selected="false"><b>5×12</b><span>세로</span></button>
+        <button type="button" class="board-tab" data-board="8x8h" role="tab" aria-selected="false"><b>8×8</b><span>가운데 구멍</span></button>
+      </div>
       <div class="level-grid" id="levelGrid" role="group" aria-label="레벨"></div>
       <footer class="levels-foot">
         <button type="button" class="ghost-chip coll-chip-levels" id="levelsCollection" aria-label="컬렉션 열기">컬렉션 (0 / 2,339)</button>
@@ -44,7 +50,7 @@
         <button type="button" class="ghost-chip sound-chip" id="levelsSfx" aria-pressed="true">♪ 효과음 켜짐</button>
         <button type="button" class="ghost-chip sound-chip" id="levelsBgm" aria-pressed="true">♫ 배경음 켜짐</button>
       </footer>
-      <p class="levels-note">12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 2,339개 (1개 ★ · 10개 ★★ · 50개 ★★★)</p>
+      <p class="levels-note" id="levelsNote">12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 2,339개 (1개 ★ · 10개 ★★ · 50개 ★★★)</p>
     </div>
   </section>
 
@@ -86,6 +92,7 @@
 
     <div class="stage" id="stage">
       <div class="board" id="board">
+        <div class="board-holes" id="boardHoles" aria-hidden="true"></div>
         <div class="piece-layer" id="pieceLayer"></div>
       </div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -155,7 +162,7 @@
       <div class="coll-progress" id="collectionProgress" role="progressbar" aria-valuemin="0" aria-valuemax="2339" aria-valuenow="0" aria-label="컬렉션 진행률">
         <div class="coll-progress-fill" id="collectionProgressFill"></div>
       </div>
-      <p class="coll-sub">6×10 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록</p>
+      <p class="coll-sub" id="collectionSub">6×10 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록</p>
       <div class="coll-grid" id="collectionGrid"></div>
       <p class="coll-empty" id="collectionEmpty">Lv.12를 완성하면 나만의 모양이 컬렉션에 등록돼요!</p>
       <button id="collectionClose" class="btn primary" type="button">닫기</button>
@@ -170,7 +177,7 @@
         <span class="coll-detail-date" id="collectionDetailDate"></span>
       </div>
       <div class="coll-detail-board" id="collectionDetailBoard" aria-label="6×10 모양 확대 보기"></div>
-      <p class="coll-detail-sub">12조각이 6×10 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분</p>
+      <p class="coll-detail-sub" id="collectionDetailSub">12조각이 6×10 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분</p>
       <button id="collectionDetailClose" class="btn primary" type="button">목록으로</button>
     </div>
   </div>
@@ -185,6 +192,7 @@
       <button id="menuSfx" class="sheet-row" type="button" aria-pressed="true">♪ 효과음 켜짐</button>
       <button id="menuBgm" class="sheet-row" type="button" aria-pressed="true">♫ 배경음 켜짐</button>
       <button id="menuLevels" class="sheet-row" type="button">레벨 목록</button>
+      <button id="menuBoards" class="sheet-row" type="button">보드 선택</button>
     </div>
   </div>
 
@@ -194,7 +202,8 @@
       <div class="sheet-grip" aria-hidden="true"></div>
       <div class="sheet-title">도움말</div>
       <ul class="help-list">
-        <li>12개의 펜토미노 조각을 <b>6×10</b> 보드에 빈칸 없이 채우면 완성입니다.</li>
+        <li id="helpBoardLine">12개의 펜토미노 조각을 <b>6×10</b> 보드에 빈칸 없이 채우면 완성입니다.</li>
+        <li><b>보드 3종</b> — 레벨 화면 위쪽 탭에서 <b>6×10 클래식</b> · <b>5×12 세로</b> · <b>8×8 가운데 구멍</b>(중앙 2×2 4칸은 막힌 구멍)을 한 번에 골라요. 보드마다 별 · 클리어 횟수 · 컬렉션이 따로 저장됩니다.</li>
         <li><b>레벨 = 빠진 조각 수</b> — Lv.1은 <b>튜토리얼</b>(1조각), Lv.12는 조각이 하나도 없는 빈 보드의 <b>컬렉션 챌린지</b>입니다.</li>
         <li><b>퍼즐 진행</b> — 퍼즐을 완성해야만 그 레벨의 <b>다음 퍼즐</b>이 자동으로 열려요(건너뛰기 없음). 클리어 화면의 <b>다음 퍼즐</b> 버튼을 누르면 새 퍼즐이 바로 시작됩니다.</li>
         <li><b>Lv.1 튜토리얼 배너</b> — ① 선택 → ② 회전 → ③ 뒤집기 → ④ 이동·완성 순서로 한 줄씩 알려 줘요. 실제로 해 보면 자동으로 다음 단계로 넘어가고, 작게 있는 <b>다음</b> 버튼으로도 넘길 수 있어요. <b>×</b>로 닫아도 상단 <b>?</b> 버튼(또는 Lv.1에 다시 들어오기)으로 다시 볼 수 있고, <b>?</b> 버튼은 규칙 도움말도 열어요.</li>
@@ -206,7 +215,7 @@
         <li><b>완성</b>은 12조각이 모두 겹침 없이 60칸을 정확히 덮었을 때만 — 얹힌 조각이 하나라도 남아 있으면 완성이 아니에요.</li>
         <li>보드에 놓은 조각을 빼려면 <b>트레이 쪽으로 끌어 내리거나</b>, 조각을 탭해 고른 뒤 <b>빼기</b> 버튼을 누르세요. 회색 <b>빗금 조각</b>은 처음부터 고정된 조각이라 옮길 수 없습니다.</li>
         <li><b>별</b> — Lv.1 튜토리얼은 1회 클리어에 ★★★ 즉시! Lv.2~3은 1·2·3회, Lv.4~6은 1·3·5회, Lv.7~9는 1·5·10회, Lv.10~11은 1·10·20회 클리어에 ★/★★/★★★(누적).</li>
-        <li><b>Lv.12 컬렉션</b> — 6×10 보드의 고유 모양은 모두 <b>2,339개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.</li>
+        <li id="helpCollLine"><b>Lv.12 컬렉션</b> — 6×10 보드의 고유 모양은 모두 <b>2,339개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.</li>
         <li>키보드: <b>R</b> 회전 · <b>F</b> 뒤집기 · <b>X</b> 빼기 · <b>U</b> 되돌리기 · <b>H</b> 힌트</li>
       </ul>
       <button id="helpClose" class="btn primary" type="button">닫기</button>
@@ -215,9 +224,11 @@
 
 </main>
 
-<script src="solutions.js?v=9"></script>
-<script src="engine.js?v=9"></script>
-<script src="sound.js?v=9"></script>
-<script src="script.js?v=9"></script>
+<script src="solutions.js?v=10"></script>
+<script src="solutions-5x12.js?v=10"></script>
+<script src="solutions-8x8h.js?v=10"></script>
+<script src="engine.js?v=10"></script>
+<script src="sound.js?v=10"></script>
+<script src="script.js?v=10"></script>
 </body>
 </html>

@@ -1,4 +1,10 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v7)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v10)
+ *  · v10 보드 3종: `?board=6x10`(클래식) · `?board=5x12`(세로 5열×12행) · `?board=8x8h`(8×8 가운데 2×2 구멍).
+ *          레벨 화면 위쪽 탭(.board-tab) 한 번으로 보드 전환 — URL(board 쿼리)도 함께 바뀌고 새로고침·직통 링크가 그대로 재현된다.
+ *          보드마다 해답 모음(PENTOMINO_SOLUTIONS · _5X12 · _8X8H) · 컬렉션 총계(2,339 / 1,010 / 65) ·
+ *          저장 키(pentomino.save.v1 그대로가 6×10, 5×12·8×8h 는 pentomino.save.v1.5x12 · pentomino.save.v1.8x8h)가 따로다.
+ *          기존 6×10 저장(pentomino.save.v1)은 손대지 않고 100% 호환된다.
+ *          8×8h 중앙 구멍 4칸(.hole-cell)은 어둡게 표시되고 히트 테스트(pickPieceAtCell)가 항상 null · 배치·클리어 제외.
  *  · v7 Lv.1 인터랙티브 튜토리얼: Lv.1 에서만 상단 컴팩트 배너(보드를 가리지 않는 흐름 안) —
  *          ① 조각 탭 선택 → ② 재탭 회전 → ③ 좌우 스와이프(또는 뒤집기 버튼) 뒤집기 → ④ 끌어서 빈칸에 완성.
  *          실제 행동을 감지해 자동으로 다음 단계로 넘어가고, 작은 '다음' 버튼으로도 넘길 수 있다.
@@ -36,10 +42,26 @@
   'use strict';
 
   var E = window.PentominoEngine;
-  var SOL = window.PENTOMINO_SOLUTIONS;
   var Snd = window.PentominoSound;
 
   var SAVE_KEY = 'pentomino.save.v1';
+  /* v10: 보드 3종 URL 라우팅 (?board=6x10 | 5x12 | 8x8h) — 보드마다 해답 모음·저장 키·컬렉션 총계가 따로다. */
+  var BOARD_BANK_VARS = { '6x10': 'PENTOMINO_SOLUTIONS', '5x12': 'PENTOMINO_SOLUTIONS_5X12', '8x8h': 'PENTOMINO_SOLUTIONS_8X8H' };
+  function boardFromUrl() {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var n = E.normalizeBoardId(q.get('board'));
+      if (n) return n;
+    } catch (e) {}
+    return '6x10';
+  }
+  function bankForBoard(id) { return window[BOARD_BANK_VARS[id]] || window.PENTOMINO_SOLUTIONS; }
+  function saveKeyFor(id) { return id === '6x10' ? SAVE_KEY : SAVE_KEY + '.' + id; }
+  var boardId = boardFromUrl();
+  E.setActiveBoard(boardId);
+  var B = E.getBoard(boardId);
+  var SOL = bankForBoard(boardId);
+  var activeSaveKey = saveKeyFor(boardId);
   var TAP_DIST = 7;          // 선택된 조각 드래그 시작 최소 이동 px
   var TAP_MAX_DIST = 10;     // v6: 짧은 탭(선택 전환)으로 인정하는 최대 이동 px — 이보다 움직이면 선택 안 바뀜
   var DRAG_LIFT_RATIO = 1.15;
@@ -69,6 +91,10 @@
   var appEl = $('app');
   var screenLevels = $('screenLevels'), screenGame = $('screenGame');
   var levelGrid = $('levelGrid'), heroMark = $('heroMark');
+  var heroSub = $('heroSub'), levelsNote = $('levelsNote'), boardTabs = $('boardTabs');
+  var boardHoles = $('boardHoles');
+  var collectionSub = $('collectionSub'), collectionDetailSub = $('collectionDetailSub');
+  var menuBoards = $('menuBoards'), helpBoardLine = $('helpBoardLine'), helpCollLine = $('helpCollLine');
   var btnHowto = $('btnHowto'), levelsSfx = $('levelsSfx'), levelsBgm = $('levelsBgm');
   var btnBack = $('btnBack'), lvNum = $('lvNum'), tbPlaced = $('tbPlaced'), tbTotal = $('tbTotal'), timerEl = $('timer');
   var btnMenu = $('btnMenu'), stage = $('stage'), board = $('board'), pieceLayer = $('pieceLayer'), toastEl = $('toast');
@@ -105,7 +131,7 @@
   function loadSave() {
     var s = { v: 3, cleared: {}, clearedCounts: {}, best: {}, puzzleIds: {}, nextPuzzleIds: {}, lv12Solutions: [], lv12Meta: {} };
     try {
-      var raw = window.localStorage && window.localStorage.getItem(SAVE_KEY);
+      var raw = window.localStorage && window.localStorage.getItem(activeSaveKey);
       if (raw) {
         var o = JSON.parse(raw);
         if (o && typeof o === 'object') {
@@ -135,8 +161,7 @@
             var seen = {};
             for (var i = 0; i < o.lv12Solutions.length; i++) {
               var key = o.lv12Solutions[i];
-              if (typeof key !== 'string' || key.length !== E.CELLS) continue;
-              if (!/^[FILNPTUVWXYZ]{60}$/.test(key)) continue;
+              if (!E.isValidBoardString(key)) continue;          // 보드 격자 길이·구멍 '.'·12조각 글자 검사
               if (E.canonicalSolutionKey(key) !== key) continue;   // 정규화 키만 남긴다
               if (seen[key]) continue;
               seen[key] = 1;
@@ -163,7 +188,7 @@
     return s;
   }
   function writeSave() {
-    try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+    try { window.localStorage.setItem(activeSaveKey, JSON.stringify(save)); } catch (e) {}
   }
   function clearedCountOf(lv) { return save.clearedCounts[lv] || 0; }
   function lv12Count() { return save.lv12Solutions.length; }
@@ -507,13 +532,25 @@
     screenGame.style.setProperty('--cs', cs + 'px');
     screenGame.style.setProperty('--cs-x', (cs * E.COLS) + 'px');
     screenGame.style.setProperty('--cs-y', (cs * E.ROWS) + 'px');
+    renderBoardHoles();
+  }
+
+  /* v10: 8×8h 중앙 2×2 구멍 칸을 어두운 빈 공간/벽으로 그린다 (6×10·5×12 는 구멍 없음) */
+  function renderBoardHoles() {
+    if (!boardHoles) return;
+    var html = '';
+    E.BLOCKED.forEach(function (c) {
+      var hx = c % E.COLS, hy = Math.floor(c / E.COLS);
+      html += '<div class="hole-cell" style="left:' + (hx * cs) + 'px;top:' + (hy * cs) + 'px;width:' + cs + 'px;height:' + cs + 'px;"></div>';
+    });
+    boardHoles.innerHTML = html;
   }
 
   /* 화면에 맞게 보드 칸 크기(cs)와 트레이 칸 크기(tcs)를 정한다 (넘치면 cs를 줄이며 재시도) */
   function fitLayout() {
     if (!puzzle || screen !== 'game') return;
     var vw = appEl.clientWidth || window.innerWidth;
-    var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / 6));
+    var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.COLS));
     cs = Math.max(24, maxCs);
     for (var iter = 0; iter < 46; iter++) {
       tcs = Math.max(10, Math.min(17, Math.round(cs * 0.27)));
@@ -572,8 +609,15 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 7,
+      version: 10,
       screen: screen,
+      boardId: boardId,
+      boardLabel: B ? B.label : '',
+      boardCols: E.COLS,
+      boardRows: E.ROWS,
+      boardCells: E.CELLS,
+      boardBlocked: E.BLOCKED,
+      boardTotal: LV12_TOTAL,
       level: level,
       puzzleId: puzzleId,
       puzzleKey: puzzle ? puzzle.key : null,
@@ -645,6 +689,83 @@
     syncTimer();
   }
 
+  /* ── 보드 3종 UI (v10) ────────────────────────────────── */
+  var BOARD_UI = {
+    '6x10': {
+      hero: '빠진 조각 수가 레벨 · 6×10 클래식',
+      note: '12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 2,339개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
+      helpBoard: '12개의 펜토미노 조각을 <b>6×10</b> 보드에 빈칸 없이 채우면 완성입니다.',
+      helpColl: '<b>Lv.12 컬렉션</b> — 6×10 보드의 고유 모양은 모두 <b>2,339개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
+      collSub: '6×10 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록',
+      detailSub: '12조각이 6×10 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분'
+    },
+    '5x12': {
+      hero: '빠진 조각 수가 레벨 · 5×12 세로',
+      note: '12조각 · 5×12 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 1,010개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
+      helpBoard: '12개의 펜토미노 조각을 <b>5×12</b> 보드에 빈칸 없이 채우면 완성입니다.',
+      helpColl: '<b>Lv.12 컬렉션</b> — 5×12 보드의 고유 모양은 모두 <b>1,010개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 1,010개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
+      collSub: '5×12 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록',
+      detailSub: '12조각이 5×12 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분'
+    },
+    '8x8h': {
+      hero: '빠진 조각 수가 레벨 · 8×8 가운데 2×2 구멍',
+      note: '12조각 · 8×8 가운데 2×2 구멍 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 65개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
+      helpBoard: '12개의 펜토미노 조각을 <b>8×8 가운데 2×2 구멍</b> 보드에 빈칸 없이 채우면 완성입니다. 중앙 4칸은 막힌 구멍이라 조각을 놓을 수 없어요.',
+      helpColl: '<b>Lv.12 컬렉션</b> — 8×8 가운데 2×2 구멍 보드의 고유 모양은 모두 <b>65개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 65개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
+      collSub: '8×8 가운데 2×2 구멍 보드의 서로 다른 모양 (회전·반전 8대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록',
+      detailSub: '12조각이 8×8 보드의 구멍 4칸을 뺀 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분'
+    }
+  };
+
+  function syncBoardUi() {
+    var ui = BOARD_UI[boardId] || BOARD_UI['6x10'];
+    if (heroSub) heroSub.textContent = ui.hero;
+    if (levelsNote) levelsNote.innerHTML = ui.note;
+    if (helpBoardLine) helpBoardLine.innerHTML = ui.helpBoard;
+    if (helpCollLine) helpCollLine.innerHTML = ui.helpColl;
+    if (collectionSub) collectionSub.textContent = ui.collSub;
+    if (collectionDetailSub) collectionDetailSub.textContent = ui.detailSub;
+    if (boardTabs) {
+      var tabs = boardTabs.querySelectorAll('.board-tab');
+      for (var i = 0; i < tabs.length; i++) {
+        var on = tabs[i].getAttribute('data-board') === boardId;
+        tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+        tabs[i].classList.toggle('active', on);
+      }
+    }
+  }
+
+  function updateBoardUrl() {
+    try {
+      var u = new URL(window.location.href);
+      u.searchParams.set('board', boardId);
+      window.history.replaceState(null, '', u.toString());
+    } catch (e) {}
+  }
+
+  /* v10: 보드 전환 — 해답 모음·컬렉션 총계·저장 키·엔진 활성 보드를 바꾸고 레벨 화면으로 간다. */
+  function switchBoard(nextId) {
+    var n = E.normalizeBoardId(nextId);
+    if (!n || n === boardId) return;
+    if (drag) cancelDrag();
+    if (swipe) cancelSwipe();
+    boardId = n;
+    E.setActiveBoard(boardId);
+    B = E.getBoard(boardId);
+    SOL = bankForBoard(boardId);
+    LV12_TOTAL = E.LV12_TOTAL;
+    activeSaveKey = saveKeyFor(boardId);
+    save = loadSave();
+    puzzle = null; level = 1; puzzleId = 0;
+    placements = {}; trayO = {}; selected = null; undoStack = []; hintPiece = null; hintsUsed = 0; cleared = false;
+    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
+    showScreen('levels');
+    syncBoardUi();
+    updateBoardUrl();
+    Snd.play('select');
+    emitState();
+  }
+
   function renderSoundLabels() {
     var sfx = Snd.isSfxOn(), bgm = Snd.isBgmOn();
     var sfxTxt = sfx ? '♪ 효과음 켜짐' : '♪ 효과음 꺼짐';
@@ -683,7 +804,7 @@
       var totalStr = LV12_TOTAL.toLocaleString('en-US');
       return {
         stars: stars, count: count, req: req,
-        sub: count >= LV12_TOTAL ? '완전 정복' : '컬렉션 · 2,339개',
+        sub: count >= LV12_TOTAL ? '완전 정복' : '컬렉션 · ' + LV12_TOTAL.toLocaleString('en-US') + '개',
         prog: count.toLocaleString('en-US') + ' / ' + totalStr,
         reqText: '★★★ ' + req + '개',
         aria: 'Lv.12 · 컬렉션 · 모은 모양 ' + count + ' / ' + LV12_TOTAL + ' · 별 ' + stars + '개 (★★★ ' + req + '개)',
@@ -816,7 +937,7 @@
   }
   function openMenu() {
     if (screen !== 'game' || !puzzle) return;
-    menuTitle.textContent = 'Lv.' + level + ' · 퍼즐 ' + (puzzleId + 1);
+    menuTitle.textContent = (B && B.short ? B.short + ' · ' : '') + 'Lv.' + level + ' · 퍼즐 ' + (puzzleId + 1);
     renderSoundLabels();
     menuSheet.hidden = false;
     updateSheetState();
@@ -1517,9 +1638,16 @@
     if (!ctx) return;
     var S = 12;
     canvas.width = E.COLS * S; canvas.height = E.ROWS * S;
+    canvas.style.aspectRatio = E.COLS + ' / ' + E.ROWS;
     for (var y = 0; y < E.ROWS; y++) {
       for (var x = 0; x < E.COLS; x++) {
-        var ch = key.charAt(y * E.COLS + x);
+        var idx = y * E.COLS + x;
+        if (E.isBlockedCell(idx)) {
+          ctx.fillStyle = '#241c13';
+          ctx.fillRect(x * S, y * S, S, S);
+          continue;
+        }
+        var ch = key.charAt(idx);
         ctx.fillStyle = PIECE_COLORS[ch] || '#888';
         ctx.fillRect(x * S, y * S, S, S);
         ctx.strokeStyle = 'rgba(20, 14, 4, .32)';
@@ -1574,7 +1702,7 @@
     }
     collectionGrid.appendChild(frag);
   }
-  /* v7: 썸네일 확대 보기 — 60글자 키를 조각별 5칸으로 묶어 큰 6×10 보드에 글자·색으로 그린다 */
+  /* v7: 썸네일 확대 보기 — 보드 문자열 키를 조각별 5칸으로 묶어 큰 보드에 글자·색으로 그린다 (v10: 보드별 크기·구멍) */
   function drawCollectionDetail(key) {
     var idx = save.lv12Solutions.indexOf(key);
     var meta = save.lv12Meta[key] || {};
@@ -1583,10 +1711,11 @@
     var vw = appEl.clientWidth || window.innerWidth || 390;
     var vh = window.innerHeight || 800;
     var dcs = Math.floor(Math.min((vw - 72) / E.COLS, (vh - 320) / E.ROWS));
-    dcs = Math.max(24, Math.min(42, dcs));
+    dcs = Math.max(20, Math.min(42, dcs));
     var groups = {};
     for (var i = 0; i < key.length; i++) {
       var ch = key.charAt(i);
+      if (ch === '.' || E.PIECES.indexOf(ch) < 0) continue;
       if (!groups[ch]) groups[ch] = [];
       groups[ch].push(i);
     }
@@ -1600,10 +1729,15 @@
         style: 'left:' + bb.minX * dcs + 'px;top:' + bb.minY * dcs + 'px;'
       });
     });
+    E.BLOCKED.forEach(function (c) {
+      var hx = c % E.COLS, hy = Math.floor(c / E.COLS);
+      html += '<div class="coll-hole" style="left:' + (hx * dcs) + 'px;top:' + (hy * dcs) + 'px;width:' + dcs + 'px;height:' + dcs + 'px;"></div>';
+    });
     collDetailBoard.innerHTML = html;
     collDetailBoard.style.width = (E.COLS * dcs) + 'px';
     collDetailBoard.style.height = (E.ROWS * dcs) + 'px';
     collDetailBoard.style.setProperty('--dcs', dcs + 'px');
+    collDetailBoard.setAttribute('aria-label', (B.short || '') + ' 모양 확대 보기');
   }
   function openCollectionDetail(key) {
     if (!key || save.lv12Solutions.indexOf(key) < 0) return;
@@ -1675,6 +1809,16 @@
   menuSfx.addEventListener('click', toggleSfxSound);
   menuBgm.addEventListener('click', toggleBgmSound);
   menuLevels.addEventListener('click', function () { hideMenu(); goLevels(); });
+  menuBoards.addEventListener('click', function () { hideMenu(); goLevels(); });
+  boardTabs.addEventListener('click', function (e) {
+    var tab = e.target && e.target.closest ? e.target.closest('.board-tab') : null;
+    if (!tab) return;
+    switchBoard(tab.getAttribute('data-board'));
+  });
+  window.addEventListener('popstate', function () {
+    var id = boardFromUrl();
+    if (id !== boardId) switchBoard(id);
+  });
   menuSheet.addEventListener('click', function (e) { if (e.target === menuSheet) hideMenu(); });
   helpClose.addEventListener('click', hideHelp);
   helpSheet.addEventListener('click', function (e) { if (e.target === helpSheet) hideHelp(); });
@@ -1733,8 +1877,10 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 7,
+    version: 10,
     getState: getState,
+    getBoardId: function () { return boardId; },
+    switchBoard: switchBoard,
     getPuzzle: function () { return puzzle; },
     createPuzzle: function (lv, pid) { return E.generatePuzzle(lv, pid, SOL); },
     getSave: function () { return JSON.parse(JSON.stringify(save)); },
@@ -1755,6 +1901,7 @@
     } catch (e) {}
     Snd.onChange(renderSoundLabels);
     renderSoundLabels();
+    syncBoardUi();
     showScreen('levels');
   }
   init();

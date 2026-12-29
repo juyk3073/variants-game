@@ -1,38 +1,49 @@
-/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관)
+/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍)
+ *
+ *  · v10 보드 3종: 같은 엔진이 보드 설정(BOARD_CONFIGS)으로 3가지 모양을 지원한다.
+ *      - '6x10' : 가로 6열 × 세로 10행 = 60칸 (v1~v9 클래식 · 고유 해답 2,339개 · D2 4대칭)
+ *      - '5x12' : 가로 5열 × 세로 12행 = 60칸 (고유 해답 1,010개 · 4040 ÷ D2 4대칭)
+ *      - '8x8h' : 가로 8열 × 세로 8행 = 64칸 중 중앙 2×2 `(3,3),(3,4),(4,3),(4,4)` 4칸이 영구 구멍(blocked)
+ *                 → 나머지 60칸에 배치 (고유 해답 65개 · 520 ÷ D4 8대칭)
+ *      칸 번호는 격자 행 우선(행*열+열). 8×8h 는 구멍 칸 번호(27,28,35,36)도 배열 안에 존재하지만
+ *      blockedSet 으로 표시되어 배치·덮기·클리어 판정에서 제외된다.
+ *      `getBoard(id)` 가 보드별 엔진 객체를, `setActiveBoard(id)` 가 기존 v9 API(E.*)의 대상 보드를 바꾼다.
+ *      6×10 은 v9 과 퍼즐 생성·해답 키가 100% 같도록 기본 시드('pentomino:L..:P..')를 유지한다.
  *
  *  · 보드 히트 테스트 v6: pickPieceAtCell(state, col, row) — 조각 svg/div 의 직사각형 바운딩 박스가 아니라
  *    그 조각이 실제로 덮은 5칸(셀 좌표)에 (col,row)가 정확히 포함될 때만 그 조각을 돌려준다.
- *    우선순위: 위 층(floating) 조각(렌더 역순 = PIECES 뒤쪽 우선) → 바닥(placed) 조각(렌더 역순) → null(빈칸·고정·보드 밖).
+ *    우선순위: 선택된 조각(z-index 12) → 위 층(floating) 조각(렌더 역순 = PIECES 뒤쪽 우선) → 바닥(placed) 조각(렌더 역순) → null(빈칸·고정·구멍·보드 밖).
  *
- *  · 보드: 가로 6열(COLS) × 세로 10행(ROWS) = 60칸. 칸 번호 = 행*6 + 열 (0~59).
  *  · 12조각 자유 펜토미노(F I L N P T U V W X Y Z) — 회전·뒤집기 고유 모양 63가지.
  *  · 레벨 = 빠진 조각 수(Lv.1~Lv.12). Lv.k 는 검증된 완전 해답 하나에서 조각 k개를 빼고
  *    나머지 12-k 개를 고정(잠금)한다 → 정답이 항상 최소 1개 존재.
- *  · 퍼즐 생성은 결정적이다: (level, puzzleId) → 항상 같은 해답·고정 조각·트레이 방향.
- *    (나중에 온라인 1:1 스피드 대결에서 같은 시드로 같은 퍼즐을 재현하기 위한 설계)
+ *  · 퍼즐 생성은 결정적이다: (boardId, level, puzzleId) → 항상 같은 해답·고정 조각·트레이 방향.
  *  · 빠진 조각(빈칸) 선택 v2: k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
  *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 max(w,h)/min(w,h) 최소 →
  *    밀도 최대 → 외곽 둘레 최소) 점수화한 상위 후보 중에서 (level, puzzleId) 시드로 결정적으로 고른다.
- *  · 배치 판정 (v5 UI 기준): 보드 6×10 안이면 어디에나 내려놓는다(placeAny — clampToBoard 후 배치).
+ *  · 배치 판정 (v5 UI 기준): 보드 안이면 어디에나 내려놓는다(placeAny — clampToBoard 후 배치).
  *    겹치지 않는 자리면 바닥(placed), 고정 조각·다른 조각과 겹치면 위 층(floating)에 얹힌다.
  *    엄격 배치 canPlace / place 와 자유 배치 placeFree(v3 호환)는 호환용 API로 남아 있고, 겹침 검사
  *    (getOverlapCells / getPieceOverlapCells)와 함께 테스트·외부 연동에 쓴다. 클리어(isComplete)는
- *    12조각이 모두 바닥에 있고(floating 0) 겹침·벗어남 없이 60칸을 정확히 덮을 때만이다.
+ *    12조각이 모두 바닥에 있고(floating 0) 겹침·구멍 침범 없이 60칸을 정확히 덮을 때만이다.
  *  · 별 v3(호환): 레벨별 누적 클리어 횟수 → 5회★ 10회★★ 20회★★★ (starsForClears, 최대 3개).
  *  · 별 v5: 레벨별 누적 클리어 기준이 다르다(starsForLevel · starThresholdsForLevel · nextStarThresholdForLevel)
  *      Lv.1 튜토리얼 1회 → ★★★ / Lv.2~3 1·2·3회 / Lv.4~6 1·3·5회 / Lv.7~9 1·5·10회 / Lv.10~11 1·10·20회 /
- *      Lv.12 수집 챌린지 1·10·50개 (6×10 고유 해답 2,339개, LV12_TOTAL).
+ *      Lv.12 수집 챌린지 1·10·50개 (보드별 고유 해답 6×10 2,339 · 5×12 1,010 · 8×8h 65개).
  *  · 위에 얹기(v5): placeAny 로 보드 안 어디에나 내려놓는다. 놓인 조각이 고정 조각·다른 조각과
  *    1칸이라도 겹치면 그 조각은 '얹힌 조각'(placements[p].floating = true)으로 위 층에 뜨고,
  *    겹침이 없으면 바닥(false)에 쏙 들어간다. 조각을 빼거나 옮기면(removeSettled / settleFloating) 겹침이
  *    사라진 얹힌 조각은 자동으로 바닥으로 내려앉는다. 클리어(isComplete)는 12조각 모두가
  *    바닥(floating 0)이고 겹침 없이 60칸을 정확히 덮을 때만.
- *  · Lv.12 해답 도감(v5): 해답 하나를 60칸 문자열(행 우선, 칸마다 조각 글자)로 만들어 원본·180°회전·좌우반전·
- *    상하반전 4대칭 중 사전순 최소(canonicalSolutionKey)를 정규화 키로 쓴다. 6×10 타일링 9356 = 2339 × 4 대칭.
+ *  · Lv.12 해답 도감(v5 → v10): 해답 하나를 격자 문자열(행 우선, 칸마다 조각 글자, 8×8h 구멍은 '.')로 만들어
+ *    보드 대칭 중 사전순 최소(canonicalSolutionKey)를 정규화 키로 쓴다.
+ *      6×10 · 5×12 : D2 4대칭(원본·180°회전·좌우반전·상하반전). 6×10 9356 → 2339, 5×12 4040 → 1010.
+ *      8×8h        : D4 8대칭(원본·90°·180°·270°회전·좌우·상하·주대각·반대각). 520 → 65. 구멍 4칸은 '.' 고정.
  *  · 다음 퍼즐(v5.1): nextPuzzleIdOnClear — 클리어한 퍼즐의 다음 번호 (현재 + 1) % 해답 수 (순환).
  *
- *  브라우저: <script src="solutions.js?v=6"> → window.PENTOMINO_SOLUTIONS, window.PentominoEngine
- *  Node 테스트: require('./engine.js') + require('./solutions.js')
+ *  브라우저: <script src="solutions.js?v=10"> <script src="solutions-5x12.js?v=10"> <script src="solutions-8x8h.js?v=10"> →
+ *            window.PENTOMINO_SOLUTIONS · window.PENTOMINO_SOLUTIONS_5X12 · window.PENTOMINO_SOLUTIONS_8X8H, window.PentominoEngine
+ *  Node 테스트: require('./engine.js') + require('./solutions*.js')
  */
 (function (root, factory) {
   var api = factory();
@@ -41,13 +52,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var COLS = 6;
-  var ROWS = 10;
-  var CELLS = COLS * ROWS;
   var MIN_LEVEL = 1;
   var MAX_LEVEL = 12;
   var PIECES = ['F', 'I', 'L', 'N', 'P', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
   var SOLUTION_BLOCK = 12; // puzzleId 하나가 쓰는 해답 칸 수 (레벨 12개가 서로 다른 해답을 쓰도록)
+  var BLOCKED_CHAR = '.';  // 8×8h 구멍 칸의 보드 문자열 문자
 
   /* 기준 모양 (x = 열, y = 행) — 12 자유 펜토미노 */
   var BASE = {
@@ -65,10 +74,18 @@
     Z: [[0, 0], [1, 0], [1, 1], [1, 2], [2, 2]]
   };
 
-  /* ── 좌표 유틸 ───────────────────────────────────────────── */
-  function cellRC(c) { return [c % COLS, Math.floor(c / COLS)]; }
-  function rcCell(x, y) { return y * COLS + x; }
+  /* ── 보드 설정 3종 (v10) ─────────────────────────────────── */
+  /* blocked: 구멍 칸 번호(행*cols+열). 8×8h 는 중앙 2×2 `(3,3),(3,4),(4,3),(4,4)` → 27,28,35,36.
+   *   total: 대칭 정규화 고유 해답 수 (전수 탐색 검산값 — tests/pentomino-engine.test.js 가 다시 센다)
+   *   sym  : D2 = 4대칭(직사각형), D4 = 8대칭(정사각형) */
+  var BOARD_CONFIGS = [
+    { id: '6x10', label: '6×10 클래식', short: '6×10', cols: 6, rows: 10, blocked: [], sym: 'D2', total: 2339, bankVar: 'PENTOMINO_SOLUTIONS' },
+    { id: '5x12', label: '5×12 세로', short: '5×12', cols: 5, rows: 12, blocked: [], sym: 'D2', total: 1010, bankVar: 'PENTOMINO_SOLUTIONS_5X12' },
+    { id: '8x8h', label: '8×8 가운데 구멍', short: '8×8 구멍', cols: 8, rows: 8, blocked: [27, 28, 35, 36], sym: 'D4', total: 65, bankVar: 'PENTOMINO_SOLUTIONS_8X8H' }
+  ];
+  var BOARD_IDS = BOARD_CONFIGS.map(function (c) { return c.id; });
 
+  /* ── 좌표 유틸 (보드 독립 — 셀 번호 없는 모양 좌표) ───────── */
   function normShape(cells) {
     var mx = Infinity, my = Infinity, i;
     for (i = 0; i < cells.length; i++) {
@@ -138,37 +155,8 @@
   function flipOrientation(piece, o) { return FLIP[piece][o]; }
   function orientation(piece, o) { return ORIENTATIONS[piece][o]; }
 
-  /* (piece, o, x, y) → 5칸 번호 배열. 보드 밖이면 null */
-  function cellsToBoard(piece, o, x, y) {
-    var or = ORIENTATIONS[piece][o];
-    if (!or) return null;
-    if (x < 0 || y < 0 || x + or.w > COLS || y + or.h > ROWS) return null;
-    var out = new Array(or.cells.length), i;
-    for (i = 0; i < or.cells.length; i++) {
-      out[i] = (y + or.cells[i][1]) * COLS + (x + or.cells[i][0]);
-    }
-    return out;
-  }
-
-  /* 셀 다섯 개(번호) → { o, x, y } (해답 칸이 어떤 방향·위치인지) */
-  function placementForCells(piece, cells) {
-    if (!cells || cells.length !== 5) return null;
-    var pts = [], minX = Infinity, minY = Infinity, i;
-    for (i = 0; i < cells.length; i++) {
-      var rc = cellRC(cells[i]);
-      if (rc[0] < minX) minX = rc[0];
-      if (rc[1] < minY) minY = rc[1];
-    }
-    for (i = 0; i < cells.length; i++) pts.push([cellRC(cells[i])[0] - minX, cellRC(cells[i])[1] - minY]);
-    pts = normShape(pts);
-    var o = ORIENT_INDEX[piece][shapeKey(pts)];
-    if (o === undefined) return null;
-    return { o: o, x: minX, y: minY };
-  }
-
-  /* ── 결정적 난수 ─────────────────────────────────────────── */
-  function hashSeed(level, puzzleId) {
-    var s = 'pentomino:L' + level + ':P' + puzzleId;
+  /* ── 결정적 난수 · 공통 수치 ─────────────────────────────── */
+  function fnvSeed(s) {
     var h = 2166136261 >>> 0;
     for (var i = 0; i < s.length; i++) {
       h ^= s.charCodeAt(i);
@@ -201,560 +189,18 @@
     return p;
   }
 
-  /* ── 퍼즐 생성 (결정적) ──────────────────────────────────── */
-  /* generatePuzzle(level, puzzleId, bank)
-   *   bank 미지정 시 전역 PENTOMINO_SOLUTIONS / require 없이 root 에서 찾는다. */
-  function defaultBank() {
-    if (typeof globalThis !== 'undefined' && globalThis.PENTOMINO_SOLUTIONS) return globalThis.PENTOMINO_SOLUTIONS;
-    if (typeof window !== 'undefined' && window.PENTOMINO_SOLUTIONS) return window.PENTOMINO_SOLUTIONS;
-    if (typeof root !== 'undefined' && root.PENTOMINO_SOLUTIONS) return root.PENTOMINO_SOLUTIONS;
-    return null;
-  }
-
-  /* ── 빈칸 덩어리 평가 (v2) ───────────────────────────────── */
-  /* 변(상하좌우)으로 이어진 연결 컴포넌트 수 — 1이면 한 덩어리 */
-  function holeComponentCount(cells) {
-    var set = {}, seen = {}, i;
-    for (i = 0; i < cells.length; i++) set[cells[i]] = 1;
-    var comps = 0, stack = [];
-    for (i = 0; i < cells.length; i++) {
-      var start = cells[i];
-      if (seen[start]) continue;
-      comps++;
-      seen[start] = 1; stack.push(start);
-      while (stack.length) {
-        var c = stack.pop();
-        var x = c % COLS, y = Math.floor(c / COLS);
-        if (x > 0 && set[c - 1] && !seen[c - 1]) { seen[c - 1] = 1; stack.push(c - 1); }
-        if (x < COLS - 1 && set[c + 1] && !seen[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
-        if (y > 0 && set[c - COLS] && !seen[c - COLS]) { seen[c - COLS] = 1; stack.push(c - COLS); }
-        if (y < ROWS - 1 && set[c + COLS] && !seen[c + COLS]) { seen[c + COLS] = 1; stack.push(c + COLS); }
-      }
-    }
-    return comps;
-  }
-
-  /* 빈칸 칸 목록 → 바운딩 박스 w×h · 종횡비 max/min · 밀도(칸 수 ÷ 넓이) · 외곽 둘레 · 연결 컴포넌트 수 */
-  function holeMetrics(cells) {
-    var minX = COLS, maxX = -1, minY = ROWS, maxY = -1, set = {}, i;
-    for (i = 0; i < cells.length; i++) {
-      var c = cells[i], x = c % COLS, y = Math.floor(c / COLS);
-      set[c] = 1;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    var w = maxX - minX + 1, h = maxY - minY + 1;
-    var perimeter = 0;
-    for (i = 0; i < cells.length; i++) {
-      var cc = cells[i], cx = cc % COLS, cy = Math.floor(cc / COLS);
-      if (cx === 0 || !set[cc - 1]) perimeter++;
-      if (cx === COLS - 1 || !set[cc + 1]) perimeter++;
-      if (cy === 0 || !set[cc - COLS]) perimeter++;
-      if (cy === ROWS - 1 || !set[cc + COLS]) perimeter++;
-    }
-    var longSide = Math.max(w, h), shortSide = Math.min(w, h);
-    return {
-      w: w, h: h, area: w * h,
-      ratio: longSide / shortSide,               // 1.0 = 정사각형에 가장 가까움
-      density: cells.length / (w * h),           // 바운딩 박스 밀도
-      perimeter: perimeter,                      // 빈칸 외곽선 길이(꼬리·띠 억제)
-      components: holeComponentCount(cells)
-    };
-  }
-
-  /* 해답에서 빠진 조각 k개 조합 전부 → 변으로 이어진 한 덩어리인 후보만 */
-  function holeCandidates(sol, k) {
-    var out = [];
-    function add(mask, cells) {
-      var m = holeMetrics(cells);
-      if (m.components !== 1) return;
-      var names = [];
-      for (var i = 0; i < PIECES.length; i++) if (mask & (1 << i)) names.push(PIECES[i]);
-      out.push({ mask: mask, names: names, cells: cells.slice().sort(function (a, b) { return a - b; }), metrics: m });
-    }
-    function walk(start, left, mask, cells) {
-      if (left === 0) { add(mask, cells); return; }
-      for (var i = start; i <= PIECES.length - left; i++) {
-        walk(i + 1, left - 1, mask | (1 << i), cells.concat(sol[PIECES[i]]));
-      }
-    }
-    walk(0, k, 0, []);
-    return out;
-  }
-
-  /* 정렬: ① 종횡비 최소(정사각형) → ② 밀도 최대 → ③ 외곽 둘레 최소 → ④ 마스크 순(결정적) */
-  function compareHoleCandidates(a, b) {
-    var ma = a.metrics, mb = b.metrics;
-    if (ma.ratio !== mb.ratio) return ma.ratio - mb.ratio;
-    if (ma.density !== mb.density) return mb.density - ma.density;
-    if (ma.perimeter !== mb.perimeter) return ma.perimeter - mb.perimeter;
-    return a.mask - b.mask;
-  }
-
-  var HOLE_POOL_PERIMETER_SLACK = 2;   // 상위 후보 묶음에 넣는 둘레 여유(칸)
-
-  /* 상위권 후보(종횡비·밀도가 최적과 같고 둘레가 최적+2 이하) 중에서 rnd 로 결정적 선택 */
-  function selectMissingCandidate(cands, rnd) {
-    cands.sort(compareHoleCandidates);
-    var best = cands[0].metrics;
-    var pool = cands.filter(function (c) {
-      var m = c.metrics;
-      return m.ratio === best.ratio &&
-        m.density >= best.density - 1e-9 &&
-        m.perimeter <= best.perimeter + HOLE_POOL_PERIMETER_SLACK;
-    });
-    var pick = Math.floor(rnd() * pool.length);
-    if (pick >= pool.length) pick = pool.length - 1;
-    return pool[pick];
-  }
-
-  function generatePuzzle(level, puzzleId, bank) {
-    bank = bank || defaultBank();
-    if (!bank || !bank.length) throw new Error('PENTOMINO_SOLUTIONS (해답 모음)이 없습니다');
-    var lv = clampLevel(level);
-    var pid = normPuzzleId(puzzleId);
-    var si = mod((lv - 1) + SOLUTION_BLOCK * pid, bank.length);
-    var sol = bank[si];
-    var rnd = mulberry32(hashSeed(lv, pid));
-
-    /* 빠질 조각 k개 결정 (v2) — 한 덩어리로 이어지고 정사각형에 가까운 빈칸을 만드는 조합 중
-     * 상위권 후보에서 시드로 결정적 선택. (조각 간 인접 그래프가 연결돼 있어 k=1..12 모두 후보가 있다) */
-    var holeCands = holeCandidates(sol, lv);
-    if (!holeCands.length) throw new Error('빈칸 후보 없음: L' + lv + ' 해답 ' + si);
-    var chosenHole = selectMissingCandidate(holeCands, rnd);
-    var missingSet = {}, missing = [];
-    chosenHole.names.forEach(function (p) { missingSet[p] = true; missing.push(p); });
-
-    var solution = [], locked = [], holes = [], tray = [];
-    PIECES.forEach(function (p) {
-      var cells = sol[p].slice().sort(function (a, b) { return a - b; });
-      solution.push({ piece: p, cells: cells });
-      if (missingSet[p]) {
-        holes = holes.concat(cells);
-      } else {
-        locked.push({ piece: p, cells: cells });
-      }
-    });
-    holes.sort(function (a, b) { return a - b; });
-
-    missing.forEach(function (p) {
-      var n = ORIENTATIONS[p].length;
-      var o = Math.floor(rnd() * n);
-      if (o >= n) o = n - 1;
-      /* 트레이 초기 방향은 해답 방향과 다르게 (가능하면) — 회전·뒤집기를 한 번은 써야 하도록 */
-      if (n > 1) {
-        var solPlace = placementForCells(p, sol[p]);
-        if (solPlace && solPlace.o === o) o = (o + 1) % n;
-      }
-      tray.push({ piece: p, o: o });
-    });
-
-    return {
-      key: 'L' + lv + 'P' + pid,
-      level: lv,
-      puzzleId: pid,
-      cols: COLS,
-      rows: ROWS,
-      solutionIndex: si,
-      solution: solution,            // 12조각 완전 해답 [{piece, cells[5]}...]
-      locked: locked,                // 고정(잠금) 조각 12-lv개
-      missing: missing,              // 빠진 조각 lv개 (조각 순서 F I L N P T U V W X Y Z)
-      holes: holes,                  // 비어 있는 칸 5*lv개 (오름차순)
-      tray: tray                     // [{piece, o}] — 트레이 초기 방향
-    };
-  }
-
-  /* ── 배치 판정 ───────────────────────────────────────────── */
-  /* 점유 칸 집합 (고정 + 내가 놓은 조각 전부 또는 excludePiece 제외) → boolean[60] */
-  function occupancy(puzzle, placements, excludePiece) {
-    var occ = new Array(CELLS);
-    var i, k;
-    for (i = 0; i < CELLS; i++) occ[i] = 0; // 0=빈칸, 1=점유
-    for (i = 0; i < puzzle.locked.length; i++) {
-      var lc = puzzle.locked[i].cells;
-      for (k = 0; k < lc.length; k++) occ[lc[k]] = 1;
-    }
-    if (placements) {
-      for (var p in placements) {
-        if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
-        if (excludePiece && p === excludePiece) continue;
-        var pl = placements[p];
-        var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
-        if (!cells) continue;
-        for (k = 0; k < cells.length; k++) occ[cells[k]] = 1;
-      }
-    }
-    return occ;
-  }
-
-  /* canPlace: 조각을 (o,x,y)에 놓을 수 있는가 — 보드 안·겹침 없음. 같은 조각의 기존 배치는 무시 */
-  function canPlace(puzzle, placements, piece, o, x, y) {
-    var cells = cellsToBoard(piece, o, x, y);
-    if (!cells) return false;
-    var occ = occupancy(puzzle, placements, piece);
-    for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) return false;
-    return true;
-  }
-
-  function clonePlacements(placements) {
-    var out = {};
-    if (placements) for (var p in placements) {
-      if (Object.prototype.hasOwnProperty.call(placements, p)) {
-        out[p] = { o: placements[p].o, x: placements[p].x, y: placements[p].y };
-        if (typeof placements[p].floating === 'boolean') out[p].floating = placements[p].floating;
-      }
-    }
-    return out;
-  }
-
-  /* place: 새 placements 복사본을 돌려준다. 불가하면 null */
-  function place(puzzle, placements, piece, o, x, y) {
-    if (!canPlace(puzzle, placements, piece, o, x, y)) return null;
-    var next = clonePlacements(placements);
-    next[piece] = { o: o, x: x, y: y };
-    return next;
-  }
-
-  /* ── 경계 맞춤 · 자유 배치(v3 호환) ─────────────────────── */
-  /* clampToBoard: 조각이 6×10 보드 안에 온전히 들어오도록 (x,y)를 경계 안으로 당긴다.
-   *   방향이 없으면 null. 반환 { x, y, clamped } */
-  function clampToBoard(piece, o, x, y) {
-    var or = ORIENTATIONS[piece] && ORIENTATIONS[piece][o];
-    if (!or) return null;
-    var nx = Math.max(0, Math.min(COLS - or.w, Math.round(x)));
-    var ny = Math.max(0, Math.min(ROWS - or.h, Math.round(y)));
-    if (!isFinite(nx)) nx = 0;
-    if (!isFinite(ny)) ny = 0;
-    return { x: nx, y: ny, clamped: nx !== x || ny !== y };
-  }
-
-  /* placeFree (v3 호환 — v5 UI 는 placeAny 로 위에 얹기를 한다): 겹침을 따지지 않고
-   *   보드 안(clamp)에 그대로 내려놓는다. 고정(잠금) 조각이거나 빠진 조각(puzzle.missing)이 아니면 null.
-   *   원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
-  function placeFree(puzzle, placements, piece, o, x, y) {
-    if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
-    if (puzzle) {
-      if (puzzle.missing && puzzle.missing.indexOf(piece) < 0) return null;
-      if (puzzle.locked) {
-        for (var i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === piece) return null;
-      }
-    }
-    var c = clampToBoard(piece, o, x, y);
-    if (!c) return null;
-    var next = clonePlacements(placements);
-    next[piece] = { o: o, x: c.x, y: c.y };
-    return next;
-  }
-
-  /* 칸별 점유 수 — 고정 조각 + 배치된 조각 전부. 보드 밖 배치는 무시. */
-  function coverageCounts(puzzle, placements) {
-    var cnt = new Array(CELLS), i, k;
-    for (i = 0; i < CELLS; i++) cnt[i] = 0;
-    if (puzzle && puzzle.locked) {
-      for (i = 0; i < puzzle.locked.length; i++) {
-        var lc = puzzle.locked[i].cells;
-        for (k = 0; k < lc.length; k++) if (lc[k] >= 0 && lc[k] < CELLS) cnt[lc[k]]++;
-      }
-    }
-    if (placements) {
-      for (var p in placements) {
-        if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
-        var pl = placements[p];
-        var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
-        if (!cells) continue;
-        for (k = 0; k < cells.length; k++) cnt[cells[k]]++;
-      }
-    }
-    return cnt;
-  }
-
-  /* 겹친 칸 목록(오름차순) — 두 조각 이상이 같은 칸을 덮은 곳(고정↔사용자, 사용자↔사용자 모두) */
-  function getOverlapCells(puzzle, placements) {
-    var cnt = coverageCounts(puzzle, placements), out = [];
-    for (var i = 0; i < CELLS; i++) if (cnt[i] >= 2) out.push(i);
-    return out;
-  }
-
-  /* (piece,o,x,y)를 놓았을 때 다른 조각(고정 포함, 자기 자신 제외)과 겹칠 칸 목록 — 드래그 미리보기용 */
-  function getPieceOverlapCells(puzzle, placements, piece, o, x, y) {
-    var cells = cellsToBoard(piece, o, x, y);
-    if (!cells) return [];
-    var occ = occupancy(puzzle, placements, piece), out = [];
-    for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) out.push(cells[i]);
-    return out;
-  }
-
-  function remove(placements, piece) {
-    var next = clonePlacements(placements);
-    delete next[piece];
-    return next;
-  }
-
-  function placedCount(placements) {
-    var n = 0;
-    if (placements) for (var p in placements) if (Object.prototype.hasOwnProperty.call(placements, p)) n++;
-    return n;
-  }
-
-  /* isValidBoardState: 빠진 조각을 전부 보드 안에 놓았고, 겹침 없이 60칸을 정확히 1칸씩 덮었는가 */
-  function isValidBoardState(puzzle, placements) {
-    if (!puzzle) return false;
-    if (placedCount(placements) !== puzzle.missing.length) return false;
-    var cnt = coverageCounts(puzzle, placements), i;
-    if (placements) {
-      for (var p in placements) {
-        if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
-        var pl = placements[p];
-        if (!pl || !cellsToBoard(p, pl.o, pl.x, pl.y)) return false;   // 보드 밖 배치
-      }
-    }
-    for (i = 0; i < CELLS; i++) if (cnt[i] !== 1) return false;      // 빈칸 또는 겹침
-    return true;
-  }
-
-  /* ── 위에 얹기 (v5) ─────────────────────────────────────── */
-  /* 겹침 판정: placements[p] 의 칸이 고정 조각·다른 조각(바닥·얹힘 모두)과 1칸이라도 겹치는가 */
-  function overlapsOthers(puzzle, placements, piece) {
-    if (!placements || !placements[piece]) return false;
-    var pl = placements[piece];
-    var cells = cellsToBoard(piece, pl.o, pl.x, pl.y);
-    if (!cells) return false;
-    var occ = occupancy(puzzle, placements, piece);
-    for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) return true;
-    return false;
-  }
-
-  /* isFloating: 위 층(floating, 얹힌 조각)인가.
-   *   층은 placements[p].floating 에 저장된다(placeAny 가 정하고, 조각을 빼거나 옮길 때 재정착).
-   *   v4식 placements(플래그 없음 — placeFree/place)는 겹침 여부로 계산해 준다. */
-  function isFloating(puzzle, placements, piece) {
-    if (!placements || !placements[piece]) return false;
-    var pl = placements[piece];
-    if (typeof pl.floating === 'boolean') return pl.floating;
-    return overlapsOthers(puzzle, placements, piece);
-  }
-
-  /* floatingPieces: 위 층에 얹힌 조각 목록 (PIECES 순) */
-  function floatingPieces(puzzle, placements) {
-    var out = [];
-    if (!placements) return out;
-    for (var i = 0; i < PIECES.length; i++) {
-      var p = PIECES[i];
-      if (placements[p] && isFloating(puzzle, placements, p)) out.push(p);
-    }
-    return out;
-  }
-
-  /* settleFloating: 얹혀 있던 조각 중 겹침이 완전히 사라진 조각은 바닥으로 내려앉힌다(플래그를 직접 바꾼다).
-   *   placeAny·removeSettled 가 호출한다. exceptPiece 자신은 새 층을 이미 계산했으므로 건드리지 않는다. */
-  function settleFloating(puzzle, placements, exceptPiece) {
-    if (!placements) return placements;
-    for (var i = 0; i < PIECES.length; i++) {
-      var p = PIECES[i];
-      if (p === exceptPiece) continue;
-      if (placements[p] && placements[p].floating === true && !overlapsOthers(puzzle, placements, p)) {
-        placements[p].floating = false;
-      }
-    }
-    return placements;
-  }
-
-  /* placeAny (v5): 겹침을 따지지 않고 보드 안에 그대로 내려놓는다(트레이로 돌아가지 않음).
-   *    · 놓인 자리가 고정 조각·다른 조각(바닥 포함)과 겹치면 floating = true (위에 얹힘)
-   *    · 겹침이 없으면 floating = false (바닥에 쏙 들어감)
-   *    · 옮기면서 밑에 있던 얹힌 조각의 겹침이 사라지면 그 조각은 자동으로 바닥으로 내려앉는다.
-   *    보드 밖 좌표는 clampToBoard 로 보드 안에 당긴다. 고정(잠금) 조각이거나 빠진 조각이 아니면 null.
-   *    원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
-  function placeAny(puzzle, placements, piece, o, x, y) {
-    if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
-    if (puzzle) {
-      if (puzzle.missing && puzzle.missing.indexOf(piece) < 0) return null;
-      if (puzzle.locked) {
-        for (var i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === piece) return null;
-      }
-    }
-    var c = clampToBoard(piece, o, x, y);
-    if (!c) return null;
-    var next = clonePlacements(placements);
-    next[piece] = { o: o, x: c.x, y: c.y, floating: false };
-    next[piece].floating = overlapsOthers(puzzle, next, piece);
-    settleFloating(puzzle, next, piece);
-    return next;
-  }
-
-  /* removeSettled (v5): 조각을 보드에서 빼고, 그 위에 얹혀 있다가 겹침이 사라진 조각을 바닥으로 내려앉힌다. */
-  function removeSettled(puzzle, placements, piece) {
-    var next = remove(placements, piece);
-    settleFloating(puzzle, next, piece);
-    return next;
-  }
-
-  /* ── 보드 히트 테스트 (v6) ───────────────────────────────
-   * pickPieceAtCell(state, col, row) → 조각 글자 또는 null (순수 함수).
-   *   state = { puzzle, placements } · col, row 는 0부터 (열, 행).
-   *   정확한 그리드 셀 판정 — 조각 svg/div 의 직사각형 바운딩 박스를 쓰지 않고
-   *   그 조각이 실제로 덮은 5칸(cellsToBoard)에 (col,row)가 포함될 때만 그 조각이다.
-   *   우선순위:
-   *     1) 위 층(floating) 조각 중 그 칸을 실제로 덮은 조각 — 렌더 역순(PIECES 뒤쪽 = 나중에 그려져 위)
-   *     2) 바닥(placed) 조각 중 그 칸을 실제로 덮은 조각 — 렌더 역순
-   *     3) 그 외(빈칸 · 고정 빗금 조각 · 보드 밖) → null
-   *   렌더 순서(script.js renderBoardPieces)는 PIECES 순(F→Z)으로 append 하고 z-index 는
-   *   floating 6 · placed 2 · locked 1 이므로, 같은 층에서는 PIECES 뒤쪽이 시각적으로 위다. */
-  function pickPieceAtCell(state, col, row) {
-    if (!state || !state.puzzle) return null;
-    var placements = state.placements;
-    if (!placements || typeof placements !== 'object') return null;
-    var nx = Number(col), ny = Number(row);
-    if (!isFinite(nx) || !isFinite(ny)) return null;
-    var c = Math.floor(nx), r = Math.floor(ny);
-    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
-    var cell = r * COLS + c;
-    var puzzle = state.puzzle;
-    /* v7: 선택된 보드 조각(.piece.placed.selected, z-index 12)은 시각적으로 맨 위 → 그 칸은 selected 우선.
-     *   (selected 가 없거나 보드에 없으면(트레이) v6 그대로 floating 우선 → placed 순서) */
-    var sel = state.selected;
-    if (sel && placements[sel]) {
-      var sp = placements[sel];
-      var sc = cellsToBoard(sel, sp.o, sp.x, sp.y);
-      if (sc) for (k = 0; k < sc.length; k++) if (sc[k] === cell) return sel;
-    }
-    var floating = [], placed = [], i, k;
-    for (i = PIECES.length - 1; i >= 0; i--) {
-      var p = PIECES[i];
-      var pl = placements[p];
-      if (!pl) continue;
-      if (isFloating(puzzle, placements, p)) floating.push(p);
-      else placed.push(p);
-    }
-    for (var layer = 0; layer < 2; layer++) {
-      var list = layer === 0 ? floating : placed;
-      for (i = 0; i < list.length; i++) {
-        var piece = list[i], pp = placements[piece];
-        var cells = cellsToBoard(piece, pp.o, pp.x, pp.y);
-        if (!cells) continue;
-        for (k = 0; k < cells.length; k++) if (cells[k] === cell) return piece;
-      }
-    }
-    return null;
-  }
-
-  /* isComplete (v5): 클리어 판정 — 12조각이 모두 바닥에(floating 0) 있고 겹침·벗어남 없이 60칸을 정확히 덮을 때만 */
-  function isComplete(puzzle, placements) {
-    if (!puzzle) return false;
-    if (floatingPieces(puzzle, placements).length > 0) return false;
-    return isValidBoardState(puzzle, placements);
-  }
-
-  /* ── Lv.12 고유 해답 정규화 키 (v5) ──────────────────────
-   *   보드 문자열: 60칸을 행 우선(y=0..9, x=0..5)으로 이어 붙인 60글자, 각 칸 = 그 칸을 덮은 조각 글자(F I L N P T U V W X Y Z).
-   *   4대칭 = 원본 · 180° 회전 · 좌우반전(LR) · 상하반전(UD) — 6×10 직사각형 보드의 대칭은 이 4가지뿐.
-   *   canonicalSolutionKey: 4대칭 중 사전순으로 가장 앞서는 문자열. 전체 9356 해답 → 고유 키 2339개. */
-  var LV12_TOTAL = 2339;
-  var LV12_STAR_THRESHOLDS = [1, 10, 50];
-
-  function rotate180BoardString(s) {
-    var out = new Array(CELLS);
-    for (var i = 0; i < CELLS; i++) out[CELLS - 1 - i] = s.charAt(i);
-    return out.join('');
-  }
-  function flipLRBoardString(s) {
-    var out = new Array(CELLS);
-    for (var y = 0; y < ROWS; y++) {
-      for (var x = 0; x < COLS; x++) out[y * COLS + (COLS - 1 - x)] = s.charAt(y * COLS + x);
-    }
-    return out.join('');
-  }
-  function flipUDBoardString(s) {
-    var out = new Array(CELLS);
-    for (var y = 0; y < ROWS; y++) {
-      for (var x = 0; x < COLS; x++) out[(ROWS - 1 - y) * COLS + x] = s.charAt(y * COLS + x);
-    }
-    return out.join('');
-  }
-  function canonicalSolutionKey(s) {
-    if (typeof s !== 'string' || s.length !== CELLS) return null;
-    var cands = [s, rotate180BoardString(s), flipLRBoardString(s), flipUDBoardString(s)];
-    cands.sort();
-    return cands[0];
-  }
-
-  /* placements(12조각이 겹침 없이 60칸을 덮은 상태) → 60칸 문자열. 아니면 null */
-  function boardStringFromPlacements(placements) {
-    if (!placements) return null;
-    var arr = new Array(CELLS), i;
-    for (i = 0; i < CELLS; i++) arr[i] = null;
-    var used = 0;
-    for (var p in placements) {
-      if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
-      if (PIECES.indexOf(p) < 0) return null;
-      var pl = placements[p];
-      if (!pl) return null;
-      var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
-      if (!cells) return null;
-      for (var k = 0; k < cells.length; k++) {
-        if (arr[cells[k]] !== null) return null;   // 겹침
-        arr[cells[k]] = p;
-      }
-      used++;
-    }
-    if (used !== PIECES.length) return null;
-    for (i = 0; i < CELLS; i++) if (arr[i] === null) return null;
-    return arr.join('');
-  }
-
-  /* solution: [{piece, cells[5]}] (puzzle.solution) 또는 { F:[5], ... } (해답 모음 항목) → 60칸 문자열 */
-  function boardStringFromSolution(solution) {
-    if (!solution) return null;
-    var arr = new Array(CELLS), i;
-    for (i = 0; i < CELLS; i++) arr[i] = null;
-    function put(piece, cells) {
-      if (PIECES.indexOf(piece) < 0 || !cells || cells.length !== 5) return false;
-      for (var k = 0; k < 5; k++) {
-        var c = cells[k];
-        if (!(c >= 0 && c < CELLS) || arr[c] !== null) return false;
-        arr[c] = piece;
-      }
-      return true;
-    }
-    if (Array.isArray(solution)) {
-      if (solution.length !== PIECES.length) return null;
-      for (i = 0; i < solution.length; i++) {
-        if (!solution[i] || !put(solution[i].piece, solution[i].cells)) return null;
-      }
-    } else if (typeof solution === 'object') {
-      var n = 0;
-      for (var p = 0; p < PIECES.length; p++) {
-        var piece = PIECES[p];
-        if (!solution[piece]) return null;
-        if (!put(piece, solution[piece])) return null;
-        n++;
-      }
-      if (n !== PIECES.length) return null;
-    } else return null;
-    for (i = 0; i < CELLS; i++) if (arr[i] === null) return null;
-    return arr.join('');
-  }
-  function canonicalKeyFromPlacements(placements) {
-    var s = boardStringFromPlacements(placements);
-    return s ? canonicalSolutionKey(s) : null;
-  }
-  function canonicalKeyFromSolution(solution) {
-    var s = boardStringFromSolution(solution);
-    return s ? canonicalSolutionKey(s) : null;
-  }
-
   /* ── 별 (v5) — 레벨별 누적 클리어 기준 (최대 3개) ────────
    *   Lv.1 튜토리얼: 1회 → ★★★ 즉시
    *   Lv.2~3: 1·2·3회 / Lv.4~6: 1·3·5회 / Lv.7~9: 1·5·10회 / Lv.10~11: 1·10·20회
-   *   Lv.12 수집 챌린지: 고유 해답 1·10·50개 (진행은 항상 N / 2,339) */
+   *   Lv.12 수집 챌린지: 보드별 고유 해답 1·10·50개 (진행은 항상 N / 보드별 total) */
   var STAR_RULES = {
     1: [1, 1, 1], 2: [1, 2, 3], 3: [1, 2, 3],
     4: [1, 3, 5], 5: [1, 3, 5], 6: [1, 3, 5],
     7: [1, 5, 10], 8: [1, 5, 10], 9: [1, 5, 10],
     10: [1, 10, 20], 11: [1, 10, 20], 12: [1, 10, 50]
   };
+  var LV12_STAR_THRESHOLDS = [1, 10, 50];
+
   function starThresholdsForLevel(level) {
     return STAR_RULES[clampLevel(level)].slice();
   }
@@ -806,168 +252,929 @@
     return null;
   }
 
-  /* 트레이 초기 방향 맵 {piece: o} */
-  function initialTrayOrients(puzzle) {
+  /* ── placements 복사 · 개수 (보드 독립) ─────────────────── */
+  function clonePlacements(placements) {
     var out = {};
-    puzzle.tray.forEach(function (t) { out[t.piece] = t.o; });
-    return out;
-  }
-
-  /* 해답에서 해당 조각의 배치 */
-  function solutionCellsOf(puzzle, piece) {
-    for (var i = 0; i < puzzle.solution.length; i++) if (puzzle.solution[i].piece === piece) return puzzle.solution[i].cells;
-    return null;
-  }
-  function solutionPlacementOf(puzzle, piece) {
-    var cells = solutionCellsOf(puzzle, piece);
-    if (!cells) return null;
-    var pl = placementForCells(piece, cells);
-    if (!pl) return null;
-    return { piece: piece, o: pl.o, x: pl.x, y: pl.y, cells: cells };
-  }
-
-  /* ── 해답 탐색기 (정확 덮개 백트래킹 — 테스트·검증용) ────── */
-  /* 모든 고유 방향을 보드에 놓았을 때의 배치 목록: 셀 → [{pi, o, x, y, cells, lo, hi}] */
-  var _solverTable = null;
-  function solverTable() {
-    if (_solverTable) return _solverTable;
-    var byCell = [];
-    for (var c = 0; c < CELLS; c++) byCell.push([]);
-    PIECES.forEach(function (piece, pi) {
-      ORIENTATIONS[piece].forEach(function (or, o) {
-        for (var y = 0; y <= ROWS - or.h; y++) {
-          for (var x = 0; x <= COLS - or.w; x++) {
-            var cells = cellsToBoard(piece, o, x, y);
-            var lo = 0, hi = 0;
-            for (var i = 0; i < cells.length; i++) {
-              if (cells[i] < 30) lo |= (1 << cells[i]);
-              else hi |= (1 << (cells[i] - 30));
-            }
-            var rec = { pi: pi, piece: piece, o: o, x: x, y: y, cells: cells, lo: lo, hi: hi };
-            for (var k = 0; k < cells.length; k++) byCell[cells[k]].push(rec);
-          }
-        }
-      });
-    });
-    _solverTable = byCell;
-    return byCell;
-  }
-  var FULL_LO = (1 << 30) - 1;
-  var FULL_HI = (1 << (CELLS - 30)) - 1;
-
-  /* solveAll({limit}) → { count, solutions:[{F:[...5], ...}] } — 보드 방향까지 구분한 전체 해답 수는 9356 (= 2339 × 4 대칭) */
-  function solveAll(opts) {
-    opts = opts || {};
-    var limit = opts.limit > 0 ? opts.limit : Infinity;
-    var byCell = solverTable();
-    var out = [];
-    var count = 0;
-    var chosen = {};
-    function rec(lo, hi, usedMask) {
-      if (count >= limit) return;
-      if (lo === FULL_LO && hi === FULL_HI) {
-        count++;
-        if (opts.collect !== false) {
-          var sol = {};
-          PIECES.forEach(function (p) {
-            sol[p] = chosen[p].cells.slice().sort(function (a, b) { return a - b; });
-          });
-          out.push(sol);
-        }
-        return;
-      }
-      // 첫 빈칸
-      var c;
-      var freeLo = (~lo) & FULL_LO;
-      if (freeLo) {
-        c = 0;
-        while (((freeLo >>> c) & 1) === 0) c++;
-      } else {
-        var freeHi = (~hi) & FULL_HI;
-        c = 30;
-        while (((freeHi >>> (c - 30)) & 1) === 0) c++;
-      }
-      var list = byCell[c];
-      for (var i = 0; i < list.length; i++) {
-        var r = list[i];
-        if (usedMask & (1 << r.pi)) continue;
-        if ((lo & r.lo) || (hi & r.hi)) continue;
-        chosen[r.piece] = r;
-        rec(lo | r.lo, hi | r.hi, usedMask | (1 << r.pi));
-        delete chosen[r.piece];
-        if (count >= limit) return;
+    if (placements) for (var p in placements) {
+      if (Object.prototype.hasOwnProperty.call(placements, p)) {
+        out[p] = { o: placements[p].o, x: placements[p].x, y: placements[p].y };
+        if (typeof placements[p].floating === 'boolean') out[p].floating = placements[p].floating;
       }
     }
-    rec(0, 0, 0);
-    return { count: count, solutions: out };
+    return out;
+  }
+  function remove(placements, piece) {
+    var next = clonePlacements(placements);
+    delete next[piece];
+    return next;
+  }
+  function placedCount(placements) {
+    var n = 0;
+    if (placements) for (var p in placements) if (Object.prototype.hasOwnProperty.call(placements, p)) n++;
+    return n;
   }
 
-  return {
-    COLS: COLS,
-    ROWS: ROWS,
-    CELLS: CELLS,
+  /* ═══════════════════════════════════════════════════════════
+   *  makeBoard(cfg) — 보드 하나에 묶인 엔진 묶음
+   * ═══════════════════════════════════════════════════════════ */
+  function makeBoard(cfg) {
+    var boardId = cfg.id;
+    var cols = cfg.cols;
+    var rows = cfg.rows;
+    var gridCells = cols * rows;                    // 격자 칸 수 (8×8h = 64, 나머지 60)
+    var blocked = cfg.blocked.slice().sort(function (a, b) { return a - b; });
+    var blockedSet = {};
+    blocked.forEach(function (c) { blockedSet[c] = 1; });
+    var playableCells = gridCells - blocked.length; // 실제 덮어야 하는 칸 수 = 항상 60
+    var symGroup = cfg.sym;                         // 'D2' | 'D4'
+    var total = cfg.total;
+    var bankVar = cfg.bankVar;
+    var label = cfg.label;
+    var short = cfg.short;
+    var EMPTY_BOARD_LO = 0, EMPTY_BOARD_HI = 0;     // 구멍 칸을 미리 채워 둔 마스크
+
+    /* 구멍 칸 마스크 (0..31 → lo, 32..63 → hi) */
+    blocked.forEach(function (c) {
+      if (c < 32) EMPTY_BOARD_LO = (EMPTY_BOARD_LO | (1 << c)) >>> 0;
+      else EMPTY_BOARD_HI = (EMPTY_BOARD_HI | (1 << (c - 32))) >>> 0;
+    });
+
+    /* ── 좌표 유틸 ─────────────────────────────────────────── */
+    function cellRC(c) { return [c % cols, Math.floor(c / cols)]; }
+    function rcCell(x, y) { return y * cols + x; }
+    function isBlockedCell(c) { return blockedSet[c] === 1; }
+
+    /* (piece, o, x, y) → 5칸 번호 배열. 보드 밖이거나 구멍 칸을 덮으면 null */
+    function cellsToBoard(piece, o, x, y) {
+      var or = ORIENTATIONS[piece][o];
+      if (!or) return null;
+      if (x < 0 || y < 0 || x + or.w > cols || y + or.h > rows) return null;
+      var out = new Array(or.cells.length), i;
+      for (i = 0; i < or.cells.length; i++) {
+        var c = (y + or.cells[i][1]) * cols + (x + or.cells[i][0]);
+        if (blockedSet[c]) return null;
+        out[i] = c;
+      }
+      return out;
+    }
+    function overlapsBlocked(piece, o, x, y) {
+      return cellsToBoard(piece, o, x, y) === null;
+    }
+
+    /* 셀 다섯 개(번호) → { o, x, y } (해답 칸이 어떤 방향·위치인지) */
+    function placementForCells(piece, cells) {
+      if (!cells || cells.length !== 5) return null;
+      var pts = [], minX = Infinity, minY = Infinity, i;
+      for (i = 0; i < cells.length; i++) {
+        if (cells[i] < 0 || cells[i] >= gridCells || blockedSet[cells[i]]) return null;
+        var rc = cellRC(cells[i]);
+        if (rc[0] < minX) minX = rc[0];
+        if (rc[1] < minY) minY = rc[1];
+      }
+      for (i = 0; i < cells.length; i++) pts.push([cellRC(cells[i])[0] - minX, cellRC(cells[i])[1] - minY]);
+      pts = normShape(pts);
+      var o = ORIENT_INDEX[piece][shapeKey(pts)];
+      if (o === undefined) return null;
+      return { o: o, x: minX, y: minY };
+    }
+
+    /* 보드별 퍼즐 시드 — 6×10 은 v9 과 똑같은 문자열을 써서 기존 퍼즐이 그대로 재현된다 */
+    function hashSeed(level, puzzleId) {
+      var s = boardId === '6x10'
+        ? ('pentomino:L' + level + ':P' + puzzleId)
+        : ('pentomino:' + boardId + ':L' + level + ':P' + puzzleId);
+      return fnvSeed(s);
+    }
+
+    /* ── 해답 모음 찾기 ──────────────────────────────────── */
+    function defaultBank() {
+      var g = (typeof globalThis !== 'undefined') ? globalThis : (typeof window !== 'undefined' ? window : null);
+      if (g && g[bankVar]) return g[bankVar];
+      return null;
+    }
+
+    /* ── 빈칸 덩어리 평가 (v2) ───────────────────────────── */
+    /* 변(상하좌우)으로 이어진 연결 컴포넌트 수 — 1이면 한 덩어리 (구멍 칸은 집합에 없으므로 자동으로 제외) */
+    function holeComponentCount(cells) {
+      var set = {}, seen = {}, i;
+      for (i = 0; i < cells.length; i++) set[cells[i]] = 1;
+      var comps = 0, stack = [];
+      for (i = 0; i < cells.length; i++) {
+        var start = cells[i];
+        if (seen[start]) continue;
+        comps++;
+        seen[start] = 1; stack.push(start);
+        while (stack.length) {
+          var c = stack.pop();
+          var x = c % cols, y = Math.floor(c / cols);
+          if (x > 0 && set[c - 1] && !seen[c - 1]) { seen[c - 1] = 1; stack.push(c - 1); }
+          if (x < cols - 1 && set[c + 1] && !seen[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
+          if (y > 0 && set[c - cols] && !seen[c - cols]) { seen[c - cols] = 1; stack.push(c - cols); }
+          if (y < rows - 1 && set[c + cols] && !seen[c + cols]) { seen[c + cols] = 1; stack.push(c + cols); }
+        }
+      }
+      return comps;
+    }
+
+    /* 빈칸 칸 목록 → 바운딩 박스 w×h · 종횡비 max/min · 밀도(칸 수 ÷ 넓이) · 외곽 둘레 · 연결 컴포넌트 수 */
+    function holeMetrics(cells) {
+      var minX = cols, maxX = -1, minY = rows, maxY = -1, set = {}, i;
+      for (i = 0; i < cells.length; i++) {
+        var c = cells[i], x = c % cols, y = Math.floor(c / cols);
+        set[c] = 1;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      var w = maxX - minX + 1, h = maxY - minY + 1;
+      var perimeter = 0;
+      for (i = 0; i < cells.length; i++) {
+        var cc = cells[i], cx = cc % cols, cy = Math.floor(cc / cols);
+        if (cx === 0 || !set[cc - 1]) perimeter++;
+        if (cx === cols - 1 || !set[cc + 1]) perimeter++;
+        if (cy === 0 || !set[cc - cols]) perimeter++;
+        if (cy === rows - 1 || !set[cc + cols]) perimeter++;
+      }
+      var longSide = Math.max(w, h), shortSide = Math.min(w, h);
+      return {
+        w: w, h: h, area: w * h,
+        ratio: longSide / shortSide,               // 1.0 = 정사각형에 가장 가까움
+        density: cells.length / (w * h),           // 바운딩 박스 밀도
+        perimeter: perimeter,                      // 빈칸 외곽선 길이(꼬리·띠 억제)
+        components: holeComponentCount(cells)
+      };
+    }
+
+    /* 해답에서 빠진 조각 k개 조합 전부 → 변으로 이어진 한 덩어리인 후보만 */
+    function holeCandidates(sol, k) {
+      var out = [];
+      function add(mask, cells) {
+        var m = holeMetrics(cells);
+        if (m.components !== 1) return;
+        var names = [];
+        for (var i = 0; i < PIECES.length; i++) if (mask & (1 << i)) names.push(PIECES[i]);
+        out.push({ mask: mask, names: names, cells: cells.slice().sort(function (a, b) { return a - b; }), metrics: m });
+      }
+      function walk(start, left, mask, cells) {
+        if (left === 0) { add(mask, cells); return; }
+        for (var i = start; i <= PIECES.length - left; i++) {
+          walk(i + 1, left - 1, mask | (1 << i), cells.concat(sol[PIECES[i]]));
+        }
+      }
+      walk(0, k, 0, []);
+      return out;
+    }
+
+    /* 정렬: ① 종횡비 최소(정사각형) → ② 밀도 최대 → ③ 외곽 둘레 최소 → ④ 마스크 순(결정적) */
+    function compareHoleCandidates(a, b) {
+      var ma = a.metrics, mb = b.metrics;
+      if (ma.ratio !== mb.ratio) return ma.ratio - mb.ratio;
+      if (ma.density !== mb.density) return mb.density - ma.density;
+      if (ma.perimeter !== mb.perimeter) return ma.perimeter - mb.perimeter;
+      return a.mask - b.mask;
+    }
+
+    var HOLE_POOL_PERIMETER_SLACK = 2;   // 상위 후보 묶음에 넣는 둘레 여유(칸)
+
+    /* 상위권 후보(종횡비·밀도가 최적과 같고 둘레가 최적+2 이하) 중에서 rnd 로 결정적 선택 */
+    function selectMissingCandidate(cands, rnd) {
+      cands.sort(compareHoleCandidates);
+      var best = cands[0].metrics;
+      var pool = cands.filter(function (c) {
+        var m = c.metrics;
+        return m.ratio === best.ratio &&
+          m.density >= best.density - 1e-9 &&
+          m.perimeter <= best.perimeter + HOLE_POOL_PERIMETER_SLACK;
+      });
+      var pick = Math.floor(rnd() * pool.length);
+      if (pick >= pool.length) pick = pool.length - 1;
+      return pool[pick];
+    }
+
+    /* ── 퍼즐 생성 (결정적) ──────────────────────────────── */
+    function generatePuzzle(level, puzzleId, bank) {
+      bank = bank || defaultBank();
+      if (!bank || !bank.length) throw new Error('PENTOMINO_SOLUTIONS (해답 모음)이 없습니다: ' + boardId);
+      var lv = clampLevel(level);
+      var pid = normPuzzleId(puzzleId);
+      var si = mod((lv - 1) + SOLUTION_BLOCK * pid, bank.length);
+      var sol = bank[si];
+      var rnd = mulberry32(hashSeed(lv, pid));
+
+      /* 빠질 조각 k개 결정 (v2) — 한 덩어리로 이어지고 정사각형에 가까운 빈칸을 만드는 조합 중
+       * 상위권 후보에서 시드로 결정적 선택. (조각 간 인접 그래프가 연결돼 있어 k=1..12 모두 후보가 있다) */
+      var holeCands = holeCandidates(sol, lv);
+      if (!holeCands.length) throw new Error('빈칸 후보 없음: ' + boardId + ' L' + lv + ' 해답 ' + si);
+      var chosenHole = selectMissingCandidate(holeCands, rnd);
+      var missingSet = {}, missing = [];
+      chosenHole.names.forEach(function (p) { missingSet[p] = true; missing.push(p); });
+
+      var solution = [], locked = [], holes = [], tray = [];
+      PIECES.forEach(function (p) {
+        var cells = sol[p].slice().sort(function (a, b) { return a - b; });
+        solution.push({ piece: p, cells: cells });
+        if (missingSet[p]) {
+          holes = holes.concat(cells);
+        } else {
+          locked.push({ piece: p, cells: cells });
+        }
+      });
+      holes.sort(function (a, b) { return a - b; });
+
+      missing.forEach(function (p) {
+        var n = ORIENTATIONS[p].length;
+        var o = Math.floor(rnd() * n);
+        if (o >= n) o = n - 1;
+        /* 트레이 초기 방향은 해답 방향과 다르게 (가능하면) — 회전·뒤집기를 한 번은 써야 하도록 */
+        if (n > 1) {
+          var solPlace = placementForCells(p, sol[p]);
+          if (solPlace && solPlace.o === o) o = (o + 1) % n;
+        }
+        tray.push({ piece: p, o: o });
+      });
+
+      return {
+        key: 'L' + lv + 'P' + pid,
+        boardId: boardId,
+        cols: cols,
+        rows: rows,
+        level: lv,
+        puzzleId: pid,
+        solutionIndex: si,
+        solution: solution,            // 12조각 완전 해답 [{piece, cells[5]}...]
+        locked: locked,                // 고정(잠금) 조각 12-lv개
+        missing: missing,              // 빠진 조각 lv개 (조각 순서 F I L N P T U V W X Y Z)
+        holes: holes,                  // 비어 있는 칸 5*lv개 (오름차순)
+        tray: tray                     // [{piece, o}] — 트레이 초기 방향
+      };
+    }
+
+    /* ── 배치 판정 ───────────────────────────────────────── */
+    /* 점유 칸 집합 (고정 + 내가 놓은 조각 전부 또는 excludePiece 제외) → boolean[gridCells] */
+    function occupancy(puzzle, placements, excludePiece) {
+      var occ = new Array(gridCells);
+      var i, k;
+      for (i = 0; i < gridCells; i++) occ[i] = 0; // 0=빈칸, 1=점유
+      for (i = 0; i < puzzle.locked.length; i++) {
+        var lc = puzzle.locked[i].cells;
+        for (k = 0; k < lc.length; k++) occ[lc[k]] = 1;
+      }
+      if (placements) {
+        for (var p in placements) {
+          if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+          if (excludePiece && p === excludePiece) continue;
+          var pl = placements[p];
+          var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
+          if (!cells) continue;
+          for (k = 0; k < cells.length; k++) occ[cells[k]] = 1;
+        }
+      }
+      return occ;
+    }
+
+    /* canPlace: 조각을 (o,x,y)에 놓을 수 있는가 — 보드 안·구멍 아님·겹침 없음. 같은 조각의 기존 배치는 무시 */
+    function canPlace(puzzle, placements, piece, o, x, y) {
+      var cells = cellsToBoard(piece, o, x, y);
+      if (!cells) return false;
+      var occ = occupancy(puzzle, placements, piece);
+      for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) return false;
+      return true;
+    }
+
+    /* place: 새 placements 복사본을 돌려준다. 불가하면 null */
+    function place(puzzle, placements, piece, o, x, y) {
+      if (!canPlace(puzzle, placements, piece, o, x, y)) return null;
+      var next = clonePlacements(placements);
+      next[piece] = { o: o, x: x, y: y };
+      return next;
+    }
+
+    /* ── 경계 맞춤 · 자유 배치(v3 호환) ───────────────────── */
+    /* clampToBoard: 조각이 보드 안에 온전히 들어오고 구멍 칸을 덮지 않도록 (x,y)를 맞춘다.
+     *   6×10·5×12 는 단순 경계 클램프(v9 과 동일), 8×8h 는 경계 안으로 당긴 자리가 중앙 구멍과 겹치면
+     *   구멍을 덮지 않는 가장 가까운 자리(유클리드 거리, 동률이면 위→왼쪽)로 옮긴다.
+     *   방향이 없으면 null. 반환 { x, y, clamped } */
+    function clampToBoard(piece, o, x, y) {
+      var or = ORIENTATIONS[piece] && ORIENTATIONS[piece][o];
+      if (!or) return null;
+      var nx = Math.max(0, Math.min(cols - or.w, Math.round(x)));
+      var ny = Math.max(0, Math.min(rows - or.h, Math.round(y)));
+      if (!isFinite(nx)) nx = 0;
+      if (!isFinite(ny)) ny = 0;
+      if (!blocked.length || !overlapsBlocked(piece, o, nx, ny)) {
+        return { x: nx, y: ny, clamped: nx !== x || ny !== y };
+      }
+      var bx = nx, by = ny, bd = Infinity;
+      for (var ty = 0; ty <= rows - or.h; ty++) {
+        for (var tx = 0; tx <= cols - or.w; tx++) {
+          if (overlapsBlocked(piece, o, tx, ty)) continue;
+          var dx = tx - nx, dy = ty - ny, d = dx * dx + dy * dy;
+          if (d < bd) { bd = d; bx = tx; by = ty; }
+        }
+      }
+      return { x: bx, y: by, clamped: bx !== x || by !== y };
+    }
+
+    /* placeFree (v3 호환 — v5 UI 는 placeAny 로 위에 얹기를 한다): 겹침을 따지지 않고
+     *   보드 안(clamp)에 그대로 내려놓는다. 고정(잠금) 조각이거나 빠진 조각(puzzle.missing)이 아니면 null.
+     *   원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
+    function placeFree(puzzle, placements, piece, o, x, y) {
+      if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
+      if (puzzle) {
+        if (puzzle.missing && puzzle.missing.indexOf(piece) < 0) return null;
+        if (puzzle.locked) {
+          for (var i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === piece) return null;
+        }
+      }
+      var c = clampToBoard(piece, o, x, y);
+      if (!c) return null;
+      var next = clonePlacements(placements);
+      next[piece] = { o: o, x: c.x, y: c.y };
+      return next;
+    }
+
+    /* 칸별 점유 수 — 고정 조각 + 배치된 조각 전부. 보드 밖·구멍 배치는 무시. */
+    function coverageCounts(puzzle, placements) {
+      var cnt = new Array(gridCells), i, k;
+      for (i = 0; i < gridCells; i++) cnt[i] = 0;
+      if (puzzle && puzzle.locked) {
+        for (i = 0; i < puzzle.locked.length; i++) {
+          var lc = puzzle.locked[i].cells;
+          for (k = 0; k < lc.length; k++) if (lc[k] >= 0 && lc[k] < gridCells) cnt[lc[k]]++;
+        }
+      }
+      if (placements) {
+        for (var p in placements) {
+          if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+          var pl = placements[p];
+          var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
+          if (!cells) continue;
+          for (k = 0; k < cells.length; k++) cnt[cells[k]]++;
+        }
+      }
+      return cnt;
+    }
+
+    /* 겹친 칸 목록(오름차순) — 두 조각 이상이 같은 칸을 덮은 곳(고정↔사용자, 사용자↔사용자 모두) */
+    function getOverlapCells(puzzle, placements) {
+      var cnt = coverageCounts(puzzle, placements), out = [];
+      for (var i = 0; i < gridCells; i++) if (cnt[i] >= 2) out.push(i);
+      return out;
+    }
+
+    /* (piece,o,x,y)를 놓았을 때 다른 조각(고정 포함, 자기 자신 제외)과 겹칠 칸 목록 — 드래그 미리보기용 */
+    function getPieceOverlapCells(puzzle, placements, piece, o, x, y) {
+      var cells = cellsToBoard(piece, o, x, y);
+      if (!cells) return [];
+      var occ = occupancy(puzzle, placements, piece), out = [];
+      for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) out.push(cells[i]);
+      return out;
+    }
+
+    /* isValidBoardState: 빠진 조각을 전부 보드 안에 놓았고, 겹침·구멍 침범 없이 60칸을 정확히 1칸씩 덮었는가 */
+    function isValidBoardState(puzzle, placements) {
+      if (!puzzle) return false;
+      if (placedCount(placements) !== puzzle.missing.length) return false;
+      var cnt = coverageCounts(puzzle, placements), i;
+      if (placements) {
+        for (var p in placements) {
+          if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+          var pl = placements[p];
+          if (!pl || !cellsToBoard(p, pl.o, pl.x, pl.y)) return false;   // 보드 밖·구멍 침범 배치
+        }
+      }
+      for (i = 0; i < gridCells; i++) {
+        if (blockedSet[i]) { if (cnt[i] !== 0) return false; }
+        else if (cnt[i] !== 1) return false;                           // 빈칸 또는 겹침
+      }
+      return true;
+    }
+
+    /* ── 위에 얹기 (v5) ───────────────────────────────────── */
+    /* 겹침 판정: placements[p] 의 칸이 고정 조각·다른 조각(바닥·얹힘 모두)과 1칸이라도 겹치는가 */
+    function overlapsOthers(puzzle, placements, piece) {
+      if (!placements || !placements[piece]) return false;
+      var pl = placements[piece];
+      var cells = cellsToBoard(piece, pl.o, pl.x, pl.y);
+      if (!cells) return false;
+      var occ = occupancy(puzzle, placements, piece);
+      for (var i = 0; i < cells.length; i++) if (occ[cells[i]]) return true;
+      return false;
+    }
+
+    /* isFloating: 위 층(floating, 얹힌 조각)인가.
+     *   층은 placements[p].floating 에 저장된다(placeAny 가 정하고, 조각을 빼거나 옮길 때 재정착).
+     *   v4식 placements(플래그 없음 — placeFree/place)는 겹침 여부로 계산해 준다. */
+    function isFloating(puzzle, placements, piece) {
+      if (!placements || !placements[piece]) return false;
+      var pl = placements[piece];
+      if (typeof pl.floating === 'boolean') return pl.floating;
+      return overlapsOthers(puzzle, placements, piece);
+    }
+
+    /* floatingPieces: 위 층에 얹힌 조각 목록 (PIECES 순) */
+    function floatingPieces(puzzle, placements) {
+      var out = [];
+      if (!placements) return out;
+      for (var i = 0; i < PIECES.length; i++) {
+        var p = PIECES[i];
+        if (placements[p] && isFloating(puzzle, placements, p)) out.push(p);
+      }
+      return out;
+    }
+
+    /* settleFloating: 얹혀 있던 조각 중 겹침이 완전히 사라진 조각은 바닥으로 내려앉힌다(플래그를 직접 바꾼다).
+     *   placeAny·removeSettled 가 호출한다. exceptPiece 자신은 새 층을 이미 계산했으므로 건드리지 않는다. */
+    function settleFloating(puzzle, placements, exceptPiece) {
+      if (!placements) return placements;
+      for (var i = 0; i < PIECES.length; i++) {
+        var p = PIECES[i];
+        if (p === exceptPiece) continue;
+        if (placements[p] && placements[p].floating === true && !overlapsOthers(puzzle, placements, p)) {
+          placements[p].floating = false;
+        }
+      }
+      return placements;
+    }
+
+    /* placeAny (v5): 겹침을 따지지 않고 보드 안에 그대로 내려놓는다(트레이로 돌아가지 않음).
+     *    · 놓인 자리가 고정 조각·다른 조각(바닥 포함)과 겹치면 floating = true (위에 얹힘)
+     *    · 겹침이 없으면 floating = false (바닥에 쏙 들어감)
+     *    · 옮기면서 밑에 있던 얹힌 조각의 겹침이 사라지면 그 조각은 자동으로 바닥으로 내려앉는다.
+     *    보드 밖 좌표는 clampToBoard 로 보드 안에 당긴다(8×8h 는 구멍을 피한 가장 가까운 자리).
+     *    고정(잠금) 조각이거나 빠진 조각이 아니면 null. 원본 placements 는 바꾸지 않고 새 복사본을 돌려준다. */
+    function placeAny(puzzle, placements, piece, o, x, y) {
+      if (!ORIENTATIONS[piece] || !ORIENTATIONS[piece][o]) return null;
+      if (puzzle) {
+        if (puzzle.missing && puzzle.missing.indexOf(piece) < 0) return null;
+        if (puzzle.locked) {
+          for (var i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === piece) return null;
+        }
+      }
+      var c = clampToBoard(piece, o, x, y);
+      if (!c) return null;
+      var next = clonePlacements(placements);
+      next[piece] = { o: o, x: c.x, y: c.y, floating: false };
+      next[piece].floating = overlapsOthers(puzzle, next, piece);
+      settleFloating(puzzle, next, piece);
+      return next;
+    }
+
+    /* removeSettled (v5): 조각을 보드에서 빼고, 그 위에 얹혀 있다가 겹침이 사라진 조각을 바닥으로 내려앉힌다. */
+    function removeSettled(puzzle, placements, piece) {
+      var next = remove(placements, piece);
+      settleFloating(puzzle, next, piece);
+      return next;
+    }
+
+    /* ── 보드 히트 테스트 (v6) ───────────────────────────────
+     * pickPieceAtCell(state, col, row) → 조각 글자 또는 null (순수 함수).
+     *   state = { puzzle, placements, selected? } · col, row 는 0부터 (열, 행).
+     *   정확한 그리드 셀 판정 — 조각 svg/div 의 직사각형 바운딩 박스를 쓰지 않고
+     *   그 조각이 실제로 덮은 5칸(cellsToBoard)에 (col,row)가 포함될 때만 그 조각이다.
+     *   우선순위:
+     *     0) 선택된 보드 조각(.piece.placed.selected, z-index 12) — 그 칸을 덮으면 selected
+     *     1) 위 층(floating) 조각 중 그 칸을 실제로 덮은 조각 — 렌더 역순(PIECES 뒤쪽 = 나중에 그려져 위)
+     *     2) 바닥(placed) 조각 중 그 칸을 실제로 덮은 조각 — 렌더 역순
+     *     3) 그 외(빈칸 · 고정 빗금 조각 · 구멍 칸 · 보드 밖) → null */
+    function pickPieceAtCell(state, col, row) {
+      if (!state || !state.puzzle) return null;
+      var placements = state.placements;
+      if (!placements || typeof placements !== 'object') return null;
+      var nx = Number(col), ny = Number(row);
+      if (!isFinite(nx) || !isFinite(ny)) return null;
+      var c = Math.floor(nx), r = Math.floor(ny);
+      if (c < 0 || c >= cols || r < 0 || r >= rows) return null;
+      var cell = r * cols + c;
+      if (blockedSet[cell]) return null;   // v10: 8×8h 중앙 구멍 칸은 항상 null
+      var puzzle = state.puzzle;
+      /* v7: 선택된 보드 조각(.piece.placed.selected, z-index 12)은 시각적으로 맨 위 → 그 칸은 selected 우선.
+       *   (selected 가 없거나 보드에 없으면(트레이) v6 그대로 floating 우선 → placed 순서) */
+      var sel = state.selected;
+      var k;
+      if (sel && placements[sel]) {
+        var sp = placements[sel];
+        var sc = cellsToBoard(sel, sp.o, sp.x, sp.y);
+        if (sc) for (k = 0; k < sc.length; k++) if (sc[k] === cell) return sel;
+      }
+      var floating = [], placed = [], i;
+      for (i = PIECES.length - 1; i >= 0; i--) {
+        var p = PIECES[i];
+        var pl = placements[p];
+        if (!pl) continue;
+        if (isFloating(puzzle, placements, p)) floating.push(p);
+        else placed.push(p);
+      }
+      for (var layer = 0; layer < 2; layer++) {
+        var list = layer === 0 ? floating : placed;
+        for (i = 0; i < list.length; i++) {
+          var piece = list[i], pp = placements[piece];
+          var cells = cellsToBoard(piece, pp.o, pp.x, pp.y);
+          if (!cells) continue;
+          for (k = 0; k < cells.length; k++) if (cells[k] === cell) return piece;
+        }
+      }
+      return null;
+    }
+
+    /* isComplete (v5): 클리어 판정 — 12조각이 모두 바닥에(floating 0) 있고 겹침·구멍 침범 없이 60칸을 정확히 덮을 때만 */
+    function isComplete(puzzle, placements) {
+      if (!puzzle) return false;
+      if (floatingPieces(puzzle, placements).length > 0) return false;
+      return isValidBoardState(puzzle, placements);
+    }
+
+    /* ── Lv.12 고유 해답 정규화 키 (v5 → v10 보드별 대칭) ────
+     *   보드 문자열: 격자 칸을 행 우선(y=0..rows-1, x=0..cols-1)으로 이어 붙인 문자열.
+     *     각 칸 = 그 칸을 덮은 조각 글자(F I L N P T U V W X Y Z), 8×8h 구멍 4칸 = '.'.
+     *   대칭: D2(6×10·5×12) = 원본 · 180° 회전 · 좌우반전(LR) · 상하반전(UD) 4가지
+     *         D4(8×8h)      = 원본 · 90°·180°·270° 회전 · 좌우·상하 반전 · 주대각·반대각 대칭 8가지
+     *   canonicalSolutionKey: 대칭 중 사전순으로 가장 앞서는 문자열.
+     *     6×10 9356 → 2339 / 5×12 4040 → 1010 / 8×8h 520 → 65. */
+    function transformGridString(s, kind) {
+      var out = new Array(gridCells);
+      for (var y = 0; y < rows; y++) {
+        for (var x = 0; x < cols; x++) {
+          var nx, ny;
+          if (kind === 'id') { nx = x; ny = y; }
+          else if (kind === 'r180') { nx = cols - 1 - x; ny = rows - 1 - y; }
+          else if (kind === 'lr') { nx = cols - 1 - x; ny = y; }
+          else if (kind === 'ud') { nx = x; ny = rows - 1 - y; }
+          else if (kind === 'r90') { nx = rows - 1 - y; ny = x; }
+          else if (kind === 'r270') { nx = y; ny = cols - 1 - x; }
+          else if (kind === 'tr') { nx = y; ny = x; }
+          else if (kind === 'atr') { nx = rows - 1 - y; ny = cols - 1 - x; }
+          else { nx = x; ny = y; }
+          out[ny * cols + nx] = s.charAt(y * cols + x);
+        }
+      }
+      return out.join('');
+    }
+    var SYM_KINDS = symGroup === 'D4'
+      ? ['id', 'r90', 'r180', 'r270', 'lr', 'ud', 'tr', 'atr']
+      : ['id', 'r180', 'lr', 'ud'];
+
+    function rotate180BoardString(s) {
+      if (typeof s !== 'string' || s.length !== gridCells) return null;
+      return transformGridString(s, 'r180');
+    }
+    function flipLRBoardString(s) {
+      if (typeof s !== 'string' || s.length !== gridCells) return null;
+      return transformGridString(s, 'lr');
+    }
+    function flipUDBoardString(s) {
+      if (typeof s !== 'string' || s.length !== gridCells) return null;
+      return transformGridString(s, 'ud');
+    }
+    function rotate90BoardString(s) {
+      if (symGroup !== 'D4' || typeof s !== 'string' || s.length !== gridCells) return null;
+      return transformGridString(s, 'r90');
+    }
+    function transposeBoardString(s) {
+      if (symGroup !== 'D4' || typeof s !== 'string' || s.length !== gridCells) return null;
+      return transformGridString(s, 'tr');
+    }
+
+    /* 보드 문자열 형식 검사 — 길이·구멍 칸 '.'·나머지 12조각 글자 */
+    function isValidBoardString(s) {
+      if (typeof s !== 'string' || s.length !== gridCells) return false;
+      for (var i = 0; i < gridCells; i++) {
+        var ch = s.charAt(i);
+        if (blockedSet[i]) { if (ch !== BLOCKED_CHAR) return false; }
+        else if (PIECES.indexOf(ch) < 0) return false;
+      }
+      return true;
+    }
+
+    function canonicalSolutionKey(s) {
+      if (!isValidBoardString(s)) return null;
+      var best = null;
+      for (var i = 0; i < SYM_KINDS.length; i++) {
+        var t = transformGridString(s, SYM_KINDS[i]);
+        if (best === null || t < best) best = t;
+      }
+      return best;
+    }
+
+    /* placements(12조각이 겹침 없이 60칸을 덮은 상태) → 보드 문자열. 아니면 null */
+    function boardStringFromPlacements(placements) {
+      if (!placements) return null;
+      var arr = new Array(gridCells), i;
+      for (i = 0; i < gridCells; i++) arr[i] = blockedSet[i] ? BLOCKED_CHAR : null;
+      var used = 0;
+      for (var p in placements) {
+        if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+        if (PIECES.indexOf(p) < 0) return null;
+        var pl = placements[p];
+        if (!pl) return null;
+        var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
+        if (!cells) return null;
+        for (var k = 0; k < cells.length; k++) {
+          if (arr[cells[k]] !== null) return null;   // 겹침
+          arr[cells[k]] = p;
+        }
+        used++;
+      }
+      if (used !== PIECES.length) return null;
+      for (i = 0; i < gridCells; i++) if (arr[i] === null) return null;
+      return arr.join('');
+    }
+
+    /* solution: [{piece, cells[5]}] (puzzle.solution) 또는 { F:[5], ... } (해답 모음 항목) → 보드 문자열 */
+    function boardStringFromSolution(solution) {
+      if (!solution) return null;
+      var arr = new Array(gridCells), i;
+      for (i = 0; i < gridCells; i++) arr[i] = blockedSet[i] ? BLOCKED_CHAR : null;
+      function put(piece, cells) {
+        if (PIECES.indexOf(piece) < 0 || !cells || cells.length !== 5) return false;
+        for (var k = 0; k < 5; k++) {
+          var c = cells[k];
+          if (!(c >= 0 && c < gridCells) || blockedSet[c] || arr[c] !== null) return false;
+          arr[c] = piece;
+        }
+        return true;
+      }
+      if (Array.isArray(solution)) {
+        if (solution.length !== PIECES.length) return null;
+        for (i = 0; i < solution.length; i++) {
+          if (!solution[i] || !put(solution[i].piece, solution[i].cells)) return null;
+        }
+      } else if (typeof solution === 'object') {
+        var n = 0;
+        for (var p = 0; p < PIECES.length; p++) {
+          var piece = PIECES[p];
+          if (!solution[piece]) return null;
+          if (!put(piece, solution[piece])) return null;
+          n++;
+        }
+        if (n !== PIECES.length) return null;
+      } else return null;
+      for (i = 0; i < gridCells; i++) if (arr[i] === null) return null;
+      return arr.join('');
+    }
+    function canonicalKeyFromPlacements(placements) {
+      var s = boardStringFromPlacements(placements);
+      return s ? canonicalSolutionKey(s) : null;
+    }
+    function canonicalKeyFromSolution(solution) {
+      var s = boardStringFromSolution(solution);
+      return s ? canonicalSolutionKey(s) : null;
+    }
+
+    /* 트레이 초기 방향 맵 {piece: o} */
+    function initialTrayOrients(puzzle) {
+      var out = {};
+      puzzle.tray.forEach(function (t) { out[t.piece] = t.o; });
+      return out;
+    }
+
+    /* 해답에서 해당 조각의 배치 */
+    function solutionCellsOf(puzzle, piece) {
+      for (var i = 0; i < puzzle.solution.length; i++) if (puzzle.solution[i].piece === piece) return puzzle.solution[i].cells;
+      return null;
+    }
+    function solutionPlacementOf(puzzle, piece) {
+      var cells = solutionCellsOf(puzzle, piece);
+      if (!cells) return null;
+      var pl = placementForCells(piece, cells);
+      if (!pl) return null;
+      return { piece: piece, o: pl.o, x: pl.x, y: pl.y, cells: cells };
+    }
+
+    /* ── 해답 탐색기 (정확 덮개 백트래킹 — 테스트·검증용) ────
+     * 격자 최대 64칸을 32+32비트 마스크(lo: 0..31, hi: 32..63)로 덮는다.
+     * 구멍 칸(blocked)은 처음부터 채워진 칸(빈칸 탐색에서 제외)으로 시작한다. */
+    var _solverTable = null;
+    function solverTable() {
+      if (_solverTable) return _solverTable;
+      var byCell = [];
+      for (var c = 0; c < gridCells; c++) byCell.push([]);
+      PIECES.forEach(function (piece, pi) {
+        ORIENTATIONS[piece].forEach(function (or, o) {
+          for (var y = 0; y <= rows - or.h; y++) {
+            for (var x = 0; x <= cols - or.w; x++) {
+              var cells = cellsToBoard(piece, o, x, y);
+              if (!cells) continue;   // 8×8h 구멍을 덮는 배치는 제외
+              var lo = 0, hi = 0;
+              for (var i = 0; i < cells.length; i++) {
+                if (cells[i] < 32) lo = (lo | (1 << cells[i])) >>> 0;
+                else hi = (hi | (1 << (cells[i] - 32))) >>> 0;
+              }
+              var rec = { pi: pi, piece: piece, o: o, x: x, y: y, cells: cells, lo: lo, hi: hi };
+              for (var k = 0; k < cells.length; k++) byCell[cells[k]].push(rec);
+            }
+          }
+        });
+      });
+      _solverTable = byCell;
+      return byCell;
+    }
+    var FULL_LO = gridCells >= 32 ? 0xFFFFFFFF : (((1 << gridCells) - 1) >>> 0);
+    var _hiBits = gridCells - 32;
+    var FULL_HI = _hiBits <= 0 ? 0 : (_hiBits >= 32 ? 0xFFFFFFFF : (((1 << _hiBits) - 1) >>> 0));
+
+    function ctz32(v) {
+      var n = 0;
+      while ((v & 1) === 0) { v = v >>> 1; n++; }
+      return n;
+    }
+
+    /* solveAll({limit, collect}) → { count, solutions:[{F:[...5], ...}] }
+     *   6×10 9356 (= 2339 × 4) · 5×12 4040 (= 1010 × 4) · 8×8h 520 (= 65 × 8) */
+    function solveAll(opts) {
+      opts = opts || {};
+      var limit = opts.limit > 0 ? opts.limit : Infinity;
+      var byCell = solverTable();
+      var out = [];
+      var count = 0;
+      var chosen = {};
+      function rec(lo, hi, usedMask) {
+        if (count >= limit) return;
+        if (lo === FULL_LO && hi === FULL_HI) {
+          count++;
+          if (opts.collect !== false) {
+            var sol = {};
+            PIECES.forEach(function (p) {
+              sol[p] = chosen[p].cells.slice().sort(function (a, b) { return a - b; });
+            });
+            out.push(sol);
+          }
+          return;
+        }
+        // 첫 빈칸 (구멍 칸은 이미 1)
+        var c;
+        var freeLo = ((~lo) & FULL_LO) >>> 0;
+        if (freeLo) {
+          c = ctz32(freeLo);
+        } else {
+          var freeHi = ((~hi) & FULL_HI) >>> 0;
+          c = 32 + ctz32(freeHi);
+        }
+        var list = byCell[c];
+        for (var i = 0; i < list.length; i++) {
+          var r = list[i];
+          if (usedMask & (1 << r.pi)) continue;
+          if ((lo & r.lo) || (hi & r.hi)) continue;
+          chosen[r.piece] = r;
+          rec((lo | r.lo) >>> 0, (hi | r.hi) >>> 0, usedMask | (1 << r.pi));
+          delete chosen[r.piece];
+          if (count >= limit) return;
+        }
+      }
+      rec(EMPTY_BOARD_LO, EMPTY_BOARD_HI, 0);
+      return { count: count, solutions: out };
+    }
+
+    return {
+      id: boardId,
+      boardId: boardId,
+      label: label,
+      short: short,
+      cols: cols,
+      rows: rows,
+      gridCells: gridCells,         // 격자 칸 수 (6×10 60 · 5×12 60 · 8×8h 64)
+      cells: playableCells,         // 덮어야 하는 칸 수 (항상 60)
+      playableCells: playableCells,
+      cellsCount: playableCells,
+      blocked: blocked.slice(),
+      blockedChar: BLOCKED_CHAR,
+      symGroup: symGroup,
+      symKinds: SYM_KINDS.slice(),
+      total: total,
+      LV12_TOTAL: total,
+      bankVar: bankVar,
+      bank: defaultBank,
+      isBlockedCell: isBlockedCell,
+      cellRC: cellRC,
+      rcCell: rcCell,
+      cellsToBoard: cellsToBoard,
+      placementForCells: placementForCells,
+      hashSeed: hashSeed,
+      holeComponentCount: holeComponentCount,
+      holeMetrics: holeMetrics,
+      generatePuzzle: generatePuzzle,
+      occupancy: occupancy,
+      canPlace: canPlace,
+      place: place,
+      clampToBoard: clampToBoard,
+      placeFree: placeFree,
+      coverageCounts: coverageCounts,
+      getOverlapCells: getOverlapCells,
+      getPieceOverlapCells: getPieceOverlapCells,
+      remove: remove,
+      clonePlacements: clonePlacements,
+      placedCount: placedCount,
+      isValidBoardState: isValidBoardState,
+      isComplete: isComplete,
+      isFloating: isFloating,
+      floatingPieces: floatingPieces,
+      overlapsOthers: overlapsOthers,
+      settleFloating: settleFloating,
+      placeAny: placeAny,
+      removeSettled: removeSettled,
+      pickPieceAtCell: pickPieceAtCell,
+      rotate180BoardString: rotate180BoardString,
+      flipLRBoardString: flipLRBoardString,
+      flipUDBoardString: flipUDBoardString,
+      rotate90BoardString: rotate90BoardString,
+      transposeBoardString: transposeBoardString,
+      isValidBoardString: isValidBoardString,
+      canonicalSolutionKey: canonicalSolutionKey,
+      boardStringFromPlacements: boardStringFromPlacements,
+      boardStringFromSolution: boardStringFromSolution,
+      canonicalKeyFromPlacements: canonicalKeyFromPlacements,
+      canonicalKeyFromSolution: canonicalKeyFromSolution,
+      initialTrayOrients: initialTrayOrients,
+      solutionCellsOf: solutionCellsOf,
+      solutionPlacementOf: solutionPlacementOf,
+      solveAll: solveAll
+    };
+  }
+
+  /* ── 보드 인스턴스 캐시 · 활성 보드 ─────────────────────── */
+  var BOARD_INSTANCES = {};
+  BOARD_CONFIGS.forEach(function (c) { BOARD_INSTANCES[c.id] = makeBoard(c); });
+  var activeBoard = BOARD_INSTANCES['6x10'];
+
+  function normalizeBoardId(id) {
+    if (id === undefined || id === null) return null;
+    var s = String(id).toLowerCase().replace(/[×x]/g, 'x').replace(/[^a-z0-9]/g, '');
+    if (s === '6x10' || s === '610') return '6x10';
+    if (s === '5x12' || s === '512') return '5x12';
+    if (s === '8x8h' || s === '8x8' || s === '8x8hole' || s === '8x8구멍') return '8x8h';
+    return BOARD_IDS.indexOf(s) >= 0 ? s : null;
+  }
+  function getBoard(id) {
+    var n = normalizeBoardId(id);
+    return n ? BOARD_INSTANCES[n] : null;
+  }
+  function setActiveBoard(id) {
+    var n = normalizeBoardId(id);
+    if (n) activeBoard = BOARD_INSTANCES[n];
+    return activeBoard;
+  }
+  function activeBoardId() { return activeBoard.id; }
+
+  /* ── 최상위 API — v9 과 같은 이름. 활성 보드(기본 6×10)로 위임한다 ── */
+  var api = {
     MIN_LEVEL: MIN_LEVEL,
     MAX_LEVEL: MAX_LEVEL,
     PIECES: PIECES,
     SOLUTION_BLOCK: SOLUTION_BLOCK,
-    cellRC: cellRC,
-    rcCell: rcCell,
+    BLOCKED_CHAR: BLOCKED_CHAR,
+    BOARD_IDS: BOARD_IDS,
+    BOARD_LIST: BOARD_CONFIGS.map(function (c) {
+      return { id: c.id, label: c.label, short: c.short, cols: c.cols, rows: c.rows, blocked: c.blocked.slice(), sym: c.sym, total: c.total };
+    }),
+    getBoard: getBoard,
+    setActiveBoard: setActiveBoard,
+    activeBoardId: activeBoardId,
+    normalizeBoardId: normalizeBoardId,
     rotateCells: rotateCells,
     mirrorCells: mirrorCells,
     orientationCount: orientationCount,
     rotateOrientation: rotateOrientation,
     flipOrientation: flipOrientation,
     orientation: orientation,
-    cellsToBoard: cellsToBoard,
-    placementForCells: placementForCells,
-    hashSeed: hashSeed,
     mulberry32: mulberry32,
     clampLevel: clampLevel,
-    holeComponentCount: holeComponentCount,
-    holeMetrics: holeMetrics,
-    generatePuzzle: generatePuzzle,
-    occupancy: occupancy,
-    canPlace: canPlace,
-    place: place,
-    clampToBoard: clampToBoard,
-    placeFree: placeFree,
-    coverageCounts: coverageCounts,
-    getOverlapCells: getOverlapCells,
-    getPieceOverlapCells: getPieceOverlapCells,
-    remove: remove,
-    clonePlacements: clonePlacements,
-    placedCount: placedCount,
-    isValidBoardState: isValidBoardState,
-    isComplete: isComplete,
     STAR_THRESHOLDS: STAR_THRESHOLDS,
     starsForClears: starsForClears,
     nextStarThreshold: nextStarThreshold,
     STAR_RULES: STAR_RULES,
-    LV12_TOTAL: LV12_TOTAL,
     LV12_STAR_THRESHOLDS: LV12_STAR_THRESHOLDS,
     starThresholdsForLevel: starThresholdsForLevel,
     starsForLevel: starsForLevel,
     nextStarThresholdForLevel: nextStarThresholdForLevel,
     threeStarThreshold: threeStarThreshold,
     nextPuzzleIdOnClear: nextPuzzleIdOnClear,
-    isFloating: isFloating,
-    floatingPieces: floatingPieces,
-    overlapsOthers: overlapsOthers,
-    settleFloating: settleFloating,
-    placeAny: placeAny,
-    removeSettled: removeSettled,
-    pickPieceAtCell: pickPieceAtCell,
-    rotate180BoardString: rotate180BoardString,
-    flipLRBoardString: flipLRBoardString,
-    flipUDBoardString: flipUDBoardString,
-    canonicalSolutionKey: canonicalSolutionKey,
-    boardStringFromPlacements: boardStringFromPlacements,
-    boardStringFromSolution: boardStringFromSolution,
-    canonicalKeyFromPlacements: canonicalKeyFromPlacements,
-    canonicalKeyFromSolution: canonicalKeyFromSolution,
-    initialTrayOrients: initialTrayOrients,
-    solutionCellsOf: solutionCellsOf,
-    solutionPlacementOf: solutionPlacementOf,
-    solveAll: solveAll
+    clonePlacements: clonePlacements,
+    remove: remove,
+    placedCount: placedCount
   };
+
+  /* 활성 보드 위임 함수 · 상수 (기존 v9 호출부 E.xxx 그대로 동작) */
+  var DELEGATE_FNS = [
+    'cellRC', 'rcCell', 'cellsToBoard', 'placementForCells', 'hashSeed', 'holeComponentCount', 'holeMetrics',
+    'generatePuzzle', 'occupancy', 'canPlace', 'place', 'clampToBoard', 'placeFree', 'coverageCounts',
+    'getOverlapCells', 'getPieceOverlapCells', 'isValidBoardState', 'isComplete', 'isFloating', 'floatingPieces',
+    'overlapsOthers', 'settleFloating', 'placeAny', 'removeSettled', 'pickPieceAtCell',
+    'rotate180BoardString', 'flipLRBoardString', 'flipUDBoardString', 'rotate90BoardString', 'transposeBoardString',
+    'isValidBoardString', 'canonicalSolutionKey', 'boardStringFromPlacements', 'boardStringFromSolution',
+    'canonicalKeyFromPlacements', 'canonicalKeyFromSolution', 'initialTrayOrients', 'solutionCellsOf',
+    'solutionPlacementOf', 'solveAll', 'isBlockedCell'
+  ];
+  DELEGATE_FNS.forEach(function (name) {
+    api[name] = function () {
+      return activeBoard[name].apply(activeBoard, arguments);
+    };
+  });
+  Object.defineProperty(api, 'COLS', { enumerable: true, get: function () { return activeBoard.cols; } });
+  Object.defineProperty(api, 'ROWS', { enumerable: true, get: function () { return activeBoard.rows; } });
+  Object.defineProperty(api, 'CELLS', { enumerable: true, get: function () { return activeBoard.gridCells; } });
+  Object.defineProperty(api, 'LV12_TOTAL', { enumerable: true, get: function () { return activeBoard.LV12_TOTAL; } });
+  Object.defineProperty(api, 'BLOCKED', { enumerable: true, get: function () { return activeBoard.blocked.slice(); } });
+
+  return api;
 });

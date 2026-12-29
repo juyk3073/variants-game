@@ -33,6 +33,10 @@
  *    상단 ? 버튼(튜토리얼 다시 보기·도움말) · 대상 조각 하이라이트 펄스 · 고정 조각 위 얹힘 힌트 · level === 1 전용
  *  · v7 Lv.12 컬렉션: 용어 통일 · lv12Meta(#N·YYYY-MM-DD, 하위 호환) · 진행률 바(N / 2,339 · X.X%) ·
  *    썸네일 #N+날짜 · 탭 확대 보기(큰 6×10 보드) · 레벨 선택 화면 컬렉션 (N / 2,339) 버튼 · ?v=9
+ *  · v10 보드 3종: 6×10 클래식(고유 2,339 · 9356 = 2339 × D2 4) · 5×12 세로(고유 1,010 · 4040 = 1010 × D2 4) ·
+ *    8×8 가운데 2×2 구멍((3,3),(3,4),(4,3),(4,4) = 칸 27,28,35,36 · 고유 65 · 520 = 65 × D4 8) —
+ *    보드별 내장 해답 48개 유효성(60칸 정확 덮개·구멍 침범 0), 대칭 정규화 키(2,339 / 1,010 / 65 검산),
+ *    빈칸 단일 연결성 100%(576×3), 클리어·별·자동 다음 퍼즐·히트 테스트(구멍 칸 항상 null) · ?board= 라우팅 · ?v=10
  */
 'use strict';
 
@@ -41,6 +45,8 @@ var path = require('path');
 var BASE = path.join(__dirname, '..', 'docs', 'pentomino');
 var E = require(path.join(BASE, 'engine.js'));
 var SOL = require(path.join(BASE, 'solutions.js'));
+var SOL5 = require(path.join(BASE, 'solutions-5x12.js'));
+var SOL8 = require(path.join(BASE, 'solutions-8x8h.js'));
 var html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
 var js = fs.readFileSync(path.join(BASE, 'script.js'), 'utf8');
 var css = fs.readFileSync(path.join(BASE, 'style.css'), 'utf8');
@@ -1398,16 +1404,354 @@ group('5i. 보드 히트 테스트 v6 — pickPieceAtCell(정확한 5칸 셀 판
   eq(E.pickPieceAtCell(stSelP, 1, 1), 'I', 'v7 보드에 없는 P selected 무시 → floating I');
 })();
 
+/* ─────────────────────────────────────────── 5j. v10 보드 3종 */
+group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데 2×2 구멍');
+(function () {
+  var BOARDS = [
+    { id: '6x10', cols: 6, rows: 10, grid: 60, blocked: [], sym: 'D2', symKinds: 4, total: 2339, raw: 9356, bank: SOL, keyLen: 60, bankKeyStrict: false },
+    { id: '5x12', cols: 5, rows: 12, grid: 60, blocked: [], sym: 'D2', symKinds: 4, total: 1010, raw: 4040, bank: SOL5, keyLen: 60, bankKeyStrict: true },
+    { id: '8x8h', cols: 8, rows: 8, grid: 64, blocked: [27, 28, 35, 36], sym: 'D4', symKinds: 8, total: 65, raw: 520, bank: SOL8, keyLen: 64, bankKeyStrict: true }
+  ];
+  eq(E.BOARD_IDS.join(','), '6x10,5x12,8x8h', 'v10 보드 목록 3종');
+  eq(E.BOARD_LIST.length, 3, 'BOARD_LIST 3종');
+  eq(SOL.length, 48, '6×10 해답 모음 48개');
+  eq(SOL5.length, 48, '5×12 해답 모음 48개');
+  eq(SOL8.length, 48, '8×8h 해답 모음 48개');
+
+  BOARDS.forEach(function (bd) {
+    var B = E.getBoard(bd.id);
+    ok(!!B, bd.id + ': getBoard');
+    eq(B.id, bd.id, bd.id + ' id');
+    eq(B.cols, bd.cols, bd.id + ' cols ' + bd.cols);
+    eq(B.rows, bd.rows, bd.id + ' rows ' + bd.rows);
+    eq(B.gridCells, bd.grid, bd.id + ' gridCells ' + bd.grid);
+    eq(B.cells, 60, bd.id + ' 플레이 칸 60');
+    eq(B.playableCells, 60, bd.id + ' playableCells 60');
+    jeq(B.blocked, bd.blocked, bd.id + ' 구멍 칸');
+    eq(B.gridCells - B.blocked.length, 60, bd.id + ' 격자 − 구멍 = 60칸');
+    eq(B.cells, B.cols * B.rows - B.blocked.length, bd.id + ' 칸 수 공식');
+    eq(B.symGroup, bd.sym, bd.id + ' 대칭군 ' + bd.sym);
+    eq(B.symKinds.length, bd.symKinds, bd.id + ' 대칭 ' + bd.symKinds + '가지');
+    eq(B.LV12_TOTAL, bd.total, bd.id + ' LV12_TOTAL ' + bd.total.toLocaleString('en-US'));
+    eq(B.total, bd.total, bd.id + ' total ' + bd.total.toLocaleString('en-US'));
+
+    /* ── 내장 해답 48개 유효성 ── */
+    var bank = bd.bank;
+    eq(bank.length, 48, bd.id + ': 내장 해답 48개');
+    var bankOk = true, bankBad = [];
+    var sigs = {}, bankKeys = {};
+    bank.forEach(function (sol, idx) {
+      var covered = {}, sig = [];
+      var keysArr = Object.keys(sol).sort();
+      if (keysArr.join('') !== E.PIECES.slice().sort().join('')) { bankOk = false; bankBad.push(idx + ' pieces'); }
+      E.PIECES.forEach(function (p) {
+        var c = sol[p];
+        if (!c || c.length !== 5) { bankOk = false; bankBad.push(idx + ' ' + p + ' len'); return; }
+        var uniq = {}, sorted = c.slice().sort(function (a, b) { return a - b; });
+        c.forEach(function (cell) {
+          if (cell < 0 || cell >= B.gridCells) { bankOk = false; bankBad.push(idx + ' ' + p + ' range'); }
+          if (B.isBlockedCell(cell)) { bankOk = false; bankBad.push(idx + ' ' + p + ' blocked ' + cell); }
+          if (uniq[cell] || covered[cell]) { bankOk = false; bankBad.push(idx + ' ' + p + ' dup ' + cell); }
+          uniq[cell] = 1; covered[cell] = 1;
+        });
+        var pl = B.placementForCells(p, c);
+        if (!pl) { bankOk = false; bankBad.push(idx + ' ' + p + ' shape'); return; }
+        var back = B.cellsToBoard(p, pl.o, pl.x, pl.y);
+        if (!back || back.slice().sort(function (a, b) { return a - b; }).join(',') !== sorted.join(',')) { bankOk = false; bankBad.push(idx + ' ' + p + ' roundtrip'); }
+        sig.push(p + ':' + sorted.join(','));
+      });
+      if (Object.keys(covered).length !== 60) { bankOk = false; bankBad.push(idx + ' cover ' + Object.keys(covered).length); }
+      if (sigs[sig.join('|')]) { bankOk = false; bankBad.push(idx + ' duplicate'); }
+      sigs[sig.join('|')] = 1;
+      var k = B.canonicalKeyFromSolution(sol);
+      if (!k || k.length !== bd.keyLen) { bankOk = false; bankBad.push(idx + ' keylen'); }
+      if (k && B.canonicalSolutionKey(k) !== k) { bankOk = false; bankBad.push(idx + ' key canonical'); }
+      if (k) bankKeys[k] = 1;
+    });
+    ok(bankOk, bd.id + ': 내장 해답 48개 유효 — 12조각·각 5칸·60칸 정확 덮개·구멍 침범 0·중복 0·실제 방향' + (bankBad.length ? ' [' + bankBad.slice(0, 3).join('; ') + ']' : ''));
+    eq(Object.keys(sigs).length, 48, bd.id + ': 내장 해답 48개 모두 서로 다름');
+    if (bd.bankKeyStrict) eq(Object.keys(bankKeys).length, 48, bd.id + ': 내장 해답 48개 정규 키 모두 서로 다름');
+    else ok(Object.keys(bankKeys).length >= 1 && Object.keys(bankKeys).length <= 48, bd.id + ': 내장 해답 정규 키 ' + Object.keys(bankKeys).length + '개');
+
+    /* ── 퍼즐 생성 Lv.1~12 × 48 = 576개 ── */
+    var holesBad = 0, genBad = 0, checked = 0, ratioSum = 0;
+    for (var lv = 1; lv <= 12; lv++) {
+      for (var pid = 0; pid < 48; pid++) {
+        var pz = B.generatePuzzle(lv, pid, bank);
+        checked++;
+        if (pz.level !== lv || pz.puzzleId !== pid || pz.missing.length !== lv || pz.locked.length !== 12 - lv || pz.holes.length !== lv * 5) genBad++;
+        if (pz.boardId !== bd.id || pz.cols !== bd.cols || pz.rows !== bd.rows) genBad++;
+        if (pz.tray.length !== lv) genBad++;
+        for (var ti = 0; ti < pz.tray.length; ti++) if (!E.orientation(pz.tray[ti].piece, pz.tray[ti].o)) genBad++;
+        var hm = B.holeMetrics(pz.holes);
+        if (hm.components !== 1) holesBad++;
+        ratioSum += hm.ratio;
+        for (var hi = 0; hi < pz.holes.length; hi++) if (B.isBlockedCell(pz.holes[hi])) genBad++;
+        var holeSet = {}; pz.holes.forEach(function (c) { holeSet[c] = 1; });
+        var solOk = true, cov = {};
+        pz.solution.forEach(function (sp) {
+          if (!sp.cells || sp.cells.length !== 5) solOk = false;
+          sp.cells.forEach(function (c) { if (cov[c] || B.isBlockedCell(c)) solOk = false; cov[c] = 1; });
+          if (pz.missing.indexOf(sp.piece) >= 0) { for (var q = 0; q < sp.cells.length; q++) if (!holeSet[sp.cells[q]]) solOk = false; }
+          if (!B.placementForCells(sp.piece, sp.cells)) solOk = false;
+        });
+        if (!solOk || Object.keys(cov).length !== 60) genBad++;
+        if (pid === 0 && (lv === 1 || lv === 5 || lv === 12)) {
+          var pz2 = B.generatePuzzle(lv, pid, bank);
+          if (JSON.stringify(pz2) !== JSON.stringify(pz)) genBad++;
+        }
+      }
+    }
+    eq(checked, 12 * 48, bd.id + ': Lv.1~12 × 48 = 576 퍼즐 생성');
+    eq(genBad, 0, bd.id + ': 576 퍼즐 구조·해답·결정성 검산');
+    eq(holesBad, 0, bd.id + ': 빈칸 576개 모두 단일 연결 컴포넌트 100%');
+    ok(ratioSum / checked < 2.2, bd.id + ': 빈칸 바운딩 박스 평균 종횡비 ' + (ratioSum / checked).toFixed(2) + ' < 2.2 (컴팩트)');
+
+    /* ── 클리어 · floating · 별 · 자동 다음 퍼즐 ── */
+    var clearBad = 0;
+    [1, 5, 12].forEach(function (lv) {
+      [0, 1].forEach(function (pid) {
+        var pz = B.generatePuzzle(lv, pid, bank);
+        var pls = {};
+        pz.missing.forEach(function (m) {
+          var sp = B.solutionPlacementOf(pz, m);
+          if (!sp) { clearBad++; return; }
+          pls = B.placeAny(pz, pls, m, sp.o, sp.x, sp.y);
+          if (!pls) clearBad++;
+        });
+        if (!pls || !B.isComplete(pz, pls)) clearBad++;
+        if (!pls || B.getOverlapCells(pz, pls).length !== 0) clearBad++;
+        if (!pls || B.floatingPieces(pz, pls).length !== 0) clearBad++;
+        if (!pls || !B.isValidBoardState(pz, pls)) clearBad++;
+        if (lv >= 5 && pls) {
+          var A = pz.missing[0];
+          var off = B.removeSettled(pz, pls, A);
+          var floated = null;
+          for (var oo = 0; oo < E.orientationCount(A) && !floated; oo++) {
+            for (var fx = 0; fx < B.cols && !floated; fx++) for (var fy = 0; fy < B.rows && !floated; fy++) {
+              if (!B.cellsToBoard(A, oo, fx, fy)) continue;
+              var cand = B.placeAny(pz, off, A, oo, fx, fy);
+              if (cand && B.isFloating(pz, cand, A) && B.getOverlapCells(pz, cand).length > 0) floated = cand;
+            }
+          }
+          if (!floated || B.isComplete(pz, floated)) clearBad++;   // 얹힌 조각이 있으면 클리어 아님
+        }
+      });
+    });
+    eq(clearBad, 0, bd.id + ': Lv.1·5·12 클리어 판정·floating 비클리어·겹침 0 검산');
+
+    /* 별 기준(보드 공통 Lv.1~12) + 보드별 Lv.12 컬렉션 별 */
+    eq(E.starsForLevel(12, 0), 0, bd.id + ': Lv.12 0개 별 0');
+    eq(E.starsForLevel(12, 1), 1, bd.id + ': Lv.12 1개 별 1');
+    eq(E.starsForLevel(12, 10), 2, bd.id + ': Lv.12 10개 별 2');
+    eq(E.starsForLevel(12, 50), 3, bd.id + ': Lv.12 50개 별 3');
+    eq(E.starsForLevel(12, bd.total), 3, bd.id + ': Lv.12 ' + bd.total + '개 완전 정복 별 3');
+    eq(E.nextStarThresholdForLevel(12, bd.total), null, bd.id + ': Lv.12 완전 정복 후 다음 별 없음');
+    /* 클리어 즉시 다음 퍼즐 자동 전진 — 48개를 다 돌면 0으로 순환 */
+    var npid = 0, sawFirst = false;
+    for (var step = 0; step < 48; step++) {
+      var cur = B.generatePuzzle(7, npid, bank);
+      var nx = E.nextPuzzleIdOnClear(npid, bank.length);
+      var nxt = B.generatePuzzle(7, nx, bank);
+      if (cur.solutionIndex === nxt.solutionIndex) clearBad++;
+      if (step === 0) sawFirst = true;
+      npid = nx;
+    }
+    eq(npid, 0, bd.id + ': 클리어 48번 → 퍼즐 번호 0 순환');
+    ok(sawFirst && clearBad === 0, bd.id + ': 클리어 후 다음 퍼즐은 항상 다른 해답 (48단계)');
+
+    /* ── 대칭 정규화 키 ── */
+    var sample = B.boardStringFromSolution(bank[0]);
+    eq(sample.length, bd.keyLen, bd.id + ': 보드 문자열 ' + bd.keyLen + '글자');
+    var k0 = B.canonicalSolutionKey(sample);
+    ok(!!k0 && B.canonicalSolutionKey(k0) === k0, bd.id + ': 정규 키는 재정규화해도 그 자신');
+    var syms = bd.sym === 'D4'
+      ? [B.rotate90BoardString(sample), B.rotate180BoardString(sample), B.rotate180BoardString(B.rotate90BoardString(sample)),
+         B.flipLRBoardString(sample), B.flipUDBoardString(sample), B.transposeBoardString(sample),
+         B.transposeBoardString(B.rotate180BoardString(sample))]
+      : [B.rotate180BoardString(sample), B.flipLRBoardString(sample), B.flipUDBoardString(sample)];
+    var symBad = 0;
+    syms.forEach(function (t) {
+      if (!t || t.length !== bd.keyLen) { symBad++; return; }
+      if (B.canonicalSolutionKey(t) !== k0) symBad++;
+      if (!B.isValidBoardString(t)) symBad++;
+    });
+    eq(symBad, 0, bd.id + ': ' + (bd.sym === 'D4' ? 'D4 8대칭' : 'D2 4대칭') + ' 변환 모두 같은 정규 키 · 보드 형식 보존');
+    if (bd.sym === 'D4') {
+      ok(syms.every(function (t) { return t && [27, 28, 35, 36].every(function (c) { return t.charAt(c) === '.'; }); }), '8x8h: 8대칭 모두 구멍 4칸(27,28,35,36)은 \'.\' 유지');
+      eq(B.canonicalSolutionKey(sample.replace('.', 'F')), null, '8x8h: 구멍 칸이 \'.\'이 아니면 정규 키 null');
+      eq(B.rotate180BoardString(sample).length, 64, '8x8h: 180° 회전 64글자');
+      eq(B.rotate90BoardString(B.rotate90BoardString(B.rotate90BoardString(B.rotate90BoardString(sample)))), sample, '8x8h: 90° 회전 4회 = 원본');
+      eq(B.transposeBoardString(B.transposeBoardString(sample)), sample, '8x8h: 대각 대칭 2회 = 원본');
+    } else {
+      eq(B.rotate90BoardString(sample), null, bd.id + ': D2 보드는 90° 회전 대칭 없음');
+      eq(B.rotate180BoardString(B.rotate180BoardString(sample)), sample, bd.id + ': 180° 회전 2회 = 원본');
+    }
+    eq(B.canonicalSolutionKey(sample.replace('F', 'Q')), null, bd.id + ': 12조각 외 글자 → 정규 키 null');
+    eq(B.canonicalSolutionKey(sample.slice(0, -1)), null, bd.id + ': 길이 부족 → null');
+    var orbitKeys = {};
+    [sample].concat(syms).forEach(function (t) { var kk = B.canonicalSolutionKey(t); if (kk) orbitKeys[kk] = 1; });
+    eq(Object.keys(orbitKeys).length, 1, bd.id + ': 대칭족 전체 → 정규 키 1개');
+
+    /* ── 전수 탐색기 검산: 전체 타일링 수 · 고유 정규 키 수 ── */
+    var res = bd.id === '6x10' ? solved : B.solveAll({ collect: true });
+    eq(res.count, bd.raw, bd.id + ': 전체 타일링 수 ' + bd.raw);
+    eq(res.count, bd.total * bd.symKinds, bd.id + ': ' + bd.total + ' × 대칭 ' + bd.symKinds + ' = ' + bd.raw);
+    var keySet = {}, solBad = 0;
+    for (var si2 = 0; si2 < res.solutions.length; si2++) {
+      var ss = res.solutions[si2], cov2 = {};
+      E.PIECES.forEach(function (p) {
+        var cs2 = ss[p];
+        if (!cs2 || cs2.length !== 5) solBad++;
+        cs2.forEach(function (c) { if (c < 0 || c >= B.gridCells || B.isBlockedCell(c) || cov2[c]) solBad++; cov2[c] = 1; });
+        if (!B.placementForCells(p, cs2)) solBad++;
+      });
+      if (Object.keys(cov2).length !== 60) solBad++;
+      var kk2 = B.canonicalKeyFromSolution(ss);
+      if (!kk2 || kk2.length !== bd.keyLen) solBad++;
+      if (kk2) keySet[kk2] = 1;
+    }
+    eq(solBad, 0, bd.id + ': 전체 해답 ' + res.count + '개 모두 유효 (구멍 침범·중복·누락 0)');
+    eq(Object.keys(keySet).length, bd.total, bd.id + ': 대칭 정규화 고유 해답 ' + bd.total + '개 검산');
+    eq(Object.keys(keySet).length, B.LV12_TOTAL, bd.id + ': LV12_TOTAL = 검산 고유 해답 수');
+    ok(Object.keys(bankKeys).every(function (k) { return !!keySet[k]; }), bd.id + ': 내장 해답 정규 키 전부 전체 ' + bd.total + ' 집합에 속함');
+
+    /* ── 히트 테스트 경계 ── */
+    var emptyPz = B.generatePuzzle(12, 0, bank);
+    eq(B.pickPieceAtCell({ puzzle: emptyPz, placements: {} }, -1, 0), null, bd.id + ': 히트 col -1 → null');
+    eq(B.pickPieceAtCell({ puzzle: emptyPz, placements: {} }, B.cols, 0), null, bd.id + ': 히트 col ' + B.cols + '(밖) → null');
+    eq(B.pickPieceAtCell({ puzzle: emptyPz, placements: {} }, 0, B.rows), null, bd.id + ': 히트 row ' + B.rows + '(밖) → null');
+    eq(B.pickPieceAtCell({ puzzle: emptyPz, placements: {} }, 0, -1), null, bd.id + ': 히트 row -1 → null');
+    eq(B.pickPieceAtCell({ puzzle: emptyPz, placements: {} }, 0, 0), null, bd.id + ': 빈 보드 (0,0) → null');
+    var fullPl = {};
+    emptyPz.missing.forEach(function (m) { var sp3 = B.solutionPlacementOf(emptyPz, m); fullPl = B.placeAny(emptyPz, fullPl, m, sp3.o, sp3.x, sp3.y); });
+    var hitBad = 0, hitCount = 0;
+    for (var hr = 0; hr < B.rows; hr++) {
+      for (var hc = 0; hc < B.cols; hc++) {
+        var cellIdx = hr * B.cols + hc;
+        var hp = B.pickPieceAtCell({ puzzle: emptyPz, placements: fullPl }, hc, hr);
+        if (B.isBlockedCell(cellIdx)) { if (hp !== null) hitBad++; }
+        else {
+          hitCount++;
+          if (!hp) hitBad++;
+          else {
+            var hpl = fullPl[hp];
+            var hcells = B.cellsToBoard(hp, hpl.o, hpl.x, hpl.y);
+            if (!hcells || hcells.indexOf(cellIdx) < 0) hitBad++;
+          }
+        }
+      }
+    }
+    eq(hitBad, 0, bd.id + ': 완성 배치 히트 — 플레이 60칸 모두 조각 · 구멍 칸은 null');
+    eq(hitCount, 60, bd.id + ': 히트 대상 플레이 칸 60');
+  });
+
+  /* ── 8×8 가운데 2×2 구멍 보드 세부 규칙 ── */
+  (function () {
+    var B8 = E.getBoard('8x8h');
+    jeq(B8.blocked, [27, 28, 35, 36], '8x8h 구멍 칸 = (3,3),(3,4),(4,3),(4,4) → 27,28,35,36');
+    B8.blocked.forEach(function (c) { ok(B8.isBlockedCell(c), '8x8h ' + c + ' 구멍 칸'); });
+    ok(!B8.isBlockedCell(0) && !B8.isBlockedCell(63) && !B8.isBlockedCell(26) && !B8.isBlockedCell(37), '8x8h 구멍 아닌 칸(모서리·구멍 옆)');
+    B8.blocked.forEach(function (c) {
+      eq(B8.cellRC(c)[0] >= 3 && B8.cellRC(c)[0] <= 4 && B8.cellRC(c)[1] >= 3 && B8.cellRC(c)[1] <= 4, true, '8x8h 구멍 칸 ' + c + ' 는 (3·4, 3·4) 중앙 2×2');
+    });
+    eq(B8.cellsToBoard('X', 0, 3, 3), null, '8x8h X@(3,3) — 중앙 구멍 덮음 → null');
+    eq(B8.cellsToBoard('X', 0, 2, 2), null, '8x8h X@(2,2) — (3,3) 구멍 덮음 → null');
+    ok(!!B8.cellsToBoard('X', 0, 1, 1), '8x8h X@(1,1) — 구멍 안 덮음 → 유효');
+    eq(B8.cellsToBoard('I', 0, 0, 3), null, '8x8h I@(r3) — 구멍 (3,3) 덮음 → null');
+    ok(!!B8.cellsToBoard('I', 0, 0, 0), '8x8h I@(r0) — 구멍 안 덮음 → 유효');
+    var cl = B8.clampToBoard('X', 0, 3, 3);
+    ok(!!cl && !!B8.cellsToBoard('X', 0, cl.x, cl.y), '8x8h clampToBoard(X, 3,3) → 구멍 피한 유효 자리 (' + (cl && cl.x) + ',' + (cl && cl.y) + ')');
+    var clampBad = 0, clampNull = 0;
+    E.PIECES.forEach(function (p) {
+      for (var o = 0; o < E.orientationCount(p); o++) {
+        for (var yy = -2; yy <= 8; yy++) for (var xx = -2; xx <= 8; xx++) {
+          var c = B8.clampToBoard(p, o, xx, yy);
+          if (!c) { clampNull++; continue; }
+          if (!B8.cellsToBoard(p, o, c.x, c.y)) clampBad++;
+        }
+      }
+    });
+    eq(clampNull, 0, '8x8h clampToBoard 모든 조각×방향×좌표 → null 없음');
+    eq(clampBad, 0, '8x8h clampToBoard 결과는 모두 보드 안·구멍 안 덮음');
+    var pz8 = B8.generatePuzzle(12, 0, B8.bank());
+    var pl8 = B8.placeAny(pz8, {}, 'X', 0, 3, 3);
+    ok(!!pl8 && !!pl8.X, '8x8h placeAny X@(3,3) → 구멍 피해 배치');
+    var xc8 = pl8 && pl8.X ? B8.cellsToBoard('X', pl8.X.o, pl8.X.x, pl8.X.y) : null;
+    ok(!!xc8 && xc8.every(function (c) { return !B8.isBlockedCell(c); }), '8x8h placeAny X — 구멍 칸 0');
+    var full8 = {};
+    pz8.missing.forEach(function (m) { var sp8 = B8.solutionPlacementOf(pz8, m); full8 = B8.placeAny(pz8, full8, m, sp8.o, sp8.x, sp8.y); });
+    ok(B8.isComplete(pz8, full8), '8x8h Lv.12 해답 배치 → 클리어');
+    var cnt8 = B8.coverageCounts(pz8, full8), blockedCov = 0, playCov = 0;
+    B8.blocked.forEach(function (c) { if (cnt8[c] !== 0) blockedCov++; });
+    for (var ci = 0; ci < 64; ci++) if (!B8.isBlockedCell(ci) && cnt8[ci] === 1) playCov++;
+    eq(blockedCov, 0, '8x8h 구멍 4칸 점유 0');
+    eq(playCov, 60, '8x8h 나머지 60칸 정확히 1칸씩 점유');
+    /* 구멍 칸 히트는 완성 배치에서도 항상 null */
+    [[3, 3], [3, 4], [4, 3], [4, 4]].forEach(function (rc) {
+      eq(B8.pickPieceAtCell({ puzzle: pz8, placements: full8, selected: 'X' }, rc[0], rc[1]), null, '8x8h 구멍 (' + rc[0] + ',' + rc[1] + ') 히트(selected 포함) → null');
+    });
+    /* 8×8h 보드 문자열 키는 64글자 · 구멍 4칸 '.' */
+    var k8 = B8.canonicalKeyFromPlacements(full8);
+    ok(!!k8 && k8.length === 64, '8x8h 정규 키 64글자');
+    B8.blocked.forEach(function (c) { eq(k8.charAt(c), '.', '8x8h 키 ' + c + ' 구멍 칸 = \'.\''); });
+    eq(k8.split('.').length - 1, 4, '8x8h 키의 \'.\' 정확히 4개');
+  })();
+
+  /* ── 활성 보드 라우팅 — E.* 가 활성 보드를 따르고, 6×10 은 v9 그대로 ── */
+  (function () {
+    try {
+      eq(E.activeBoardId(), '6x10', '기본 활성 보드는 6×10');
+      var p619 = E.generatePuzzle(5, 0, SOL);
+      ok(p619.boardId === '6x10', '6×10 퍼즐 boardId');
+      E.setActiveBoard('5x12');
+      eq(E.activeBoardId(), '5x12', 'setActiveBoard 5x12');
+      eq(E.COLS, 5, '활성 5x12 E.COLS 5');
+      eq(E.ROWS, 12, '활성 5x12 E.ROWS 12');
+      eq(E.CELLS, 60, '활성 5x12 E.CELLS 60');
+      eq(E.LV12_TOTAL, 1010, '활성 5x12 LV12_TOTAL 1,010');
+      jeq(E.BLOCKED, [], '활성 5x12 구멍 없음');
+      var p512 = E.generatePuzzle(5, 0, SOL5);
+      eq(p512.boardId, '5x12', 'E.generatePuzzle 활성 보드 5x12');
+      ok(JSON.stringify(p512) === JSON.stringify(E.getBoard('5x12').generatePuzzle(5, 0, SOL5)), 'E.generatePuzzle = getBoard(5x12).generatePuzzle');
+      E.setActiveBoard('8x8h');
+      eq(E.COLS, 8, '활성 8x8h E.COLS 8');
+      eq(E.ROWS, 8, '활성 8x8h E.ROWS 8');
+      eq(E.CELLS, 64, '활성 8x8h E.CELLS 64 (구멍 포함)');
+      eq(E.LV12_TOTAL, 65, '활성 8x8h LV12_TOTAL 65');
+      jeq(E.BLOCKED, [27, 28, 35, 36], '활성 8x8h 구멍');
+      var p8 = E.generatePuzzle(5, 0, SOL8);
+      eq(p8.boardId, '8x8h', 'E.generatePuzzle 활성 보드 8x8h');
+      eq(E.pickPieceAtCell({ puzzle: p8, placements: {} }, 3, 3), null, '활성 8x8h 구멍 히트 null');
+      E.setActiveBoard('6x10');
+      eq(E.activeBoardId(), '6x10', '활성 보드 6x10 복귀');
+      eq(E.COLS, 6, '복귀 후 E.COLS 6');
+      eq(E.ROWS, 10, '복귀 후 E.ROWS 10');
+      eq(E.CELLS, 60, '복귀 후 E.CELLS 60');
+      eq(E.LV12_TOTAL, 2339, '복귀 후 LV12_TOTAL 2,339');
+      ok(JSON.stringify(E.generatePuzzle(5, 0, SOL)) === JSON.stringify(p619), '6×10 생성은 활성 보드와 무관하게 동일');
+      eq(E.normalizeBoardId('6×10'), '6x10', 'normalizeBoardId 6×10 기호');
+      eq(E.normalizeBoardId('5x12'), '5x12', 'normalizeBoardId 5x12');
+      eq(E.normalizeBoardId('8x8'), '8x8h', 'normalizeBoardId 8x8 별칭 → 8x8h');
+      eq(E.normalizeBoardId('nope'), null, 'normalizeBoardId 모르는 값 → null');
+      ok(E.getBoard('nope') === null, 'getBoard 모르는 값 → null');
+      ok(E.getBoard('5x12').cols === 5 && E.getBoard('6x10').cols === 6 && E.getBoard('8x8h').rows === 8, '보드 인스턴스는 서로 독립');
+    } finally { E.setActiveBoard('6x10'); }
+  })();
+})();
+
 /* ─────────────────────────────────────────── 6. 정적 배선 (HTML · JS · CSS · 소리) */
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=9') >= 0, 'style.css ?v=9');
-ok(html.indexOf('solutions.js?v=9') >= 0, 'solutions.js ?v=9');
-ok(html.indexOf('engine.js?v=9') >= 0, 'engine.js ?v=9');
-ok(html.indexOf('sound.js?v=9') >= 0, 'sound.js ?v=9');
-ok(html.indexOf('script.js?v=9') >= 0, 'script.js ?v=9');
-ok(html.indexOf('?v=1') < 0 && html.indexOf('?v=2') < 0 && html.indexOf('?v=3') < 0 && html.indexOf('?v=4') < 0 && html.indexOf('?v=5') < 0 && html.indexOf('?v=6') < 0 && html.indexOf('?v=7') < 0, 'index.html 에 ?v=1~?v=7 남아 있지 않음');
+ok(html.indexOf('style.css?v=10') >= 0, 'style.css ?v=10');
+ok(html.indexOf('solutions.js?v=10') >= 0, 'solutions.js ?v=10');
+ok(html.indexOf('solutions-5x12.js?v=10') >= 0, 'solutions-5x12.js ?v=10');
+ok(html.indexOf('solutions-8x8h.js?v=10') >= 0, 'solutions-8x8h.js ?v=10');
+ok(html.indexOf('engine.js?v=10') >= 0, 'engine.js ?v=10');
+ok(html.indexOf('sound.js?v=10') >= 0, 'sound.js ?v=10');
+ok(html.indexOf('script.js?v=10') >= 0, 'script.js ?v=10');
+ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
   'clearStars', 'clearStarMsg', 'clearNext', 'clearLevels', 'menuSheet', 'menuReset',
@@ -1429,8 +1773,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 7,') >= 0, 'getState version 7');
-ok(js.indexOf('version: 7,') >= 0 && /window\.PentominoGame = \{\s*version: 7,/.test(js), 'window.PentominoGame.version = 7');
+ok(js.indexOf('version: 10,') >= 0, 'getState version 10');
+ok(js.indexOf('version: 10,') >= 0 && /window\.PentominoGame = \{\s*version: 10,/.test(js), 'window.PentominoGame.version = 10');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1563,7 +1907,7 @@ ok(html.indexOf('class="tut-banner" id="tutBanner"') >= 0, 'v7 컴팩트 튜토�
 ok(css.indexOf('.tut-banner') >= 0 && css.indexOf('.tut-goal') >= 0 && css.indexOf('.tut-next') >= 0 && css.indexOf('.tut-close') >= 0 && css.indexOf('.tut-dots') >= 0, 'v7 튜토리얼 배너 CSS');
 /* v7 Lv.12 컬렉션 — 용어 통일 · 메타데이터 · 진행률 바 · 확대 보기 · 레벨 화면 진입 */
 ok(html.indexOf('도감') < 0 && js.indexOf('도감') < 0 && html.indexOf('수집 챌린지') < 0, 'v7 용어 통일: 이전 명칭(도감·수집 챌린지) → 컬렉션');
-ok(html.indexOf('<h2 id="collTitle">컬렉션</h2>') >= 0 && html.indexOf('>컬렉션 보기</button>') >= 0 && js.indexOf('컬렉션 · 2,339개') >= 0, 'v7 컬렉션 용어(모달 · 클리어 버튼 · Lv.12 카드 부제)');
+ok(html.indexOf('<h2 id="collTitle">컬렉션</h2>') >= 0 && html.indexOf('>컬렉션 보기</button>') >= 0 && js.indexOf('컬렉션 · ') >= 0 && js.indexOf("LV12_TOTAL.toLocaleString('en-US') + '개'") >= 0, 'v10 컬렉션 용어(모달 · 클리어 버튼 · Lv.12 카드 부제 보드별 총계)');
 ok(js.indexOf('새 모양을 컬렉션에 등록했어요! (') >= 0, 'v7 컬렉션 등록 토스트/안내 문구');
 ok(js.indexOf('lv12Meta') >= 0 && js.indexOf('lv12Meta[key] = { n: save.lv12Solutions.length, date: todayISO() }') >= 0, 'v7 lv12Meta 발견 순서·등록 날짜 저장');
 ok(js.indexOf('function todayISO') >= 0 && js.indexOf("return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());") >= 0, 'v7 YYYY-MM-DD 등록 날짜');
@@ -1584,6 +1928,35 @@ ok(js.indexOf('E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selec
 ok(engSrc.indexOf('var sel = state.selected;') >= 0 && engSrc.indexOf('if (sel && placements[sel]) {') >= 0, 'v7 engine.pickPieceAtCell selected 최우선 판정');
 ok(js.indexOf("clearNext.textContent = '다음 퍼즐'") >= 0 && js.indexOf('clearNext.hidden = true') < 0, 'v7 clearNext 항상 다음 퍼즐');
 ok((html.match(/id="clearLevels"/g) || []).length === 1 && html.indexOf('<div class="clear-actions">') >= 0, 'v7 클리어 화면 레벨 목록 버튼 유지');
+
+/* ─────────────────────────────────────────── v10 보드 3종 정적 배선 ── */
+ok(html.indexOf('id="boardTabs"') >= 0 && (html.match(/class="board-tab"/g) || []).length === 3, 'v10 HTML 보드 선택 탭 3개');
+['6x10', '5x12', '8x8h'].forEach(function (b) {
+  ok(html.indexOf('data-board="' + b + '"') >= 0, 'v10 보드 탭 data-board="' + b + '"');
+});
+ok(html.indexOf('id="boardHoles"') >= 0 && css.indexOf('.board-holes') >= 0 && css.indexOf('.hole-cell') >= 0, 'v10 구멍 칸 레이어(#boardHoles · .hole-cell)');
+ok(html.indexOf('id="heroSub"') >= 0 && html.indexOf('id="levelsNote"') >= 0 && html.indexOf('id="collectionSub"') >= 0 && html.indexOf('id="collectionDetailSub"') >= 0, 'v10 보드별 문구 요소 id');
+ok(html.indexOf('id="menuBoards"') >= 0 && js.indexOf("menuBoards.addEventListener('click'") >= 0, 'v10 메뉴 보드 선택');
+ok(js.indexOf('URLSearchParams') >= 0 && js.indexOf("q.get('board')") >= 0 && js.indexOf('function boardFromUrl') >= 0, 'v10 ?board= URL 라우팅');
+ok(js.indexOf('function switchBoard') >= 0 && js.indexOf('function updateBoardUrl') >= 0 && js.indexOf('window.history.replaceState') >= 0, 'v10 보드 전환 · URL 갱신(replaceState)');
+ok(js.indexOf('function syncBoardUi') >= 0 && js.indexOf("boardTabs.addEventListener('click'") >= 0, 'v10 보드 탭 클릭 배선');
+ok(js.indexOf("window.addEventListener('popstate'") >= 0, 'v10 popstate 보드 라우팅');
+ok(js.indexOf('BOARD_BANK_VARS') >= 0 && js.indexOf('PENTOMINO_SOLUTIONS_5X12') >= 0 && js.indexOf('PENTOMINO_SOLUTIONS_8X8H') >= 0, 'v10 보드별 해답 모음 연결');
+ok(js.indexOf("function saveKeyFor(id) { return id === '6x10' ? SAVE_KEY : SAVE_KEY + '.' + id; }") >= 0 && js.indexOf('activeSaveKey') >= 0, 'v10 보드별 저장 키 분리(6×10 은 기존 pentomino.save.v1 유지)');
+ok(js.indexOf('E.setActiveBoard(boardId)') >= 0 && js.indexOf('E.isValidBoardString(key)') >= 0, 'v10 활성 보드 전환 · 보드별 컬렉션 키 검증');
+ok(js.indexOf('function renderBoardHoles') >= 0 && js.indexOf('renderBoardHoles();') >= 0 && js.indexOf('E.BLOCKED.forEach') >= 0, 'v10 구멍 칸 렌더');
+ok(js.indexOf('var hx = c % E.COLS, hy = Math.floor(c / E.COLS);') >= 0 && css.indexOf('.coll-hole') >= 0, 'v10 컬렉션 확대 보기 구멍');
+ok(css.indexOf('.board-tabs') >= 0 && css.indexOf('.board-tab[aria-selected="true"]') >= 0, 'v10 보드 탭 CSS');
+ok(js.indexOf('boardId: boardId') >= 0 && js.indexOf('boardBlocked: E.BLOCKED') >= 0 && js.indexOf('boardTotal: LV12_TOTAL') >= 0, 'v10 getState 보드 정보 노출');
+ok(js.indexOf('getBoardId: function') >= 0 && js.indexOf('switchBoard: switchBoard') >= 0, 'v10 PentominoGame.getBoardId · switchBoard 공개');
+ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.COLS));') >= 0, 'v10 보드별 열 수로 cellSize 동적 계산(5×12·8×8 맞춤)');
+ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
+ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
+ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 10,/.test(js), 'v10 버전 10');
+ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
+ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
+ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
 
 /* ─────────────────────────────────────────── 요약 */
 console.log('\n' + (fail === 0 ? 'ALL PASS' : 'FAILED') + ' — 통과 ' + pass + ' / 실패 ' + fail);
