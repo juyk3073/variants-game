@@ -1,4 +1,9 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v12)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v13)
+ *  · v13 트레이(아래 보관 영역): 슬롯 상자 전체 터치 인식 확대(최소 44px · tcs 비례 패딩 · 바로 바깥 18px 빈틈까지
+ *      가장 가까운 슬롯으로 잡는다 — 보드 위 셀 단위 히트 판정은 그대로) · 보드별 트레이 동적 스케일(fitTrayScale:
+ *      트레이 영역·남은 조각 수에 맞춰 상한 보드 한 칸×0.9 · 하한 비율 0.34 · 이분 탐색) ·
+ *      자릿수 배지가 트레이 윗변에 잘리지 않게 .tray 상하 패딩 12px + 들어가는지 판정 때 패딩·여백을 빼고 계산 ·
+ *      배지 위치/크기는 tcs 비례(-5px·clamp 17~26px).
  *  · v12 보조기능 4개 — 후보 · 자릿수 · 풀 수 있나? · 정답 1개(기존 힌트 버튼을 보조 바로 옮기고 컨트롤 행의 중복 힌트 버튼 삭제):
  *      '풀 수 있나?' 횟수 제한 해제 — 일단 무제한(버튼 라벨 '(3)' 카운터 제거 · 차감 없음 · 노드 상한 80,000 안전장치 유지)
  *      흑백 카운터 · ? 찍기/복귀/지우기 체크포인트는 삭제
@@ -7,9 +12,6 @@
  *      풀 수 있나?: 노드 상한 백트래킹으로 풀 수 있는지만 응답 (해답 비공개 · 횟수 제한 없음) (E.canSolve)
  *      정답 1개(힌트 버튼): 남은 조각 하나의 해답 자리 고스트 표시 (doHint)
  *      모든 계산은 고정 조각 + 바닥에 정상적으로 놓인 조각만 점유로 센다(얹힌 floating 조각은 제외 + 안내).
- *  · v12 트레이: 아래 보관 영역만 인식 범위 확대 — 슬롯 상자 전체(최소 44px · tcs 비례 패딩) + 바로 바깥 18px 빈틈까지
- *      가장 가까운 슬롯으로 잡는다(보드 위 셀 단위 히트 판정은 그대로). 트레이 조각 크기(tcs)는 보드별 트레이 영역과
- *      남은 조각 수에 맞춰 상한 보드 한 칸×0.9 까지 동적으로 커진다(fitTrayScale · 이분 탐색).
  *  · v10 보드 3종: `?board=6x10`(클래식) · `?board=5x12`(세로 5열×12행) · `?board=8x8h`(8×8 가운데 2×2 구멍).
  *          레벨 화면 위쪽 탭(.board-tab) 한 번으로 보드 전환 — URL(board 쿼리)도 함께 바뀌고 새로고침·직통 링크가 그대로 재현된다.
  *          보드마다 해답 모음(PENTOMINO_SOLUTIONS · _5X12 · _8X8H) · 컬렉션 총계(2,339 / 1,010 / 65) ·
@@ -584,12 +586,18 @@
     boardHoles.innerHTML = html;
   }
 
-  /* v12: 후보 tcs 로 트레이를 그려 보고 스크롤 없이 트레이 안에 다 들어가는지 */
+  /* v13: 후보 tcs 로 트레이를 그려 보고 스크롤 없이 트레이 내용 영역(패딩 제외) 안에 다 들어가는지 */
   function trayFitsAt(t) {
     tcs = t;
     screenGame.style.setProperty('--tcs', tcs + 'px');
     renderTray();
-    return trayInner.scrollHeight <= tray.clientHeight && trayInner.scrollWidth <= tray.clientWidth;
+    var ts = window.getComputedStyle(tray);
+    var padX = (parseFloat(ts.paddingLeft) || 0) + (parseFloat(ts.paddingRight) || 0);
+    var padY = (parseFloat(ts.paddingTop) || 0) + (parseFloat(ts.paddingBottom) || 0);
+    var availW = tray.clientWidth - padX, availH = tray.clientHeight - padY;
+    var innerW = Math.max(trayInner.scrollWidth, trayInner.offsetWidth);
+    var innerH = Math.max(trayInner.scrollHeight, trayInner.offsetHeight);
+    return innerH <= availH && innerW <= availW;
   }
   /* v12: 남은 조각 모양·개수와 트레이 영역(보드별로 다름)에 맞는 가장 큰 트레이 칸 tcs 를 고른다.
    * 상한은 보드 한 칸의 0.9배(cs × TRAY_MAX_RATIO), 맞을 때까지 이분 탐색으로 줄인다. */
@@ -679,7 +687,7 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 12,
+      version: 13,
       screen: screen,
       boardId: boardId,
       boardLabel: B ? B.label : '',
@@ -1914,7 +1922,9 @@
     if (helpState.candidates && cache.conn) fl = Math.max(fl, cache.conn.floating.length);
     if (helpState.counts && cache.counts) fl = Math.max(fl, cache.counts.floating.length);
     if (fl > 0) msgs.push('겹쳐 놓은 조각 ' + fl + '개는 계산에서 뺐어요');
+    var prevHidden = helperStatus ? helperStatus.hidden : true;
     if (helperStatus) { helperStatus.textContent = msgs.join(' · '); helperStatus.hidden = !msgs.length; }
+    if (helperStatus && prevHidden !== helperStatus.hidden) refitTrayIfNeeded();   // v13: 상태 줄이 생기고 사라질 때 트레이 높이가 바뀐다
   }
   function refreshHelpers() {
     if (!puzzle) {
@@ -2062,7 +2072,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 12,
+    version: 13,
     getState: getState,
     getBoardId: function () { return boardId; },
     switchBoard: switchBoard,

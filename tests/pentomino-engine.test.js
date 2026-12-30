@@ -43,7 +43,8 @@
  *  · v12: 보조기능 4개로 정리 — 후보 · 자릿수 · 풀 수 있나?(횟수 제한 해제 = 무제한 · 라벨 '(3)' 카운터·차감 없음 ·
  *    노드 상한 80,000 유지) · 정답 1개(기존 힌트 버튼을 보조 바로 이동 · 컨트롤 행의 중복 힌트 버튼 삭제) ·
  *    흑백 카운터(checkerboardParity) · ? 찍기/복귀/지우기 체크포인트 삭제 ·
- *    트레이 인식 확대(슬롯 상자 전체 · 18px 빈틈 · 최소 44px 슬롯) · 보드별 트레이 동적 스케일(fitTrayScale · 상한 cs×0.9) · ?v=12
+ *    트레이 인식 확대(슬롯 상자 전체 · 18px 빈틈 · 최소 44px 슬롯) · 보드별 트레이 동적 스케일(fitTrayScale · 상한 cs×0.9)
+ *  · v13: .tray 상하 패딩 12px + 배지 -5px(잘림 수정) · 들어가는지 판정 패딩 제외 · 상태 줄 변화 재스케일 · ?v=13
  */
 'use strict';
 
@@ -1751,13 +1752,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=12') >= 0, 'style.css ?v=12');
-ok(html.indexOf('solutions.js?v=12') >= 0, 'solutions.js ?v=12');
-ok(html.indexOf('solutions-5x12.js?v=12') >= 0, 'solutions-5x12.js ?v=12');
-ok(html.indexOf('solutions-8x8h.js?v=12') >= 0, 'solutions-8x8h.js ?v=12');
-ok(html.indexOf('engine.js?v=12') >= 0, 'engine.js ?v=12');
-ok(html.indexOf('sound.js?v=12') >= 0, 'sound.js ?v=12');
-ok(html.indexOf('script.js?v=12') >= 0, 'script.js ?v=12');
+ok(html.indexOf('style.css?v=13') >= 0, 'style.css ?v=13');
+ok(html.indexOf('solutions.js?v=13') >= 0, 'solutions.js ?v=13');
+ok(html.indexOf('solutions-5x12.js?v=13') >= 0, 'solutions-5x12.js ?v=13');
+ok(html.indexOf('solutions-8x8h.js?v=13') >= 0, 'solutions-8x8h.js ?v=13');
+ok(html.indexOf('engine.js?v=13') >= 0, 'engine.js ?v=13');
+ok(html.indexOf('sound.js?v=13') >= 0, 'sound.js ?v=13');
+ok(html.indexOf('script.js?v=13') >= 0, 'script.js ?v=13');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1780,8 +1781,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 12,') >= 0, 'getState version 12');
-ok(js.indexOf('version: 12,') >= 0 && /window\.PentominoGame = \{\s*version: 12,/.test(js), 'window.PentominoGame.version = 12');
+ok(js.indexOf('version: 13,') >= 0, 'getState version 13');
+ok(js.indexOf('version: 13,') >= 0 && /window\.PentominoGame = \{\s*version: 13,/.test(js), 'window.PentominoGame.version = 13');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1960,7 +1961,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 12,/.test(js), 'v12 버전 12');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 13,/.test(js), 'v13 버전 13');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2216,7 +2217,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 (4개 · 횟수 제한 없음)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') >= 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v12 도움말 보조기능 4개 안내(후보 · 자릿수 · 풀 수 있나? · 정답 1개)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=12') >= 0 && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v12 캐시 쿼리 ?v=12 (v10·v11 없음)');
+ok(html.indexOf('?v=13') >= 0 && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v13 캐시 쿼리 ?v=13 (v10·v11·v12 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2227,6 +2228,11 @@ ok(js.indexOf("screenGame.style.setProperty('--tcs', tcs + 'px')") >= 0 && css.i
 ok(css.indexOf('padding: clamp(5px, calc(var(--tcs) * 0.36), 14px)') >= 0 && css.indexOf('min-width: 44px; min-height: 44px;') >= 0, 'v12 슬롯 최소 44px · tcs 비례 패딩');
 ok(css.indexOf('min-width: clamp(17px, calc(var(--tcs) * 0.62), 26px)') >= 0, 'v12 자릿수 배지 tcs 비례');
 ok(js.indexOf('trayCell: tcs') >= 0, 'v12 getState.trayCell 노출');
+/* v13 트레이 배지·패딩 잘림 수정 */
+ok(css.indexOf('padding: 12px 8px;') >= 0 && /\.tray \{[^}]*padding: 12px 8px;/.test(css), 'v13 .tray 상하 패딩 12px');
+ok(/\.rc-badge \{[^}]*top: -5px; right: -5px; z-index: 2;/.test(css), 'v13 자릿수 배지 슬롯 우상단 -5px · z-index 2');
+ok(js.indexOf('var availW = tray.clientWidth - padX, availH = tray.clientHeight - padY;') >= 0 && js.indexOf('innerH <= availH && innerW <= availW') >= 0, 'v13 들어가는지 판정 = 트레이 내용 영역(패딩 제외) 기준');
+ok(js.indexOf('prevHidden !== helperStatus.hidden) refitTrayIfNeeded()') >= 0, 'v13 상태 줄 표시 변화 시 트레이 재스케일');
 ok(js.indexOf('return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, rc.col, rc.row);') >= 0 && js.indexOf('Math.floor(x / (r.width / E.COLS))') >= 0, 'v12 보드 위 셀 단위 히트 판정은 그대로');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
