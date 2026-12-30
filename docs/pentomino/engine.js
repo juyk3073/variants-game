@@ -1026,6 +1026,344 @@
       return { count: count, solutions: out };
     }
 
+    /* ═══════════════════════════════════════════════════════════
+     *  v11 보조기능 — 순수 분석 (DOM·소리 무관)
+     *   · checkerboardParity  : 체커판 흑백 패리티로 구역별 불가능 / X 필수 판정
+     *   · connectionCandidates: 연결선(출구 1칸) 그룹 병합 + 후보 조각 알파벳
+     *   · piecePlacementCounts: 남은 조각별 놓을 수 있는 자리(덮는 칸 집합) 수
+     *   · canSolve            : 현재 배치에서 풀 수 있는지 (노드 상한 백트래킹, 해답 비공개)
+     *   모든 계산의 점유 칸 = 고정 조각 + 바닥에 정상적으로 놓인(겹치지 않고 보드 안·구멍 밖)
+     *   조각. 위에 얹힌(floating) 조각은 점유에서 빼고 floating 목록으로 알려 준다(크래시·오판 없음).
+     * ═══════════════════════════════════════════════════════════ */
+
+    /* 분석용 점유 상태 — 구멍(blocked)·고정 조각·바닥 조각을 점유로 표시 */
+    function analysisOccupancy(puzzle, placements) {
+      var occ = new Array(gridCells), i, k;
+      for (i = 0; i < gridCells; i++) occ[i] = blockedSet[i] ? 1 : 0;
+      if (puzzle && puzzle.locked) {
+        for (i = 0; i < puzzle.locked.length; i++) {
+          var lc = puzzle.locked[i].cells;
+          for (k = 0; k < lc.length; k++) if (lc[k] >= 0 && lc[k] < gridCells) occ[lc[k]] = 1;
+        }
+      }
+      var floating = [], overlap = false, invalid = 0;
+      if (placements) {
+        for (var pi = 0; pi < PIECES.length; pi++) {
+          var p = PIECES[pi];
+          if (!Object.prototype.hasOwnProperty.call(placements, p)) continue;
+          var pl = placements[p];
+          if (!pl) continue;
+          var cells = cellsToBoard(p, pl.o, pl.x, pl.y);
+          if (!cells) { invalid++; continue; }
+          if (isFloating(puzzle, placements, p)) { floating.push(p); continue; }
+          for (k = 0; k < cells.length; k++) {
+            if (occ[cells[k]]) overlap = true;
+            occ[cells[k]] = 1;
+          }
+        }
+      }
+      return { occ: occ, floating: floating, overlap: overlap, invalid: invalid };
+    }
+
+    /* 빈칸(플레이 가능·점유 아님·구멍 아님)의 4방향 연결 구역 목록 (칸 번호 오름차순) */
+    function emptyComponents(occ) {
+      var seen = new Array(gridCells), out = [], i;
+      for (i = 0; i < gridCells; i++) seen[i] = 0;
+      for (i = 0; i < gridCells; i++) {
+        if (occ[i] || seen[i]) continue;
+        var cells = [], stack = [i];
+        seen[i] = 1;
+        while (stack.length) {
+          var c = stack.pop();
+          cells.push(c);
+          var x = c % cols, y = (c - x) / cols;
+          if (x > 0 && !occ[c - 1] && !seen[c - 1]) { seen[c - 1] = 1; stack.push(c - 1); }
+          if (x < cols - 1 && !occ[c + 1] && !seen[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
+          if (y > 0 && !occ[c - cols] && !seen[c - cols]) { seen[c - cols] = 1; stack.push(c - cols); }
+          if (y < rows - 1 && !occ[c + cols] && !seen[c + cols]) { seen[c + cols] = 1; stack.push(c + cols); }
+        }
+        cells.sort(function (a, b) { return a - b; });
+        out.push(cells);
+      }
+      return out;
+    }
+
+    /* 1. 흑백 카운터 — 체커판은 보드 좌표 (r+c)%2 (0,0 = 흑), 8×8h 구멍도 같은 기준.
+     *    X는 4:1(차이 3), 나머지 11조각은 3:2(차이 1)를 덮는다.
+     *    구역 빈칸 5k · d = |흑 − 백|:
+     *      · 빈칸이 5의 배수가 아니면 구역 크기 불일치 → 불가능
+     *      · X 이미 씀 : d > k → 불가능
+     *      · X 남음    : d > k + 2 → 불가능 · k < d <= k + 2 → X가 반드시 이 구역
+     *    통과해도 풀린다는 보장이 없으므로 "가능" 판정은 내주지 않는다(불가능 경고·X 필수만). */
+    function checkerboardParity(puzzle, placements) {
+      var st = analysisOccupancy(puzzle, placements);
+      var comps = emptyComponents(st.occ);
+      var xUsed = false, i, k;
+      if (puzzle && puzzle.locked) for (i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === 'X') xUsed = true;
+      if (placements && placements.X && cellsToBoard('X', placements.X.o, placements.X.x, placements.X.y)) xUsed = true;
+      var out = [], anyImp = false, anyXreq = false;
+      for (i = 0; i < comps.length; i++) {
+        var cells = comps[i], black = 0, white = 0;
+        for (k = 0; k < cells.length; k++) {
+          var cx = cells[k] % cols, cy = (cells[k] - cx) / cols;
+          if ((cx + cy) % 2 === 0) black++; else white++;
+        }
+        var total = cells.length, d = Math.abs(black - white);
+        var rec = { cells: cells, total: total, black: black, white: white, d: d, k: null, sizeOk: total % 5 === 0, impossible: false, xRequired: false };
+        if (!rec.sizeOk) rec.impossible = true;
+        else {
+          rec.k = total / 5;
+          if (xUsed) rec.impossible = d > rec.k;
+          else if (d > rec.k + 2) rec.impossible = true;
+          else if (d > rec.k) rec.xRequired = true;
+        }
+        if (rec.impossible) anyImp = true;
+        if (rec.xRequired) anyXreq = true;
+        out.push(rec);
+      }
+      return { xUsed: xUsed, components: out, impossible: anyImp, xRequired: anyXreq, floating: st.floating, overlap: st.overlap, invalid: st.invalid };
+    }
+
+    /* 공통 생성기 — 지금 판에서 놓을 수 있는 "유효 배치" 목록.
+     *    · 남은 조각(트레이 = puzzle.missing 중 바닥에 놓이지 않은 조각) × 모든 방향(회전·대칭)
+     *    · 다섯 칸 모두 빈칸(점유·구멍 아님)
+     *    · 놓고 나서 남는 빈칸 연결 구역이 하나라도 5의 배수가 아니면 뺀다 (2·4번 공통 규칙) */
+    function validPlacementList(puzzle, placements) {
+      var st = analysisOccupancy(puzzle, placements);
+      var occ = st.occ, i, k;
+      var comps = emptyComponents(occ);
+      var compOf = new Array(gridCells);
+      for (i = 0; i < gridCells; i++) compOf[i] = -1;
+      var badComps = 0;
+      for (i = 0; i < comps.length; i++) {
+        for (k = 0; k < comps[i].length; k++) compOf[comps[i][k]] = i;
+        if (comps[i].length % 5 !== 0) badComps++;
+      }
+      var remaining = [];
+      var missing = (puzzle && puzzle.missing) ? puzzle.missing : PIECES;
+      var floatingSet = {};
+      for (i = 0; i < st.floating.length; i++) floatingSet[st.floating[i]] = 1;
+      for (i = 0; i < missing.length; i++) {
+        var mp = missing[i];
+        var pl = placements && placements[mp];
+        var placedOk = !!(pl && cellsToBoard(mp, pl.o, pl.x, pl.y) && !floatingSet[mp]);
+        if (!placedOk) remaining.push(mp);
+      }
+      var out = [];
+      var removed = new Array(gridCells), seen = new Array(gridCells);
+      for (i = 0; i < gridCells; i++) { removed[i] = 0; seen[i] = 0; }
+      function regionOk(compIdx) {
+        var comp = comps[compIdx], a;
+        for (a = 0; a < comp.length; a++) seen[comp[a]] = 0;
+        for (a = 0; a < comp.length; a++) {
+          var start = comp[a];
+          if (removed[start] || seen[start]) continue;
+          var size = 0, stack = [start];
+          seen[start] = 1;
+          while (stack.length) {
+            var c = stack.pop(); size++;
+            var x = c % cols, y = (c - x) / cols;
+            if (x > 0 && compOf[c - 1] === compIdx && !removed[c - 1] && !seen[c - 1]) { seen[c - 1] = 1; stack.push(c - 1); }
+            if (x < cols - 1 && compOf[c + 1] === compIdx && !removed[c + 1] && !seen[c + 1]) { seen[c + 1] = 1; stack.push(c + 1); }
+            if (y > 0 && compOf[c - cols] === compIdx && !removed[c - cols] && !seen[c - cols]) { seen[c - cols] = 1; stack.push(c - cols); }
+            if (y < rows - 1 && compOf[c + cols] === compIdx && !removed[c + cols] && !seen[c + cols]) { seen[c + cols] = 1; stack.push(c + cols); }
+          }
+          if (size % 5 !== 0) return false;
+        }
+        return true;
+      }
+      for (var ri = 0; ri < remaining.length; ri++) {
+        var piece = remaining[ri];
+        var orients = ORIENTATIONS[piece];
+        for (var o = 0; o < orients.length; o++) {
+          var or = orients[o];
+          for (var y = 0; y <= rows - or.h; y++) {
+            for (var x = 0; x <= cols - or.w; x++) {
+              var cells = cellsToBoard(piece, o, x, y);
+              if (!cells) continue;   // 보드 밖 · 구멍 침범
+              var hit = false;
+              for (k = 0; k < 5; k++) if (occ[cells[k]]) { hit = true; break; }
+              if (hit) continue;
+              var ci = compOf[cells[0]];
+              if (ci < 0) continue;
+              if (badComps - (comps[ci].length % 5 !== 0 ? 1 : 0) > 0) continue;
+              for (k = 0; k < 5; k++) removed[cells[k]] = 1;
+              var okRegion = regionOk(ci);
+              for (k = 0; k < 5; k++) removed[cells[k]] = 0;
+              if (!okRegion) continue;
+              out.push({ piece: piece, o: o, x: x, y: y, cells: cells.slice().sort(function (a, b) { return a - b; }) });
+            }
+          }
+        }
+      }
+      var counts = {};
+      for (i = 0; i < remaining.length; i++) counts[remaining[i]] = 0;
+      for (i = 0; i < out.length; i++) counts[out[i].piece]++;
+      return { list: out, counts: counts, remaining: remaining, floating: st.floating, overlap: st.overlap, invalid: st.invalid, components: comps };
+    }
+
+    /* 4. 조각별 남은 자리 수 — 남은 조각마다 유효 배치 수 (서로 다른 덮는 칸 집합 = 회전·대칭으로 칸이 다르면 따로 센다) */
+    function piecePlacementCounts(puzzle, placements) {
+      var vl = validPlacementList(puzzle, placements);
+      return { counts: vl.counts, remaining: vl.remaining, total: vl.list.length, floating: vl.floating, overlap: vl.overlap, invalid: vl.invalid };
+    }
+
+    /* 2. 연결선 기반 후보 알파벳
+     *   1) 빈칸마다 그룹 하나로 시작
+     *   2) 5칸 미만 그룹의 인접 출구(그룹 밖 빈칸)가 한 칸뿐이면 그 칸의 그룹과 합침 (변화 없을 때까지 반복)
+     *   3) 합친 그룹이 5칸 초과이거나 5칸 미만인데 출구가 0개면 불가능
+     *   4) 남은 조각을 모든 방향으로 대서 그룹 전체를 덮고 빈칸에만 놓이며(5의 배수 유지) 후보인 조각
+     *   5) 후보 3개 이하인 그룹만 UI가 알파벳 글자로 표시(0개 = 불가능, 1개 = 확정 느낌) */
+    function connectionCandidates(puzzle, placements) {
+      var st = analysisOccupancy(puzzle, placements);
+      var occ = st.occ;
+      var parent = new Array(gridCells), sz = new Array(gridCells);
+      var i, k;
+      for (i = 0; i < gridCells; i++) { parent[i] = i; sz[i] = 0; }
+      var emptyCells = [];
+      for (i = 0; i < gridCells; i++) if (!occ[i]) { emptyCells.push(i); sz[i] = 1; }
+      function find(a) {
+        while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+        return a;
+      }
+      function union(a, b) {
+        var ra = find(a), rb = find(b);
+        if (ra === rb) return false;
+        if (sz[ra] < sz[rb]) { var t = ra; ra = rb; rb = t; }
+        parent[rb] = ra; sz[ra] += sz[rb];
+        return true;
+      }
+      function groupCellsOf(root) {
+        var arr = [];
+        for (var j = 0; j < emptyCells.length; j++) if (find(emptyCells[j]) === root) arr.push(emptyCells[j]);
+        return arr;
+      }
+      function exitsOf(cells) {
+        var inSet = {}, exits = {}, count = 0;
+        for (var j = 0; j < cells.length; j++) inSet[cells[j]] = 1;
+        for (j = 0; j < cells.length; j++) {
+          var c = cells[j], x = c % cols, y = (c - x) / cols;
+          var nb = [];
+          if (x > 0) nb.push(c - 1);
+          if (x < cols - 1) nb.push(c + 1);
+          if (y > 0) nb.push(c - cols);
+          if (y < rows - 1) nb.push(c + cols);
+          for (var m = 0; m < nb.length; m++) {
+            var n = nb[m];
+            if (!inSet[n] && !occ[n] && !exits[n]) { exits[n] = 1; count++; }
+          }
+        }
+        return { count: count, cells: exits };
+      }
+      var changed = true, guard = 0;
+      while (changed && guard < 200) {
+        changed = false; guard++;
+        var roots = {}, rootList = [];
+        for (i = 0; i < emptyCells.length; i++) {
+          var r = find(emptyCells[i]);
+          if (!roots[r]) { roots[r] = 1; rootList.push(r); }
+        }
+        for (i = 0; i < rootList.length; i++) {
+          var root = find(rootList[i]);
+          if (sz[root] >= 5) continue;
+          var gcells = groupCellsOf(root);
+          var ex = exitsOf(gcells);
+          if (ex.count === 1) {
+            var exitCell = null;
+            for (var ek in ex.cells) { exitCell = parseInt(ek, 10); break; }
+            if (union(root, exitCell)) changed = true;
+          }
+        }
+      }
+      var seenRoot = {}, finalGroups = [];
+      for (i = 0; i < emptyCells.length; i++) {
+        var fr = find(emptyCells[i]);
+        if (!seenRoot[fr]) { seenRoot[fr] = { cells: [] }; finalGroups.push(seenRoot[fr]); }
+        seenRoot[fr].cells.push(emptyCells[i]);
+      }
+      var vl = validPlacementList(puzzle, placements);
+      var groups = [];
+      for (i = 0; i < finalGroups.length; i++) {
+        var gc = finalGroups[i].cells;
+        gc.sort(function (a, b) { return a - b; });
+        var ex2 = exitsOf(gc);
+        var impossible = gc.length > 5 || (gc.length < 5 && ex2.count === 0);
+        var cands = [];
+        if (gc.length <= 5) {
+          var candSet = {};
+          for (var li = 0; li < vl.list.length; li++) {
+            var rec = vl.list[li];
+            var coversAll = true;
+            for (k = 0; k < gc.length; k++) {
+              if (rec.cells.indexOf(gc[k]) < 0) { coversAll = false; break; }
+            }
+            if (coversAll && !candSet[rec.piece]) { candSet[rec.piece] = 1; cands.push(rec.piece); }
+          }
+          cands.sort(function (a, b) { return PIECES.indexOf(a) - PIECES.indexOf(b); });
+        }
+        if (cands.length === 0) impossible = true;
+        groups.push({ cells: gc, size: gc.length, exits: ex2.count, impossible: impossible, candidates: cands });
+      }
+      var anyImp = false;
+      for (i = 0; i < groups.length; i++) if (groups[i].impossible) anyImp = true;
+      return { groups: groups, impossible: anyImp, floating: vl.floating, overlap: vl.overlap, invalid: vl.invalid };
+    }
+
+    /* 5. 아직 풀 수 있나? — 현재 점유(고정 + 바닥 조각)를 고정하고 남은 빈칸을 남은 조각으로
+     *    정확히 덮는 해가 있는지만 판정한다(해답 위치는 돌려주지 않는다).
+     *    첫 빈칸(행 우선) 백트래킹 · 노드 상한(maxNodes) 초과 시 timeout.
+     *    반환: { status: 'solvable' | 'unsolvable' | 'timeout', nodes, maxNodes, remainingCount } */
+    function canSolve(puzzle, placements, opts) {
+      opts = opts || {};
+      var maxNodes = opts.maxNodes > 0 ? Math.floor(opts.maxNodes) : 80000;
+      var st = analysisOccupancy(puzzle, placements);
+      var occLo = 0, occHi = 0, i;
+      for (i = 0; i < gridCells; i++) {
+        if (!st.occ[i]) continue;
+        if (i < 32) occLo = (occLo | (1 << i)) >>> 0;
+        else occHi = (occHi | (1 << (i - 32))) >>> 0;
+      }
+      var remMask = 0, remaining = [];
+      var missing = (puzzle && puzzle.missing) ? puzzle.missing : PIECES;
+      var floatingSet = {};
+      for (i = 0; i < st.floating.length; i++) floatingSet[st.floating[i]] = 1;
+      for (i = 0; i < missing.length; i++) {
+        var p = missing[i];
+        var pl = placements && placements[p];
+        var placedOk = !!(pl && cellsToBoard(p, pl.o, pl.x, pl.y) && !floatingSet[p]);
+        if (!placedOk) { remMask |= (1 << PIECES.indexOf(p)); remaining.push(p); }
+      }
+      var emptyCount = 0;
+      for (i = 0; i < gridCells; i++) if (!st.occ[i]) emptyCount++;
+      if (emptyCount !== remaining.length * 5) {
+        return { status: 'unsolvable', nodes: 0, maxNodes: maxNodes, remainingCount: remaining.length, inconsistent: true };
+      }
+      var byCell = solverTable();
+      var nodes = 0, timedOut = false;
+      function search(lo, hi, mask) {
+        if (lo === FULL_LO && hi === FULL_HI) return true;
+        if (nodes >= maxNodes) { timedOut = true; return false; }
+        nodes++;
+        var c;
+        var freeLo = ((~lo) & FULL_LO) >>> 0;
+        if (freeLo) c = ctz32(freeLo);
+        else { var freeHi = ((~hi) & FULL_HI) >>> 0; c = 32 + ctz32(freeHi); }
+        var list = byCell[c];
+        for (var j = 0; j < list.length; j++) {
+          var r = list[j];
+          if (!(mask & (1 << r.pi))) continue;
+          if ((lo & r.lo) || (hi & r.hi)) continue;
+          if (search((lo | r.lo) >>> 0, (hi | r.hi) >>> 0, mask & ~(1 << r.pi))) return true;
+          if (timedOut) return false;
+        }
+        return false;
+      }
+      var found = search(occLo, occHi, remMask);
+      if (found) return { status: 'solvable', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
+      if (timedOut) return { status: 'timeout', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
+      return { status: 'unsolvable', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
+    }
+
     return {
       id: boardId,
       boardId: boardId,
@@ -1088,7 +1426,12 @@
       initialTrayOrients: initialTrayOrients,
       solutionCellsOf: solutionCellsOf,
       solutionPlacementOf: solutionPlacementOf,
-      solveAll: solveAll
+      solveAll: solveAll,
+      checkerboardParity: checkerboardParity,
+      validPlacementList: validPlacementList,
+      piecePlacementCounts: piecePlacementCounts,
+      connectionCandidates: connectionCandidates,
+      canSolve: canSolve
     };
   }
 
@@ -1163,7 +1506,8 @@
     'rotate180BoardString', 'flipLRBoardString', 'flipUDBoardString', 'rotate90BoardString', 'transposeBoardString',
     'isValidBoardString', 'canonicalSolutionKey', 'boardStringFromPlacements', 'boardStringFromSolution',
     'canonicalKeyFromPlacements', 'canonicalKeyFromSolution', 'initialTrayOrients', 'solutionCellsOf',
-    'solutionPlacementOf', 'solveAll', 'isBlockedCell'
+    'solutionPlacementOf', 'solveAll', 'isBlockedCell',
+    'checkerboardParity', 'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'
   ];
   DELEGATE_FNS.forEach(function (name) {
     api[name] = function () {
