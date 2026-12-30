@@ -612,8 +612,8 @@
     if (prev !== tcs) screenGame.style.setProperty('--tcs', tcs + 'px');
   }
   /* 화면에 맞게 보드 칸 크기(cs)와 트레이 칸 크기(tcs)를 정한다.
-   * v12: 트레이가 최소 크기(TRAY_MIN_TCS)로도 안 들어가면 cs 를 줄여 트레이 공간을 더 주고,
-   *      들어가면 그 공간에 맞는 가장 큰 tcs 를 고른다. */
+   * v12: 보드를 줄여서라도 트레이에 적어도 보드 칸의 27%(최소 TRAY_MIN_TCS) 크기 조각이 들어가게 하고,
+   *      그 다음 그 트레이 공간에 맞는 가장 큰 tcs 를 고른다(남은 조각이 적을수록·트레이가 넓을수록 커진다). */
   function fitLayout() {
     if (!puzzle || screen !== 'game') return;
     var vw = appEl.clientWidth || window.innerWidth;
@@ -621,7 +621,7 @@
     cs = Math.max(24, maxCs);
     for (var iter = 0; iter < 46; iter++) {
       applyBoardSize();
-      if (trayFitsAt(TRAY_MIN_TCS)) break;
+      if (trayFitsAt(Math.max(TRAY_MIN_TCS, Math.round(cs * 0.27)))) break;
       if (cs <= 26) break;
       cs -= 1;
     }
