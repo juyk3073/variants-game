@@ -37,12 +37,12 @@
  *    8×8 가운데 2×2 구멍((3,3),(3,4),(4,3),(4,4) = 칸 27,28,35,36 · 고유 65 · 520 = 65 × D4 8) —
  *    보드별 내장 해답 48개 유효성(60칸 정확 덮개·구멍 침범 0), 대칭 정규화 키(2,339 / 1,010 / 65 검산),
  *    빈칸 단일 연결성 100%(576×3), 클리어·별·자동 다음 퍼즐·히트 테스트(구멍 칸 항상 null) · ?board= 라우팅 · ?v=10
- *  · v11 보조기능 5종: 흑백 체커판 패리티(흑·백 수 · 크기 불일치 / X 사용 d>k / X 남음 d>k+2 불가능 · k<d<=k+2 X 필수) ·
- *    연결선 그룹 병합(출구 1칸 → 합침 반복 · 5칸 초과/5칸 미만 출구 0 불가능 · 후보 알파벳) ·
+ *  · v11 보조기능: 연결선 그룹 병합(출구 1칸 → 합침 반복 · 5칸 초과/5칸 미만 출구 0 불가능 · 후보 알파벳) ·
  *    조각별 남은 자리 수(유효 배치 · 5의 배수 구역 유지) · canSolve(풀 수 있음/없음/시간 초과 · 해답 비공개) ·
- *    ? 체크포인트 저장/복귀/지우기 · 보조기능 바 정적 배선 · ?v=11
- *  · v12: '풀 수 있나?' 횟수 제한 해제(무제한 — 버튼 '(3)' 카운터·차감 없음 · 노드 상한 80,000 유지) ·
- *    흑백 뱃지 잘림 수정(뱃지 z-index 4 > 후보 칸 z-index 1 · clampParityBadges 보드 경계 클램핑) · ?v=12
+ *    보조기능 바 정적 배선 · ?v=11
+ *  · v12: 보조기능 4개로 정리 — 후보 · 자릿수 · 풀 수 있나?(횟수 제한 해제 = 무제한 · 라벨 '(3)' 카운터·차감 없음 ·
+ *    노드 상한 80,000 유지) · 정답 1개(기존 힌트 버튼을 보조 바로 이동 · 컨트롤 행의 중복 힌트 버튼 삭제) ·
+ *    흑백 카운터(checkerboardParity) · ? 찍기/복귀/지우기 체크포인트 삭제 · ?v=12
  */
 'use strict';
 
@@ -1964,79 +1964,6 @@ ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35,
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
 
-/* ─────────────────────────────────────────── 5k. v11 보조기능 5종 ── */
-group('5k. v11 흑백 카운터 — 체커판 패리티 구역별 흑·백 수 · 불가능 / X 필수');
-(function () {
-  var B6 = E.getBoard('6x10');
-  /* 6×10 에서 emptyCells 만 빈칸인 합성 퍼즐 (locked 는 나머지 60−|empty| 칸을 가진 한 덩어리) */
-  function synth(emptyCells, missingNames, lockedPieceName) {
-    var inEmpty = {};
-    emptyCells.forEach(function (c) { inEmpty[c] = 1; });
-    var lockedCells = [];
-    for (var c = 0; c < 60; c++) if (!inEmpty[c]) lockedCells.push(c);
-    return { missing: missingNames.slice(), locked: [{ piece: lockedPieceName || 'F', cells: lockedCells }] };
-  }
-  /* 실제 Lv.1 퍼즐 3보드: 빈칸 5칸 = 구역 1개 · 흑·백은 (col+row)%2 기준 · 구멍 칸 제외 */
-  [['6x10', B6, SOL], ['5x12', E.getBoard('5x12'), SOL5], ['8x8h', E.getBoard('8x8h'), SOL8]].forEach(function (t) {
-    var bid = t[0], B = t[1], bank = t[2];
-    var pz = B.generatePuzzle(1, 0, bank);
-    var par = B.checkerboardParity(pz, {});
-    eq(par.components.length, 1, 'v11 흑백 ' + bid + ' Lv.1 구역 1개');
-    var c0 = par.components[0];
-    eq(c0.total, 5, 'v11 흑백 ' + bid + ' Lv.1 구역 5칸');
-    eq(c0.black + c0.white, 5, 'v11 흑백 ' + bid + ' Lv.1 흑+백=5');
-    ok(c0.sizeOk === true && c0.k === 1, 'v11 흑백 ' + bid + ' Lv.1 크기 5의 배수 k=1');
-    var expBlack = 0;
-    c0.cells.forEach(function (c) {
-      ok(B.blocked.indexOf(c) < 0, 'v11 흑백 ' + bid + ' 구멍 칸은 빈칸 아님');
-      var rc = B.cellRC(c);
-      if ((rc[0] + rc[1]) % 2 === 0) expBlack++;
-    });
-    eq(c0.black, expBlack, 'v11 흑백 ' + bid + ' 흑 = (r+c)%2 짝수 칸 수');
-    eq(c0.d, Math.abs(c0.black - c0.white), 'v11 흑백 ' + bid + ' d = |흑−백|');
-    ok(c0.d <= 3, 'v11 흑백 ' + bid + ' Lv.1 d<=3');
-  });
-  var xCells = SOL[0].X, iCells = SOL[0].I;   // X = [14,19,20,21,26] · I = [1,2,3,4,5]
-  /* X 남음 · k<d<=k+2 → X 필수 (X 모양 4:1 → d=3) */
-  var parX = B6.checkerboardParity(synth(xCells, ['X']), {});
-  var cx = parX.components[0];
-  eq(cx.d, 3, 'v11 흑백 X 모양 4:1 → d=3');
-  eq(cx.k, 1, 'v11 흑백 X 모양 k=1');
-  ok(cx.xRequired === true && cx.impossible === false && parX.xRequired === true && parX.impossible === false, 'X 남음 k<d<=k+2 → X 필수 (불가능 아님)');
-  ok(parX.xUsed === false, 'X 안 씀');
-  /* X 이미 씀 · d>k → 불가능 */
-  var parXu = B6.checkerboardParity(synth(xCells, ['I'], 'X'), {});
-  ok(parXu.xUsed === true && parXu.components[0].impossible === true && parXu.components[0].xRequired === false && parXu.impossible === true, 'X 이미 씀 d>k → 불가능');
-  /* I 모양 3:2 → d=1 · 경고 없음 */
-  var parI = B6.checkerboardParity(synth(iCells, ['I']), {});
-  eq(parI.components[0].d, 1, 'v11 흑백 I 모양 3:2 → d=1');
-  ok(parI.components[0].impossible === false && parI.components[0].xRequired === false && parI.impossible === false, 'I 모양 d=1 k=1 → 경고 없음');
-  /* X 남음 · d>k+2 → 불가능 (20칸 14:6 d=8 · k=4) */
-  var big = [21, 26, 27, 28, 33, 38, 39, 40, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 55, 57];
-  var parBig = B6.checkerboardParity(synth(big, ['I', 'L', 'N', 'P']), {});
-  eq(parBig.components.length, 1, 'v11 흑백 20칸 구역 1개');
-  eq(parBig.components[0].k, 4, 'v11 흑백 20칸 k=4');
-  eq(parBig.components[0].d, 8, 'v11 흑백 20칸 d=8');
-  ok(parBig.components[0].d > parBig.components[0].k + 2 && parBig.components[0].impossible === true && parBig.components[0].xRequired === false, 'X 남음 d>k+2 → 불가능');
-  /* 5의 배수가 아닌 구역 → 크기 불일치 경고 */
-  var parSz = B6.checkerboardParity(synth([0, 1, 2, 3], ['I']), {});
-  ok(parSz.components[0].sizeOk === false && parSz.components[0].impossible === true && parSz.impossible === true, '5의 배수 아닌 구역 → 불가능 경고');
-  /* 빈 보드 Lv.12: 60칸 한 구역 30:30 d=0 → 경고 없음 */
-  var pz12 = B6.generatePuzzle(12, 0, SOL);
-  var par12 = B6.checkerboardParity(pz12, {});
-  eq(par12.components.length, 1, 'v11 흑백 Lv.12 빈 보드 구역 1개');
-  eq(par12.components[0].black, 30, 'v11 흑백 6×10 30흑');
-  eq(par12.components[0].white, 30, 'v11 흑백 6×10 30백');
-  ok(par12.components[0].impossible === false && par12.components[0].xRequired === false, 'v11 흑백 Lv.12 빈 보드 경고 없음');
-  /* 8×8h 구멍 4칸은 절대 빈칸으로 치지 않는다 */
-  var B8 = E.getBoard('8x8h');
-  var pz8 = B8.generatePuzzle(1, 0, SOL8);
-  var par8 = B8.checkerboardParity(pz8, {});
-  par8.components.forEach(function (comp) {
-    comp.cells.forEach(function (c) { ok([27, 28, 35, 36].indexOf(c) < 0, 'v11 흑백 8×8h 구멍 칸 27/28/35/36 제외'); });
-  });
-})();
-
 group('5l. v11 연결선 후보 — 출구 1칸 병합 · 5칸 초과/0출구 불가능 · 후보 알파벳');
 (function () {
   var B6 = E.getBoard('6x10');
@@ -2225,58 +2152,68 @@ group('5n. v11 아직 풀 수 있나? — canSolve (풀 수 있음 / 없음 / �
   ok(fl.length === 1, 'v11 floating 상태: 얹힌 조각 1개');
   var resF = B6.canSolve(pz2, fp, { maxNodes: 80000 });
   ok(['solvable', 'unsolvable', 'timeout'].indexOf(resF.status) >= 0, 'v11 canSolve floating 상태 안전');
-  var parF = B6.checkerboardParity(pz2, fp);
-  ok(parF.floating.length === 1 && parF.components.length >= 1, 'v11 흑백 floating 상태 안전(점유에서 제외)');
   var ccF = B6.connectionCandidates(pz2, fp);
   ok(ccF.floating.length === 1 && ccF.groups.length >= 1, 'v11 후보 floating 상태 안전(점유에서 제외)');
   var pcF = B6.piecePlacementCounts(pz2, fp);
   ok(pcF.floating.length === 1 && (pcF.counts[pz2.missing[0]] >= 1), 'v11 자리수 floating 조각은 남은 조각으로 계산');
   /* placements 원본 불변 */
   var before = JSON.stringify(fp);
-  B6.checkerboardParity(pz2, fp); B6.connectionCandidates(pz2, fp); B6.piecePlacementCounts(pz2, fp); B6.canSolve(pz2, fp, { maxNodes: 100 });
+  B6.connectionCandidates(pz2, fp); B6.piecePlacementCounts(pz2, fp); B6.canSolve(pz2, fp, { maxNodes: 100 });
   eq(JSON.stringify(fp), before, 'v11 보조기능 계산은 placements 를 바꾸지 않음');
 })();
 
-/* ─────────────────────────────────────────── v11 보조기능 정적 배선 ── */
-group('6b. v11 보조기능 정적 배선 · UI');
-['helperBar', 'helperLayer', 'helperStatus', 'boardChecker', 'btnHelpParity', 'btnHelpCand', 'btnHelpCounts', 'btnHelpSolve', 'btnCheckMark', 'btnCheckRestore', 'btnCheckClear'].forEach(function (id) {
-  ok(html.indexOf('id="' + id + '"') >= 0, 'v11 index.html #' + id);
+/* ─────────────────────────────────────────── v12 보조기능 정적 배선 ── */
+group('6b. v12 보조기능 4개 정적 배선 · UI');
+['helperBar', 'helperLayer', 'helperStatus', 'btnHelpCand', 'btnHelpCounts', 'btnHelpSolve', 'btnHint'].forEach(function (id) {
+  ok(html.indexOf('id="' + id + '"') >= 0, 'v12 index.html #' + id);
 });
-ok(html.indexOf('id="btnHelpParity" aria-pressed="false"') >= 0 && html.indexOf('>흑백</button>') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>자리수</button>') >= 0, 'v11 보조기능 토글 버튼(흑백 · 후보 · 자리수)');
-ok(html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('풀 수 있나? (') < 0 && html.indexOf('? 찍기') >= 0 && html.indexOf('>복귀</button>') >= 0 && html.indexOf('>지우기</button>') >= 0, 'v12 풀 수 있나? · ? 찍기/복귀/지우기 버튼 (라벨에 (3) 카운터 없음)');
+['boardChecker', 'btnHelpParity', 'btnCheckMark', 'btnCheckRestore', 'btnCheckClear'].forEach(function (id) {
+  ok(html.indexOf('id="' + id + '"') < 0, 'v12 삭제된 UI #' + id + ' 없음');
+});
+ok(html.indexOf('>흑백</button>') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('>복귀</button>') < 0 && html.indexOf('>지우기</button>') < 0, 'v12 흑백 · 체크포인트 버튼 문구 없음');
+ok(html.indexOf('id="btnHelpCand" aria-pressed="false"') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>자릿수</button>') >= 0 && html.indexOf('자리수</button>') < 0, 'v12 보조기능 토글 버튼(후보 · 자릿수)');
+ok(html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('풀 수 있나? (') < 0, 'v12 풀 수 있나? 버튼 (라벨에 (3) 카운터 없음)');
+ok(/id="btnHint"[^>]*>정답 1개<\/button>/.test(html) && html.indexOf('aria-label="정답 1개 보기"') >= 0, 'v12 정답 1개 버튼 (기존 힌트 버튼을 보조 바에)');
+(function () {
+  var bar = html.slice(html.indexOf('id="helperBar"'), html.indexOf('<div class="helper-status"'));
+  var barBtns = (bar.match(/<button /g) || []).length;
+  eq(barBtns, 4, 'v12 보조기능 바 버튼 4개');
+  ok(bar.indexOf('btnHelpCand') >= 0 && bar.indexOf('btnHelpCounts') >= 0 && bar.indexOf('btnHelpSolve') >= 0 && bar.indexOf('btnHint') >= 0, 'v12 보조기능 바 4버튼 구성(후보 · 자릿수 · 풀 수 있나? · 정답 1개)');
+  ok(bar.indexOf('<span class="helper-sep"') < 0, 'v12 구분선(helper-sep) 없음');
+  var ctl = html.slice(html.indexOf('id="controls"'), html.indexOf('id="tray"'));
+  var ctlBtns = (ctl.match(/<button /g) || []).length;
+  eq(ctlBtns, 4, 'v12 컨트롤 행 4버튼(회전 · 뒤집기 · 빼기 · 되돌리기)');
+  ok(ctl.indexOf('btnHint') < 0 && ctl.indexOf('힌트') < 0, 'v12 컨트롤 행에 중복 힌트 버튼 없음');
+})();
 ok(html.indexOf('id="helperStatus" role="status"') >= 0, 'v11 helperStatus 상태 줄');
-ok(engSrc.indexOf('function checkerboardParity') >= 0 && engSrc.indexOf('function connectionCandidates') >= 0 && engSrc.indexOf('function piecePlacementCounts') >= 0 && engSrc.indexOf('function canSolve') >= 0 && engSrc.indexOf('function validPlacementList') >= 0, 'v11 engine 순수 함수 5종');
-ok(engSrc.indexOf('checkerboardParity: checkerboardParity') >= 0 && engSrc.indexOf("'checkerboardParity', 'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'") >= 0, 'v11 engine API · 활성 보드 위임 등록');
-ok(js.indexOf('E.checkerboardParity(puzzle, placements)') >= 0 && js.indexOf('E.connectionCandidates(puzzle, placements)') >= 0 && js.indexOf('E.piecePlacementCounts(puzzle, placements)') >= 0 && js.indexOf('E.canSolve(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v11 script.js 보조기능 엔진 호출');
+ok(html.indexOf('board-checker') < 0 && css.indexOf('.board-checker') < 0 && css.indexOf('.parity-badge') < 0 && css.indexOf('.chk-cell') < 0 && css.indexOf('.helper-sep') < 0, 'v12 흑백 체커판 · 뱃지 · 구분선 UI/CSS 삭제');
+ok(js.indexOf('checkerboardParity') < 0 && js.indexOf('renderBoardChecker') < 0 && js.indexOf('clampParityBadges') < 0 && js.indexOf('btnHelpParity') < 0 && js.indexOf('checkpoint') < 0 && js.indexOf('Checkpoint') < 0 && js.indexOf('chapterStorageKey') < 0, 'v12 script.js 흑백 · 체크포인트 코드 삭제');
+ok(engSrc.indexOf('function checkerboardParity') < 0 && engSrc.indexOf('checkerboardParity') < 0 && !E.checkerboardParity, 'v12 engine checkerboardParity 삭제');
+ok(engSrc.indexOf('function connectionCandidates') >= 0 && engSrc.indexOf('function piecePlacementCounts') >= 0 && engSrc.indexOf('function canSolve') >= 0 && engSrc.indexOf('function validPlacementList') >= 0, 'v11 engine 순수 함수(후보 · 자릿수 · 풀 수 있나?)');
+ok(engSrc.indexOf("'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'") >= 0, 'v11 engine API · 활성 보드 위임 등록');
+ok(js.indexOf('E.connectionCandidates(puzzle, placements)') >= 0 && js.indexOf('E.piecePlacementCounts(puzzle, placements)') >= 0 && js.indexOf('E.canSolve(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v11 script.js 보조기능 엔진 호출');
 ok(js.indexOf('SOLVE_QUOTA') < 0 && js.indexOf('SOLVE_MAX_NODES = 80000') >= 0, 'v12 풀 수 있나? 횟수 제한 해제(SOLVE_QUOTA 없음) · 노드 상한 80000 유지');
 ok(js.indexOf('solveState = { key: puzzle.key, result: null }') >= 0 && js.indexOf('solveState = { key: null, result: null }') >= 0 && js.indexOf('solveState.left') < 0, 'v12 solveState 에 남은 횟수 없음 — 새 퍼즐 · 전환 · 다시 풀기에서 결과만 초기화');
 ok(js.indexOf('판이 너무 비어 있어요') >= 0 && js.indexOf('아직 풀 수 있어요 ✓') >= 0 && js.indexOf('지금 배치로는 풀 수 없어요 ✕') >= 0, 'v12 풀 수 있나? 결과 문구 3종(시간 초과 포함)');
 ok(js.indexOf("btnHelpSolve.textContent = '풀 수 있나?'") >= 0 && js.indexOf("'풀 수 있나? (' +") < 0, 'v12 버튼 라벨 고정 "풀 수 있나?" (숫자 카운터 없음)');
 ok(js.indexOf('btnHelpSolve.disabled = !puzzle || cleared;') >= 0 && js.indexOf('btnHelpSolve.disabled = !puzzle || cleared || left <= 0') < 0, 'v12 풀 수 있나? 버튼은 퍼즐이 있고 미완성일 때 항상 활성(횟수 소진 비활성 없음)');
 ok(js.indexOf('질문 횟수를 다 썼어요') < 0, 'v12 횟수 소진 안내 없음');
-ok(js.indexOf("'흑 ' + comp.black + ' · 백 ' + comp.white") >= 0 && js.indexOf("' ⚠️'") >= 0 && js.indexOf("' · X 필수'") >= 0, 'v11 흑백 뱃지 문구(흑 n · 백 n ⚠️ · X 필수)');
 var allG = (js.match(/가능/g) || []).length, impG = (js.match(/불가능/g) || []).length;
 var allH = (html.match(/가능/g) || []).length, impH = (html.match(/불가능/g) || []).length;
 ok(allG === impG && allH === impH, 'v11 보조기능 문구에 "가능" 판정 없음(불가능 경고만)');
 ok(js.indexOf('function renderHelperOverlay') >= 0 && js.indexOf('function ensureHelperCache') >= 0 && js.indexOf('function helperSignature') >= 0 && js.indexOf('function toggleHelper') >= 0, 'v11 script.js 보조 레이어 · 캐시 · 토글');
 ok(js.indexOf('g.candidates.length > 3') >= 0 && js.indexOf("g.candidates.length === 0 ? '✕' : g.candidates.join('')") >= 0 && js.indexOf("g.candidates.length === 1 ? ' one'") >= 0, 'v11 후보 3개 이하만 표시 · 0개 ✕ · 1개 강조');
-ok(js.indexOf("'rc-badge' + (cnt === 0 ? ' rc-0' : (cnt === 1 ? ' rc-1' : ' rc-n'))") >= 0 && js.indexOf("' rc-0'") >= 0 && js.indexOf("' rc-1'") >= 0, 'v11 트레이 자리수 배지(0 빨강 · 1 강조)');
-ok(js.indexOf('checkpointStorageKey') >= 0 && js.indexOf("'pentomino.checkpoint.v1'") >= 0 && js.indexOf('function markCheckpoint') >= 0 && js.indexOf('function restoreCheckpoint') >= 0 && js.indexOf('function clearCheckpoint') >= 0, 'v11 ? 체크포인트 저장 · 복귀 · 지우기');
-ok(js.indexOf('function renderBoardChecker') >= 0 && js.indexOf('renderBoardChecker();') >= 0 && js.indexOf("board.classList.toggle('show-checker'") >= 0, 'v11 체커판 렌더 · 흑백 토글');
+ok(js.indexOf("'rc-badge' + (cnt === 0 ? ' rc-0' : (cnt === 1 ? ' rc-1' : ' rc-n'))") >= 0 && js.indexOf("' rc-0'") >= 0 && js.indexOf("' rc-1'") >= 0, 'v11 트레이 자릿수 배지(0 빨강 · 1 강조)');
 ok(js.indexOf("겹쳐 놓은 조각 ' + fl + '개는 계산에서 뺐어요") >= 0, 'v11 겹침 상태 안내');
-ok(js.indexOf('btnHelpParity.addEventListener') >= 0 && js.indexOf('btnHelpSolve.addEventListener') >= 0 && js.indexOf('btnCheckMark.addEventListener') >= 0 && js.indexOf('btnCheckRestore.addEventListener') >= 0 && js.indexOf('btnCheckClear.addEventListener') >= 0, 'v11 보조기능 버튼 이벤트 배선');
-ok(js.indexOf('helpers: {') >= 0 && js.indexOf('solveUnlimited: true') >= 0 && js.indexOf('checkpoint: !!(checkpoint && puzzle && checkpoint.key === puzzle.key)') >= 0, 'v12 getState.helpers 노출 (solveUnlimited)');
-/* v12 흑백 뱃지 잘림 수정 — 레이어 순서 · 보드 경계 클램핑 */
-ok(/\.parity-badge \{[^}]*z-index: 4;/.test(css), 'v12 흑백 뱃지 z-index 4');
-ok(/\.cand-cell \{[^}]*z-index: 1;/.test(css), 'v12 후보 칸 z-index 1 (뱃지 아래)');
-ok(/\.cand-badge \{[^}]*z-index: 4;/.test(css), 'v12 후보 없음 배지 z-index 4');
-ok(js.indexOf('function clampParityBadges') >= 0 && js.indexOf('clampParityBadges();') > js.indexOf('helperLayer.innerHTML = html;'), 'v12 clampParityBadges — 뱃지 렌더 직후 클램핑 호출');
-ok(js.indexOf('var boardW = E.COLS * cs, boardH = E.ROWS * cs') >= 0 && js.indexOf('Math.min(Math.max(cx, minX), maxX)') >= 0 && js.indexOf('Math.min(Math.max(cy, minY), maxY)') >= 0, 'v12 뱃지 좌우·상하 보드 경계 클램핑');
-ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: function') >= 0, 'v11 PentominoGame.helperAnalysis · canSolveNow 공개');
-['.helper-bar', '.helper-chip', '.helper-layer', '.parity-badge', '.cand-cell', '.rc-badge', '.chk-cell', '.board.show-checker .board-checker', '.tray-slot.rc-one', '.tray-slot.rc-zero'].forEach(function (s) {
-  ok(css.indexOf(s) >= 0, 'v11 CSS ' + s);
+ok(js.indexOf('btnHelpCand.addEventListener') >= 0 && js.indexOf('btnHelpCounts.addEventListener') >= 0 && js.indexOf('btnHelpSolve.addEventListener') >= 0 && js.indexOf("btnHint.addEventListener('click', doHint)") >= 0, 'v12 보조기능 버튼 이벤트 배선 (후보 · 자릿수 · 풀 수 있나? · 정답 1개)');
+ok(js.indexOf('function doHint') >= 0 && js.indexOf("toast('정답 1개: ' + next + ' 조각 자리')") >= 0, 'v12 정답 1개(doHint) 동작 · 토스트');
+ok(js.indexOf('helpers: {') >= 0 && js.indexOf('solveUnlimited: true') >= 0 && js.indexOf('candidates: helpState.candidates') >= 0 && js.indexOf('counts: helpState.counts') >= 0 && js.indexOf('parity:') < 0 && js.indexOf('checkpoint:') < 0, 'v12 getState.helpers 노출 (후보 · 자릿수 · solveUnlimited)');
+ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: function') >= 0 && js.indexOf('return { conn: E.connectionCandidates(puzzle, placements), counts: E.piecePlacementCounts(puzzle, placements) };') >= 0, 'v12 PentominoGame.helperAnalysis(후보 · 자릿수) · canSolveNow 공개');
+['.helper-bar', '.helper-chip', '.helper-layer', '.cand-cell', '.cand-badge', '.rc-badge', '.tray-slot.rc-one', '.tray-slot.rc-zero'].forEach(function (s) {
+  ok(css.indexOf(s) >= 0, 'v11/v12 CSS ' + s);
 });
-ok(html.indexOf('보조기능') >= 0 && html.indexOf('보조기능 (v11)') < 0 && html.indexOf('X 필수') >= 0 && html.indexOf('? 찍기') >= 0 && html.indexOf('풀 수 있나?') >= 0 && html.indexOf('횟수 제한 없이 몇 번이든') >= 0, 'v12 도움말 보조기능 안내 — 풀 수 있나? 무제한');
+ok(html.indexOf('보조기능 (4개 · 횟수 제한 없음)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') >= 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v12 도움말 보조기능 4개 안내(후보 · 자릿수 · 풀 수 있나? · 정답 1개)');
+ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
 ok(html.indexOf('?v=12') >= 0 && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v12 캐시 쿼리 ?v=12 (v10·v11 없음)');
 

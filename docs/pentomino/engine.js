@@ -1027,8 +1027,7 @@
     }
 
     /* ═══════════════════════════════════════════════════════════
-     *  v11 보조기능 — 순수 분석 (DOM·소리 무관)
-     *   · checkerboardParity  : 체커판 흑백 패리티로 구역별 불가능 / X 필수 판정
+     *  v11 보조기능 — 순수 분석 (DOM·소리 무관 · v12: 흑백 패리티 삭제)
      *   · connectionCandidates: 연결선(출구 1칸) 그룹 병합 + 후보 조각 알파벳
      *   · piecePlacementCounts: 남은 조각별 놓을 수 있는 자리(덮는 칸 집합) 수
      *   · canSolve            : 현재 배치에서 풀 수 있는지 (노드 상한 백트래킹, 해답 비공개)
@@ -1086,42 +1085,6 @@
         out.push(cells);
       }
       return out;
-    }
-
-    /* 1. 흑백 카운터 — 체커판은 보드 좌표 (r+c)%2 (0,0 = 흑), 8×8h 구멍도 같은 기준.
-     *    X는 4:1(차이 3), 나머지 11조각은 3:2(차이 1)를 덮는다.
-     *    구역 빈칸 5k · d = |흑 − 백|:
-     *      · 빈칸이 5의 배수가 아니면 구역 크기 불일치 → 불가능
-     *      · X 이미 씀 : d > k → 불가능
-     *      · X 남음    : d > k + 2 → 불가능 · k < d <= k + 2 → X가 반드시 이 구역
-     *    통과해도 풀린다는 보장이 없으므로 "가능" 판정은 내주지 않는다(불가능 경고·X 필수만). */
-    function checkerboardParity(puzzle, placements) {
-      var st = analysisOccupancy(puzzle, placements);
-      var comps = emptyComponents(st.occ);
-      var xUsed = false, i, k;
-      if (puzzle && puzzle.locked) for (i = 0; i < puzzle.locked.length; i++) if (puzzle.locked[i].piece === 'X') xUsed = true;
-      if (placements && placements.X && cellsToBoard('X', placements.X.o, placements.X.x, placements.X.y)) xUsed = true;
-      var out = [], anyImp = false, anyXreq = false;
-      for (i = 0; i < comps.length; i++) {
-        var cells = comps[i], black = 0, white = 0;
-        for (k = 0; k < cells.length; k++) {
-          var cx = cells[k] % cols, cy = (cells[k] - cx) / cols;
-          if ((cx + cy) % 2 === 0) black++; else white++;
-        }
-        var total = cells.length, d = Math.abs(black - white);
-        var rec = { cells: cells, total: total, black: black, white: white, d: d, k: null, sizeOk: total % 5 === 0, impossible: false, xRequired: false };
-        if (!rec.sizeOk) rec.impossible = true;
-        else {
-          rec.k = total / 5;
-          if (xUsed) rec.impossible = d > rec.k;
-          else if (d > rec.k + 2) rec.impossible = true;
-          else if (d > rec.k) rec.xRequired = true;
-        }
-        if (rec.impossible) anyImp = true;
-        if (rec.xRequired) anyXreq = true;
-        out.push(rec);
-      }
-      return { xUsed: xUsed, components: out, impossible: anyImp, xRequired: anyXreq, floating: st.floating, overlap: st.overlap, invalid: st.invalid };
     }
 
     /* 공통 생성기 — 지금 판에서 놓을 수 있는 "유효 배치" 목록.
@@ -1427,7 +1390,6 @@
       solutionCellsOf: solutionCellsOf,
       solutionPlacementOf: solutionPlacementOf,
       solveAll: solveAll,
-      checkerboardParity: checkerboardParity,
       validPlacementList: validPlacementList,
       piecePlacementCounts: piecePlacementCounts,
       connectionCandidates: connectionCandidates,
@@ -1507,7 +1469,7 @@
     'isValidBoardString', 'canonicalSolutionKey', 'boardStringFromPlacements', 'boardStringFromSolution',
     'canonicalKeyFromPlacements', 'canonicalKeyFromSolution', 'initialTrayOrients', 'solutionCellsOf',
     'solutionPlacementOf', 'solveAll', 'isBlockedCell',
-    'checkerboardParity', 'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'
+    'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'
   ];
   DELEGATE_FNS.forEach(function (name) {
     api[name] = function () {

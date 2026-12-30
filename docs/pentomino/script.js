@@ -1,12 +1,11 @@
 /* 펜토미노 — script.js · 화면·입력·상태·저장 (v12)
- *  · v12: '풀 수 있나?' 횟수 제한 해제 — 일단 무제한(버튼 라벨 '(3)' 카운터 제거 · 차감 없음 · 노드 상한 80,000 안전장치 유지)
- *      흑백 뱃지 잘림 수정 — 뱃지 z-index 를 후보 칸(.cand-cell) 위로 올리고 보드 좌우·상하 경계 안으로 클램핑(clampParityBadges)
- *  · v11 보조기능 5종 — 보드 아래 보조 바(흑백 · 후보 · 자리수 · 풀 수 있나? · ? 찍기/복귀/지우기):
- *      흑백: 체커판 (r+c)%2 + 막힌 빈칸 구역별 흑·백 수 뱃지 · 불가능 ⚠️ · X 필수 강조 (E.checkerboardParity)
+ *  · v12 보조기능 4개 — 후보 · 자릿수 · 풀 수 있나? · 정답 1개(기존 힌트 버튼을 보조 바로 옮기고 컨트롤 행의 중복 힌트 버튼 삭제):
+ *      '풀 수 있나?' 횟수 제한 해제 — 일단 무제한(버튼 라벨 '(3)' 카운터 제거 · 차감 없음 · 노드 상한 80,000 안전장치 유지)
+ *      흑백 카운터 · ? 찍기/복귀/지우기 체크포인트는 삭제
  *      후보: 연결선 그룹 병합 후 후보 3개 이하 그룹만 알파벳 표시 (1개 강조 · 0개 빨간 ✕) (E.connectionCandidates)
- *      자리수: 트레이 남은 조각마다 놓을 수 있는 자리 수 배지 (0 빨강 · 1 강조) (E.piecePlacementCounts)
+ *      자릿수: 트레이 남은 조각마다 놓을 수 있는 자리 수 배지 (0 빨강 · 1 강조) (E.piecePlacementCounts)
  *      풀 수 있나?: 노드 상한 백트래킹으로 풀 수 있는지만 응답 (해답 비공개 · 횟수 제한 없음) (E.canSolve)
- *      ? 찍기: 현재 placements·trayO 를 퍼즐별로 localStorage 에 찍어 두고 복귀로 한 번에 복원
+ *      정답 1개(힌트 버튼): 남은 조각 하나의 해답 자리 고스트 표시 (doHint)
  *      모든 계산은 고정 조각 + 바닥에 정상적으로 놓인 조각만 점유로 센다(얹힌 floating 조각은 제외 + 안내).
  *  · v10 보드 3종: `?board=6x10`(클래식) · `?board=5x12`(세로 5열×12행) · `?board=8x8h`(8×8 가운데 2×2 구멍).
  *          레벨 화면 위쪽 탭(.board-tab) 한 번으로 보드 전환 — URL(board 쿼리)도 함께 바뀌고 새로고침·직통 링크가 그대로 재현된다.
@@ -123,10 +122,9 @@
   var menuSheet = $('menuSheet'), menuTitle = $('menuTitle'), menuReset = $('menuReset');
   var menuHelp = $('menuHelp'), menuSfx = $('menuSfx'), menuBgm = $('menuBgm'), menuLevels = $('menuLevels');
   var helpSheet = $('helpSheet'), helpClose = $('helpClose');
-  /* v11 보조기능 DOM */
-  var boardChecker = $('boardChecker'), helperLayer = $('helperLayer'), helperStatus = $('helperStatus');
-  var btnHelpParity = $('btnHelpParity'), btnHelpCand = $('btnHelpCand'), btnHelpCounts = $('btnHelpCounts'), btnHelpSolve = $('btnHelpSolve');
-  var btnCheckMark = $('btnCheckMark'), btnCheckRestore = $('btnCheckRestore'), btnCheckClear = $('btnCheckClear');
+  /* v11 보조기능 DOM (v12: 후보 · 자릿수 · 풀 수 있나? · 정답 1개 4개) */
+  var helperLayer = $('helperLayer'), helperStatus = $('helperStatus');
+  var btnHelpCand = $('btnHelpCand'), btnHelpCounts = $('btnHelpCounts'), btnHelpSolve = $('btnHelpSolve');
 
   /* ── 색 밝기 → 어두운 글자 여부 ──────────────────────── */
   function relLum(hex) {
@@ -236,14 +234,11 @@
   var clearTimer = 0, toastTimer = 0;
   /* v7: Lv.1 인터랙티브 튜토리얼 상태 — step 0..3 행동 단계, 4 = 완료 */
   var tutorial = { step: 0, visible: false, done: false, target: null, hintTimer: 0 };
-  /* v11 보조기능 상태 (v12: '풀 수 있나?' 횟수 제한 없음 — 일단 무제한) */
+  /* v11 보조기능 상태 (v12: 후보 · 자릿수 · 풀 수 있나? 무제한 + 정답 1개) */
   var SOLVE_MAX_NODES = 80000;  // 백트래킹 노드 상한 (초과 시 timeout → 판이 너무 비어 있어요)
-  var helpState = { parity: false, candidates: false, counts: false };
+  var helpState = { candidates: false, counts: false };
   var solveState = { key: null, result: null };   // result: { sig, status, text }
-  var helpCache = { sig: '', parity: null, conn: null, counts: null };
-  var checkpoint = null;        // { key: puzzle.key, placements, trayO }
-  var CHECKPOINT_KEY = 'pentomino.checkpoint.v1';
-  function checkpointStorageKey() { return boardId === '6x10' ? CHECKPOINT_KEY : CHECKPOINT_KEY + '.' + boardId; }
+  var helpCache = { sig: '', conn: null, counts: null };
 
   /* ── 타이머 ───────────────────────────────────────────── */
   var timerAccum = 0, timerSince = 0, timerOn = false, pageSuspended = false;
@@ -563,21 +558,6 @@
     screenGame.style.setProperty('--cs-x', (cs * E.COLS) + 'px');
     screenGame.style.setProperty('--cs-y', (cs * E.ROWS) + 'px');
     renderBoardHoles();
-    renderBoardChecker();
-  }
-
-  /* v11: 흑백 토글용 체커판 — (r+c)%2 짝수 칸만 살짝 어둡게 (인접 칸이 서로 다른 색) */
-  function renderBoardChecker() {
-    if (!boardChecker) return;
-    var html = '';
-    for (var r = 0; r < E.ROWS; r++) {
-      for (var c = 0; c < E.COLS; c++) {
-        if (B && B.isBlockedCell(r * E.COLS + c)) continue;
-        if ((r + c) % 2 !== 0) continue;
-        html += '<div class="chk-cell" style="left:' + (c * cs) + 'px;top:' + (r * cs) + 'px;width:' + cs + 'px;height:' + cs + 'px;"></div>';
-      }
-    }
-    boardChecker.innerHTML = html;
   }
 
   /* v10: 8×8h 중앙 2×2 구멍 칸을 어두운 빈 공간/벽으로 그린다 (6×10·5×12 는 구멍 없음) */
@@ -709,12 +689,10 @@
       hintsUsed: hintsUsed,
       hintPiece: hintPiece,
       helpers: {
-        parity: helpState.parity,
         candidates: helpState.candidates,
         counts: helpState.counts,
         solveUnlimited: true,
-        solveStatus: (solveState.result && puzzle && solveState.result.sig === helperSignature()) ? solveState.result.status : null,
-        checkpoint: !!(checkpoint && puzzle && checkpoint.key === puzzle.key)
+        solveStatus: (solveState.result && puzzle && solveState.result.sig === helperSignature()) ? solveState.result.status : null
       },
       cleared: cleared
     };
@@ -815,8 +793,7 @@
     puzzle = null; level = 1; puzzleId = 0;
     placements = {}; trayO = {}; selected = null; undoStack = []; hintPiece = null; hintsUsed = 0; cleared = false;
     solveState = { key: null, result: null };
-    helpCache = { sig: '', parity: null, conn: null, counts: null };
-    loadCheckpoint();
+    helpCache = { sig: '', conn: null, counts: null };
     hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
     showScreen('levels');
     syncBoardUi();
@@ -948,8 +925,7 @@
     popPiece = null;
     drag = null;
     solveState = { key: puzzle.key, result: null };
-    helpCache = { sig: '', parity: null, conn: null, counts: null };
-    loadCheckpoint();
+    helpCache = { sig: '', conn: null, counts: null };
     if (swipe) cancelSwipe();
     dragLayer.hidden = true; dragLayer.innerHTML = '';
     board.classList.remove('clearing');
@@ -1205,7 +1181,7 @@
     Snd.play('hint');
     renderBoardPieces();
     updateHud();
-    toast('힌트: ' + next + ' 조각 자리');
+    toast('정답 1개: ' + next + ' 조각 자리');
     emitState();
   }
 
@@ -1270,7 +1246,6 @@
     save.nextPuzzleIds[level] = E.nextPuzzleIdOnClear(puzzleId, bankLen);
 
     /* Lv.12 컬렉션: 4대칭 정규화 키를 lv12Solutions 에 영구 저장 + v7 발견 순서·등록 날짜(lv12Meta) */
-    if (checkpoint && checkpoint.key === puzzle.key) { checkpoint = null; persistCheckpoint(); }
     var isLv12 = level === 12;
     var lv12New = false;
     if (isLv12) {
@@ -1831,7 +1806,7 @@
     updateSheetState();
   }
 
-  /* ── v11 보조기능 — 흑백 카운터 · 연결선 후보 · 자리수 · 풀 수 있나? · ? 체크포인트 ── */
+  /* ── v11/v12 보조기능 — 후보 · 자릿수 · 풀 수 있나?(무제한) · 정답 1개 ── */
   function helperSignature() {
     if (!puzzle) return '';
     var parts = [];
@@ -1844,8 +1819,7 @@
   /* 현재 판의 분석 결과 캐시 — 배치가 바뀌면(시그니처 변경) 다시 계산 */
   function ensureHelperCache() {
     var sig = helperSignature();
-    if (helpCache.sig !== sig) { helpCache.sig = sig; helpCache.parity = null; helpCache.conn = null; helpCache.counts = null; }
-    if (helpState.parity && !helpCache.parity) helpCache.parity = E.checkerboardParity(puzzle, placements);
+    if (helpCache.sig !== sig) { helpCache.sig = sig; helpCache.conn = null; helpCache.counts = null; }
     if (helpState.candidates && !helpCache.conn) helpCache.conn = E.connectionCandidates(puzzle, placements);
     if (helpState.counts && !helpCache.counts) helpCache.counts = E.piecePlacementCounts(puzzle, placements);
     return helpCache;
@@ -1854,54 +1828,12 @@
     var x = cell % E.COLS, y = Math.floor(cell / E.COLS);
     return 'left:' + (x * cs) + 'px;top:' + (y * cs) + 'px;width:' + cs + 'px;height:' + cs + 'px;';
   }
-  /* v12: 흑백 뱃지를 보드 좌우·상하 경계 안으로 클램핑 — 보드(overflow: hidden) 밖으로 삐져나가 잘리지 않게 */
-  function clampParityBadges() {
-    if (!helperLayer) return;
-    var badges = helperLayer.querySelectorAll('.parity-badge');
-    var boardW = E.COLS * cs, boardH = E.ROWS * cs, margin = 2;
-    for (var i = 0; i < badges.length; i++) {
-      var el = badges[i];
-      var w = el.offsetWidth, h = el.offsetHeight;
-      var cx = parseFloat(el.style.left), cy = parseFloat(el.style.top);
-      if (!isFinite(cx) || !isFinite(cy)) continue;
-      var minX = w / 2 + margin, maxX = boardW - w / 2 - margin;
-      var minY = h / 2 + margin, maxY = boardH - h / 2 - margin;
-      var nx = minX > maxX ? boardW / 2 : Math.min(Math.max(cx, minX), maxX);
-      var ny = minY > maxY ? boardH / 2 : Math.min(Math.max(cy, minY), maxY);
-      if (nx !== cx) el.style.left = nx + 'px';
-      if (ny !== cy) el.style.top = ny + 'px';
-    }
-  }
-  /* 보드 위 읽기 전용 레이어: 흑백 뱃지·불가능/X 필수 칠, 후보 알파벳 */
+  /* 보드 위 읽기 전용 레이어: 후보 알파벳 */
   function renderHelperOverlay() {
     if (!helperLayer) return;
     if (screen !== 'game' || !puzzle) { helperLayer.innerHTML = ''; return; }
     var cache = ensureHelperCache();
     var html = '';
-    if (helpState.parity && cache.parity) {
-      cache.parity.components.forEach(function (comp) {
-        var i;
-        if (comp.impossible || comp.xRequired) {
-          var ccls = 'helper-cell' + (comp.impossible ? ' parity-bad' : ' parity-xreq');
-          for (i = 0; i < comp.cells.length; i++) html += '<div class="' + ccls + '" style="' + helperCellStyle(comp.cells[i]) + '"></div>';
-        }
-        var cx = 0, cy = 0;
-        for (i = 0; i < comp.cells.length; i++) { cx += comp.cells[i] % E.COLS; cy += Math.floor(comp.cells[i] / E.COLS); }
-        cx /= comp.cells.length; cy /= comp.cells.length;
-        var best = comp.cells[0], bd = Infinity;
-        for (i = 0; i < comp.cells.length; i++) {
-          var bx = comp.cells[i] % E.COLS, by = Math.floor(comp.cells[i] / E.COLS);
-          var dd = (bx - cx) * (bx - cx) + (by - cy) * (by - cy);
-          if (dd < bd) { bd = dd; best = comp.cells[i]; }
-        }
-        var label = '흑 ' + comp.black + ' · 백 ' + comp.white;
-        if (comp.impossible) label += ' ⚠️';
-        else if (comp.xRequired) label += ' · X 필수';
-        var bcls = 'parity-badge' + (comp.impossible ? ' bad' : (comp.xRequired ? ' xreq' : ''));
-        var bx2 = best % E.COLS, by2 = Math.floor(best / E.COLS);
-        html += '<div class="' + bcls + '" style="left:' + ((bx2 + 0.5) * cs) + 'px;top:' + ((by2 + 1) * cs - 8) + 'px;">' + label + '</div>';
-      });
-    }
     if (helpState.candidates && cache.conn) {
       cache.conn.groups.forEach(function (g) {
         if (g.size > 5) {
@@ -1920,10 +1852,8 @@
       });
     }
     helperLayer.innerHTML = html;
-    clampParityBadges();
   }
   function updateHelperControls() {
-    if (btnHelpParity) btnHelpParity.setAttribute('aria-pressed', helpState.parity ? 'true' : 'false');
     if (btnHelpCand) btnHelpCand.setAttribute('aria-pressed', helpState.candidates ? 'true' : 'false');
     if (btnHelpCounts) btnHelpCounts.setAttribute('aria-pressed', helpState.counts ? 'true' : 'false');
     var sig = helperSignature();
@@ -1933,14 +1863,9 @@
       btnHelpSolve.setAttribute('aria-pressed', resultActive ? 'true' : 'false');
       btnHelpSolve.disabled = !puzzle || cleared;
     }
-    var hasCp = !!(checkpoint && puzzle && checkpoint.key === puzzle.key);
-    if (btnCheckRestore) btnCheckRestore.disabled = !hasCp || cleared;
-    if (btnCheckClear) btnCheckClear.hidden = !hasCp;
-    if (board) board.classList.toggle('show-checker', !!helpState.parity);
     var msgs = [];
     if (resultActive) msgs.push(solveState.result.text);
     var cache = helpCache, fl = 0;
-    if (helpState.parity && cache.parity) fl = Math.max(fl, cache.parity.floating.length);
     if (helpState.candidates && cache.conn) fl = Math.max(fl, cache.conn.floating.length);
     if (helpState.counts && cache.counts) fl = Math.max(fl, cache.counts.floating.length);
     if (fl > 0) msgs.push('겹쳐 놓은 조각 ' + fl + '개는 계산에서 뺐어요');
@@ -1977,75 +1902,6 @@
     refreshHelpers();
     emitState();
   }
-  /* ? 체크포인트 — 보드별 저장 키에 퍼즐 키까지 함께 저장(다른 퍼즐에선 비활성) */
-  function loadCheckpoint() {
-    checkpoint = null;
-    try {
-      var raw = window.localStorage && window.localStorage.getItem(checkpointStorageKey());
-      if (!raw) return;
-      var o = JSON.parse(raw);
-      if (!o || typeof o !== 'object' || typeof o.key !== 'string') return;
-      if (!o.placements || typeof o.placements !== 'object' || !o.trayO || typeof o.trayO !== 'object') return;
-      var pl = {}, tr = {}, i;
-      for (i = 0; i < E.PIECES.length; i++) {
-        var p = E.PIECES[i], src = o.placements[p];
-        if (!src || typeof src !== 'object') continue;
-        var oo = Math.floor(Number(src.o)), x = Math.floor(Number(src.x)), y = Math.floor(Number(src.y));
-        if (!(oo >= 0 && oo < E.orientationCount(p)) || !isFinite(x) || !isFinite(y)) continue;
-        var rec = { o: oo, x: x, y: y };
-        if (typeof src.floating === 'boolean') rec.floating = src.floating;
-        pl[p] = rec;
-      }
-      for (i = 0; i < E.PIECES.length; i++) {
-        var p2 = E.PIECES[i], to = o.trayO[p2];
-        if (to === undefined) continue;
-        var o2 = Math.floor(Number(to));
-        if (o2 >= 0 && o2 < E.orientationCount(p2)) tr[p2] = o2;
-      }
-      checkpoint = { key: o.key, placements: pl, trayO: tr };
-    } catch (e) { checkpoint = null; }
-  }
-  function persistCheckpoint() {
-    try {
-      if (!window.localStorage) return;
-      if (checkpoint) window.localStorage.setItem(checkpointStorageKey(), JSON.stringify(checkpoint));
-      else window.localStorage.removeItem(checkpointStorageKey());
-    } catch (e) {}
-  }
-  function markCheckpoint() {
-    if (screen !== 'game' || !puzzle || cleared) return;
-    checkpoint = { key: puzzle.key, placements: E.clonePlacements(placements), trayO: shallowCopy(trayO) };
-    persistCheckpoint();
-    Snd.play('place');
-    toast('찍어 뒀어요 — 복귀로 돌아가요');
-    updateHelperControls();
-    emitState();
-  }
-  function restoreCheckpoint() {
-    if (screen !== 'game' || !puzzle || cleared) return;
-    if (!checkpoint || checkpoint.key !== puzzle.key) return;
-    pushUndo();
-    placements = E.clonePlacements(checkpoint.placements);
-    trayO = shallowCopy(checkpoint.trayO);
-    selected = null; hintPiece = null; popPiece = null; cleared = false;
-    if (swipe) cancelSwipe();
-    Snd.play('undo');
-    renderBoardPieces();
-    renderTray();
-    updateHud();
-    emitState();
-    toast('찍어 둔 지점으로 돌아왔어요');
-  }
-  function clearCheckpoint() {
-    if (!checkpoint) return;
-    checkpoint = null;
-    persistCheckpoint();
-    Snd.play('remove');
-    toast('찍기 지점을 지웠어요');
-    updateHelperControls();
-    emitState();
-  }
-
   /* ── 이벤트 연결 ─────────────────────────────────────── */
   levelGrid.addEventListener('click', function (e) {
     var tile = e.target && e.target.closest ? e.target.closest('.level-tile') : null;
@@ -2077,14 +1933,10 @@
   btnRemove.addEventListener('click', doRemove);
   btnUndo.addEventListener('click', doUndo);
   btnHint.addEventListener('click', doHint);
-  /* v11 보조기능 버튼 */
-  if (btnHelpParity) btnHelpParity.addEventListener('click', function () { toggleHelper('parity'); });
+  /* v11 보조기능 버튼 (v12: 후보 · 자릿수 · 풀 수 있나? · 정답 1개) */
   if (btnHelpCand) btnHelpCand.addEventListener('click', function () { toggleHelper('candidates'); });
   if (btnHelpCounts) btnHelpCounts.addEventListener('click', function () { toggleHelper('counts'); });
   if (btnHelpSolve) btnHelpSolve.addEventListener('click', runSolvableCheck);
-  if (btnCheckMark) btnCheckMark.addEventListener('click', markCheckpoint);
-  if (btnCheckRestore) btnCheckRestore.addEventListener('click', restoreCheckpoint);
-  if (btnCheckClear) btnCheckClear.addEventListener('click', clearCheckpoint);
 
   /* v7: 클리어 화면의 '다음 퍼즐' — 방금 클리어해서 자동 전진된 nextPuzzleIds[level] 의 새 퍼즐을 바로 연다.
    *     플레이 중 수동으로 퍼즐을 건너뛰는 '다른 퍼즐' 버튼·메뉴 항목·함수는 없다. */
@@ -2179,10 +2031,10 @@
     boardCellFromPoint: boardCellFromPoint,
     pickPieceAtCell: function (col, row) { return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, col, row); },
     helperAnalysis: function () {
-      return { parity: E.checkerboardParity(puzzle, placements), conn: E.connectionCandidates(puzzle, placements), counts: E.piecePlacementCounts(puzzle, placements) };
+      return { conn: E.connectionCandidates(puzzle, placements), counts: E.piecePlacementCounts(puzzle, placements) };
     },
     canSolveNow: function (opts) { return E.canSolve(puzzle, placements, opts); },
-    getHelpers: function () { return { parity: helpState.parity, candidates: helpState.candidates, counts: helpState.counts, solveUnlimited: true, checkpoint: !!(checkpoint && puzzle && checkpoint.key === puzzle.key) }; }
+    getHelpers: function () { return { candidates: helpState.candidates, counts: helpState.counts, solveUnlimited: true }; }
   };
 
   /* ── 초기화 ──────────────────────────────────────────── */
