@@ -1,4 +1,5 @@
-/* 펜토미노 — style.css v10
+/* 펜토미노 — style.css v12
+ * v12: 흑백 뱃지 잘림 수정 — 뱃지 레이어 순서(.cand-cell z-index 1 < .parity-badge · .cand-badge z-index 4)로 후보 칸이 뱃지를 가리지 않게
  * v10: 보드 3종 선택 탭(.board-tabs) · 8×8 가운데 2×2 구멍 칸(.hole-cell — 어두운 빈 공간/벽) · 컬렉션 확대 보기 구멍
  * 담백한 나무 보드게임 톤(어두운 호두 배경 + 단풍색 보드 + 12조각 색 구분)
  * v7: Lv.1 인터랙티브 튜토리얼 배너(보드 위가 아닌 상단 흐름) · 대상 조각 하이라이트 펄스 · Lv.12 컬렉션(진행률 바·등록 날짜·확대 보기)
@@ -673,7 +674,7 @@ html, body {
 .helper-cell.parity-bad { background: rgba(214, 64, 54, .26); box-shadow: inset 0 0 0 1px rgba(214, 64, 54, .55); }
 .helper-cell.parity-xreq { background: rgba(255, 196, 56, .30); box-shadow: inset 0 0 0 1px rgba(224, 150, 20, .7); }
 .parity-badge {
-  position: absolute; transform: translate(-50%, -50%);
+  position: absolute; transform: translate(-50%, -50%); z-index: 4;   /* v12: 후보 칸(z-index 1) 위에 그려 뱃지가 가리지 않게 */
   padding: 1px 5px; border-radius: 999px;
   font-size: 9.5px; font-weight: 800; line-height: 1.35; letter-spacing: -.1px;
   white-space: nowrap; color: #3a2c12; background: rgba(250, 240, 214, .92);
@@ -683,7 +684,7 @@ html, body {
 .parity-badge.bad { color: #fff; background: rgba(190, 46, 38, .93); box-shadow: 0 1px 4px rgba(60, 10, 8, .45); }
 .parity-badge.xreq { color: #3a2500; background: rgba(255, 206, 84, .96); box-shadow: 0 0 0 1px rgba(190, 120, 10, .65), 0 1px 4px rgba(40, 25, 8, .35); }
 /* 연결선 후보 알파벳 — 1개는 강조, 0개는 빨간 ✕ */
-.cand-cell { display: flex; align-items: center; justify-content: center; }
+.cand-cell { display: flex; align-items: center; justify-content: center; z-index: 1; }
 .cand-cell span {
   font-size: calc(var(--cs) * .32); font-weight: 900; line-height: 1; letter-spacing: -.05em;
   color: #3c2f18; text-shadow: 0 1px 0 rgba(255, 255, 255, .55);
@@ -693,7 +694,7 @@ html, body {
 .cand-cell.zero { background: rgba(214, 64, 54, .26); box-shadow: inset 0 0 0 1px rgba(214, 64, 54, .55); }
 .cand-cell.zero span { color: #a4241c; }
 .cand-badge {
-  position: absolute; transform: translate(-50%, -50%); padding: 1px 5px; border-radius: 999px;
+  position: absolute; transform: translate(-50%, -50%); z-index: 4; padding: 1px 5px; border-radius: 999px;
   font-size: 9.5px; font-weight: 800; line-height: 1.35; white-space: nowrap;
   color: #fff; background: rgba(190, 46, 38, .9); pointer-events: none;
 }

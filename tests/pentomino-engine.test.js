@@ -41,6 +41,8 @@
  *    연결선 그룹 병합(출구 1칸 → 합침 반복 · 5칸 초과/5칸 미만 출구 0 불가능 · 후보 알파벳) ·
  *    조각별 남은 자리 수(유효 배치 · 5의 배수 구역 유지) · canSolve(풀 수 있음/없음/시간 초과 · 해답 비공개) ·
  *    ? 체크포인트 저장/복귀/지우기 · 보조기능 바 정적 배선 · ?v=11
+ *  · v12: '풀 수 있나?' 횟수 제한 해제(무제한 — 버튼 '(3)' 카운터·차감 없음 · 노드 상한 80,000 유지) ·
+ *    흑백 뱃지 잘림 수정(뱃지 z-index 4 > 후보 칸 z-index 1 · clampParityBadges 보드 경계 클램핑) · ?v=12
  */
 'use strict';
 
@@ -1748,13 +1750,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=11') >= 0, 'style.css ?v=11');
-ok(html.indexOf('solutions.js?v=11') >= 0, 'solutions.js ?v=11');
-ok(html.indexOf('solutions-5x12.js?v=11') >= 0, 'solutions-5x12.js ?v=11');
-ok(html.indexOf('solutions-8x8h.js?v=11') >= 0, 'solutions-8x8h.js ?v=11');
-ok(html.indexOf('engine.js?v=11') >= 0, 'engine.js ?v=11');
-ok(html.indexOf('sound.js?v=11') >= 0, 'sound.js ?v=11');
-ok(html.indexOf('script.js?v=11') >= 0, 'script.js ?v=11');
+ok(html.indexOf('style.css?v=12') >= 0, 'style.css ?v=12');
+ok(html.indexOf('solutions.js?v=12') >= 0, 'solutions.js ?v=12');
+ok(html.indexOf('solutions-5x12.js?v=12') >= 0, 'solutions-5x12.js ?v=12');
+ok(html.indexOf('solutions-8x8h.js?v=12') >= 0, 'solutions-8x8h.js ?v=12');
+ok(html.indexOf('engine.js?v=12') >= 0, 'engine.js ?v=12');
+ok(html.indexOf('sound.js?v=12') >= 0, 'sound.js ?v=12');
+ok(html.indexOf('script.js?v=12') >= 0, 'script.js ?v=12');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1777,8 +1779,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 11,') >= 0, 'getState version 11');
-ok(js.indexOf('version: 11,') >= 0 && /window\.PentominoGame = \{\s*version: 11,/.test(js), 'window.PentominoGame.version = 11');
+ok(js.indexOf('version: 12,') >= 0, 'getState version 12');
+ok(js.indexOf('version: 12,') >= 0 && /window\.PentominoGame = \{\s*version: 12,/.test(js), 'window.PentominoGame.version = 12');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1957,7 +1959,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 11,/.test(js), 'v11 버전 11');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 12,/.test(js), 'v12 버전 12');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2241,15 +2243,17 @@ group('6b. v11 보조기능 정적 배선 · UI');
   ok(html.indexOf('id="' + id + '"') >= 0, 'v11 index.html #' + id);
 });
 ok(html.indexOf('id="btnHelpParity" aria-pressed="false"') >= 0 && html.indexOf('>흑백</button>') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>자리수</button>') >= 0, 'v11 보조기능 토글 버튼(흑백 · 후보 · 자리수)');
-ok(html.indexOf('풀 수 있나? (3)') >= 0 && html.indexOf('? 찍기') >= 0 && html.indexOf('>복귀</button>') >= 0 && html.indexOf('>지우기</button>') >= 0, 'v11 풀 수 있나?(3) · ? 찍기/복귀/지우기 버튼');
+ok(html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('풀 수 있나? (') < 0 && html.indexOf('? 찍기') >= 0 && html.indexOf('>복귀</button>') >= 0 && html.indexOf('>지우기</button>') >= 0, 'v12 풀 수 있나? · ? 찍기/복귀/지우기 버튼 (라벨에 (3) 카운터 없음)');
 ok(html.indexOf('id="helperStatus" role="status"') >= 0, 'v11 helperStatus 상태 줄');
 ok(engSrc.indexOf('function checkerboardParity') >= 0 && engSrc.indexOf('function connectionCandidates') >= 0 && engSrc.indexOf('function piecePlacementCounts') >= 0 && engSrc.indexOf('function canSolve') >= 0 && engSrc.indexOf('function validPlacementList') >= 0, 'v11 engine 순수 함수 5종');
 ok(engSrc.indexOf('checkerboardParity: checkerboardParity') >= 0 && engSrc.indexOf("'checkerboardParity', 'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'") >= 0, 'v11 engine API · 활성 보드 위임 등록');
 ok(js.indexOf('E.checkerboardParity(puzzle, placements)') >= 0 && js.indexOf('E.connectionCandidates(puzzle, placements)') >= 0 && js.indexOf('E.piecePlacementCounts(puzzle, placements)') >= 0 && js.indexOf('E.canSolve(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v11 script.js 보조기능 엔진 호출');
-ok(js.indexOf('SOLVE_QUOTA = 3') >= 0 && js.indexOf('SOLVE_MAX_NODES = 80000') >= 0, 'v11 풀 수 있나? 퍼즐당 3회 · 노드 상한 80000');
-ok(js.indexOf('solveState = { key: puzzle.key, left: SOLVE_QUOTA, result: null }') >= 0 && js.indexOf('solveState.left = SOLVE_QUOTA') >= 0, 'v11 새 퍼즐 · 리셋에서 질문 횟수 초기화');
-ok(js.indexOf('판이 너무 비어 있어요') >= 0 && js.indexOf('아직 풀 수 있어요 ✓') >= 0 && js.indexOf('지금 배치로는 풀 수 없어요 ✕') >= 0, 'v11 풀 수 있나? 결과 문구 3종(시간 초과 포함)');
-ok(js.indexOf("solveState.result = { sig: sig, status: 'timeout'") >= 0 && js.indexOf('solveState.left = Math.max(0, solveState.left - 1)') > js.indexOf("solveState.result = { sig: sig, status: 'timeout'"), 'v11 시간 초과는 횟수 차감 없음(성공·불가능만 차감)');
+ok(js.indexOf('SOLVE_QUOTA') < 0 && js.indexOf('SOLVE_MAX_NODES = 80000') >= 0, 'v12 풀 수 있나? 횟수 제한 해제(SOLVE_QUOTA 없음) · 노드 상한 80000 유지');
+ok(js.indexOf('solveState = { key: puzzle.key, result: null }') >= 0 && js.indexOf('solveState = { key: null, result: null }') >= 0 && js.indexOf('solveState.left') < 0, 'v12 solveState 에 남은 횟수 없음 — 새 퍼즐 · 전환 · 다시 풀기에서 결과만 초기화');
+ok(js.indexOf('판이 너무 비어 있어요') >= 0 && js.indexOf('아직 풀 수 있어요 ✓') >= 0 && js.indexOf('지금 배치로는 풀 수 없어요 ✕') >= 0, 'v12 풀 수 있나? 결과 문구 3종(시간 초과 포함)');
+ok(js.indexOf("btnHelpSolve.textContent = '풀 수 있나?'") >= 0 && js.indexOf("'풀 수 있나? (' +") < 0, 'v12 버튼 라벨 고정 "풀 수 있나?" (숫자 카운터 없음)');
+ok(js.indexOf('btnHelpSolve.disabled = !puzzle || cleared;') >= 0 && js.indexOf('btnHelpSolve.disabled = !puzzle || cleared || left <= 0') < 0, 'v12 풀 수 있나? 버튼은 퍼즐이 있고 미완성일 때 항상 활성(횟수 소진 비활성 없음)');
+ok(js.indexOf('질문 횟수를 다 썼어요') < 0, 'v12 횟수 소진 안내 없음');
 ok(js.indexOf("'흑 ' + comp.black + ' · 백 ' + comp.white") >= 0 && js.indexOf("' ⚠️'") >= 0 && js.indexOf("' · X 필수'") >= 0, 'v11 흑백 뱃지 문구(흑 n · 백 n ⚠️ · X 필수)');
 var allG = (js.match(/가능/g) || []).length, impG = (js.match(/불가능/g) || []).length;
 var allH = (html.match(/가능/g) || []).length, impH = (html.match(/불가능/g) || []).length;
@@ -2261,13 +2265,20 @@ ok(js.indexOf('checkpointStorageKey') >= 0 && js.indexOf("'pentomino.checkpoint.
 ok(js.indexOf('function renderBoardChecker') >= 0 && js.indexOf('renderBoardChecker();') >= 0 && js.indexOf("board.classList.toggle('show-checker'") >= 0, 'v11 체커판 렌더 · 흑백 토글');
 ok(js.indexOf("겹쳐 놓은 조각 ' + fl + '개는 계산에서 뺐어요") >= 0, 'v11 겹침 상태 안내');
 ok(js.indexOf('btnHelpParity.addEventListener') >= 0 && js.indexOf('btnHelpSolve.addEventListener') >= 0 && js.indexOf('btnCheckMark.addEventListener') >= 0 && js.indexOf('btnCheckRestore.addEventListener') >= 0 && js.indexOf('btnCheckClear.addEventListener') >= 0, 'v11 보조기능 버튼 이벤트 배선');
-ok(js.indexOf('helpers: {') >= 0 && js.indexOf('solveLeft: currentSolveLeft()') >= 0 && js.indexOf('checkpoint: !!(checkpoint && puzzle && checkpoint.key === puzzle.key)') >= 0, 'v11 getState.helpers 노출');
+ok(js.indexOf('helpers: {') >= 0 && js.indexOf('solveUnlimited: true') >= 0 && js.indexOf('checkpoint: !!(checkpoint && puzzle && checkpoint.key === puzzle.key)') >= 0, 'v12 getState.helpers 노출 (solveUnlimited)');
+/* v12 흑백 뱃지 잘림 수정 — 레이어 순서 · 보드 경계 클램핑 */
+ok(/\.parity-badge \{[^}]*z-index: 4;/.test(css), 'v12 흑백 뱃지 z-index 4');
+ok(/\.cand-cell \{[^}]*z-index: 1;/.test(css), 'v12 후보 칸 z-index 1 (뱃지 아래)');
+ok(/\.cand-badge \{[^}]*z-index: 4;/.test(css), 'v12 후보 없음 배지 z-index 4');
+ok(js.indexOf('function clampParityBadges') >= 0 && js.indexOf('clampParityBadges();') > js.indexOf('helperLayer.innerHTML = html;'), 'v12 clampParityBadges — 뱃지 렌더 직후 클램핑 호출');
+ok(js.indexOf('var boardW = E.COLS * cs, boardH = E.ROWS * cs') >= 0 && js.indexOf('Math.min(Math.max(cx, minX), maxX)') >= 0 && js.indexOf('Math.min(Math.max(cy, minY), maxY)') >= 0, 'v12 뱃지 좌우·상하 보드 경계 클램핑');
 ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: function') >= 0, 'v11 PentominoGame.helperAnalysis · canSolveNow 공개');
 ['.helper-bar', '.helper-chip', '.helper-layer', '.parity-badge', '.cand-cell', '.rc-badge', '.chk-cell', '.board.show-checker .board-checker', '.tray-slot.rc-one', '.tray-slot.rc-zero'].forEach(function (s) {
   ok(css.indexOf(s) >= 0, 'v11 CSS ' + s);
 });
-ok(html.indexOf('보조기능 (v11)') >= 0 && html.indexOf('X 필수') >= 0 && html.indexOf('? 찍기') >= 0 && html.indexOf('풀 수 있나?') >= 0, 'v11 도움말 보조기능 안내');
-ok(html.indexOf('?v=11') >= 0 && !/\?v=10/.test(html), 'v11 캐시 쿼리 ?v=11 (v10 없음)');
+ok(html.indexOf('보조기능') >= 0 && html.indexOf('보조기능 (v11)') < 0 && html.indexOf('X 필수') >= 0 && html.indexOf('? 찍기') >= 0 && html.indexOf('풀 수 있나?') >= 0 && html.indexOf('횟수 제한 없이 몇 번이든') >= 0, 'v12 도움말 보조기능 안내 — 풀 수 있나? 무제한');
+ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
+ok(html.indexOf('?v=12') >= 0 && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v12 캐시 쿼리 ?v=12 (v10·v11 없음)');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 
