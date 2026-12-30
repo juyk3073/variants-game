@@ -586,18 +586,29 @@
     boardHoles.innerHTML = html;
   }
 
-  /* v13: 후보 tcs 로 트레이를 그려 보고 스크롤 없이 트레이 내용 영역(패딩 제외) 안에 다 들어가는지 */
+  /* v13: 후보 tcs 로 트레이를 그려 보고 — 슬롯 상자가 트레이 내용 영역(패딩 제외) 안에, 배지가 트레이 안에 다 들어가는지
+   * (scrollHeight 반올림으로 1px 넘치는 경우까지 실제 사각형으로 정확히 판정) */
   function trayFitsAt(t) {
     tcs = t;
     screenGame.style.setProperty('--tcs', tcs + 'px');
     renderTray();
     var ts = window.getComputedStyle(tray);
-    var padX = (parseFloat(ts.paddingLeft) || 0) + (parseFloat(ts.paddingRight) || 0);
-    var padY = (parseFloat(ts.paddingTop) || 0) + (parseFloat(ts.paddingBottom) || 0);
-    var availW = tray.clientWidth - padX, availH = tray.clientHeight - padY;
-    var innerW = Math.max(trayInner.scrollWidth, trayInner.offsetWidth);
-    var innerH = Math.max(trayInner.scrollHeight, trayInner.offsetHeight);
-    return innerH <= availH && innerW <= availW;
+    var padL = parseFloat(ts.paddingLeft) || 0, padR = parseFloat(ts.paddingRight) || 0;
+    var padT = parseFloat(ts.paddingTop) || 0, padB = parseFloat(ts.paddingBottom) || 0;
+    var tr = tray.getBoundingClientRect();
+    var l = tr.left + padL, r = tr.right - padR, tp = tr.top + padT, bt = tr.bottom - padB;
+    var slots = trayInner.querySelectorAll('.tray-slot'), i, sr;
+    if (!slots.length) return true;
+    for (i = 0; i < slots.length; i++) {
+      sr = slots[i].getBoundingClientRect();
+      if (sr.left < l + 0.5 || sr.right > r - 0.5 || sr.top < tp + 0.5 || sr.bottom > bt - 0.5) return false;
+    }
+    var badges = trayInner.querySelectorAll('.rc-badge'), br;
+    for (i = 0; i < badges.length; i++) {
+      br = badges[i].getBoundingClientRect();
+      if (br.left < tr.left + 1 || br.right > tr.right - 1 || br.top < tr.top + 1 || br.bottom > tr.bottom - 1) return false;
+    }
+    return true;
   }
   /* v12: 남은 조각 모양·개수와 트레이 영역(보드별로 다름)에 맞는 가장 큰 트레이 칸 tcs 를 고른다.
    * 상한은 보드 한 칸의 0.9배(cs × TRAY_MAX_RATIO), 맞을 때까지 이분 탐색으로 줄인다. */

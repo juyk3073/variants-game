@@ -2231,7 +2231,7 @@ ok(js.indexOf('trayCell: tcs') >= 0, 'v12 getState.trayCell 노출');
 /* v13 트레이 배지·패딩 잘림 수정 */
 ok(css.indexOf('padding: 12px 8px;') >= 0 && /\.tray \{[^}]*padding: 12px 8px;/.test(css), 'v13 .tray 상하 패딩 12px');
 ok(/\.rc-badge \{[^}]*top: -5px; right: -5px; z-index: 2;/.test(css), 'v13 자릿수 배지 슬롯 우상단 -5px · z-index 2');
-ok(js.indexOf('var availW = tray.clientWidth - padX, availH = tray.clientHeight - padY;') >= 0 && js.indexOf('innerH <= availH && innerW <= availW') >= 0, 'v13 들어가는지 판정 = 트레이 내용 영역(패딩 제외) 기준');
+ok(js.indexOf('var l = tr.left + padL, r = tr.right - padR, tp = tr.top + padT, bt = tr.bottom - padB;') >= 0 && js.indexOf('sr.left < l + 0.5 || sr.right > r - 0.5 || sr.top < tp + 0.5 || sr.bottom > bt - 0.5') >= 0 && js.indexOf("querySelectorAll('.rc-badge')") >= 0, 'v13 들어가는지 판정 = 슬롯·배지 실제 사각형으로 트레이 내용 영역(패딩 제외) 안 확인');
 ok(js.indexOf('prevHidden !== helperStatus.hidden) refitTrayIfNeeded()') >= 0, 'v13 상태 줄 표시 변화 시 트레이 재스케일');
 ok(js.indexOf('return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, rc.col, rc.row);') >= 0 && js.indexOf('Math.floor(x / (r.width / E.COLS))') >= 0, 'v12 보드 위 셀 단위 히트 판정은 그대로');
 
