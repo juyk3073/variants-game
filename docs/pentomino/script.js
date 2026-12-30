@@ -7,6 +7,9 @@
  *      풀 수 있나?: 노드 상한 백트래킹으로 풀 수 있는지만 응답 (해답 비공개 · 횟수 제한 없음) (E.canSolve)
  *      정답 1개(힌트 버튼): 남은 조각 하나의 해답 자리 고스트 표시 (doHint)
  *      모든 계산은 고정 조각 + 바닥에 정상적으로 놓인 조각만 점유로 센다(얹힌 floating 조각은 제외 + 안내).
+ *  · v12 트레이: 아래 보관 영역만 인식 범위 확대 — 슬롯 상자 전체(최소 44px · tcs 비례 패딩) + 바로 바깥 18px 빈틈까지
+ *      가장 가까운 슬롯으로 잡는다(보드 위 셀 단위 히트 판정은 그대로). 트레이 조각 크기(tcs)는 보드별 트레이 영역과
+ *      남은 조각 수에 맞춰 상한 보드 한 칸×0.9 까지 동적으로 커진다(fitTrayScale · 이분 탐색).
  *  · v10 보드 3종: `?board=6x10`(클래식) · `?board=5x12`(세로 5열×12행) · `?board=8x8h`(8×8 가운데 2×2 구멍).
  *          레벨 화면 위쪽 탭(.board-tab) 한 번으로 보드 전환 — URL(board 쿼리)도 함께 바뀌고 새로고침·직통 링크가 그대로 재현된다.
  *          보드마다 해답 모음(PENTOMINO_SOLUTIONS · _5X12 · _8X8H) · 컬렉션 총계(2,339 / 1,010 / 65) ·
@@ -228,6 +231,10 @@
   var sheetOpen = false;
   var popPiece = null;
   var cs = 56, tcs = 15;     // 보드 칸 px · 트레이 칸 px
+  /* v12: 트레이(아래 보관 영역) — 슬롯 전체를 터치 인식 범위로 넓히고, 트레이 영역·남은 조각 수에 맞춰 큼직하게 스케일 */
+  var TRAY_MAX_RATIO = 0.9;       // 트레이 칸(tcs) 상한 = 보드 한 칸(cs) × 0.9
+  var TRAY_MIN_TCS = 12;          // 이보다 작아지면 보드 칸을 줄여 트레이 공간을 더 준다
+  var TRAY_SLOT_GRAB_GAP = 18;    // 슬롯 바로 바깥(트레이 빈틈)을 눌러도 이 거리(px) 안이면 가장 가까운 슬롯을 잡는다
   var snapEl = null;
   var drag = null;
   var swipe = null;          // { pointerId, startX, startY, lastX, lastY, fired } — 선택 조각 좌우 스와이프 뒤집기 추적
@@ -377,26 +384,30 @@
     return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, rc.col, rc.row);
   }
 
-  /* 트레이 슬롯 위 점이 그 조각의 실제 점유 칸인가 — svg 바운딩 박스의 빈 모서리는 조각이 아니다.
-   * 슬롯 여백(버튼 패딩)은 조각 버튼 영역이므로 인정한다. */
+  /* 트레이 슬롯 위 점은 슬롯 상자 전체를 인정한다 (v12: 아래 보관 영역만 인식 범위 확대).
+   * 작은 조각의 빈 모서리·그림 바깥 여백·패딩 어디를 눌러도 바로 잡힌다 — 보드 위 조각의
+   * 엄격한 셀 단위 판정(hitTestBoardPiece → engine.pickPieceAtCell)은 그대로 바꾸지 않는다. */
   function hitTestTraySlot(slot, clientX, clientY) {
     if (!slot) return null;
     var piece = slot.getAttribute('data-piece');
     if (!piece || placements[piece]) return null;
-    var or = E.orientation(piece, trayO[piece]);
-    if (!or) return null;
-    var svg = slot.querySelector('svg');
-    if (!svg) return piece;
-    var r = measurePieceEl(svg);
-    if (!r || !r.width || !r.height) return piece;
-    var x = clientX - r.left, y = clientY - r.top;
-    if (x < 0 || y < 0 || x >= r.width || y >= r.height) return piece;   // 슬롯 여백 → 조각 버튼으로 인정
-    var col = Math.floor(x / (r.width / or.w));
-    var row = Math.floor(y / (r.height / or.h));
-    for (var i = 0; i < or.cells.length; i++) {
-      if (or.cells[i][0] === col && or.cells[i][1] === row) return piece;
+    return piece;
+  }
+
+  /* v12: 슬롯 바로 바깥(트레이 빈틈)을 눌러도 가장 가까운 슬롯을 잡는다 — 트레이 상자 안에서만, 슬롯 경계와 18px 이내 */
+  function nearestTraySlotAt(clientX, clientY) {
+    if (!tray || !trayInner) return null;
+    var tb = tray.getBoundingClientRect();
+    if (clientX < tb.left || clientX > tb.right || clientY < tb.top || clientY > tb.bottom) return null;
+    var slots = trayInner.querySelectorAll('.tray-slot'), best = null, bd = 1e9;
+    for (var i = 0; i < slots.length; i++) {
+      var r = slots[i].getBoundingClientRect();
+      var dx = Math.max(r.left - clientX, 0, clientX - r.right);
+      var dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+      var d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = slots[i]; }
     }
-    return null;   // svg 직사각형 안의 빈 모서리 → 조각 아님
+    return (best && bd <= TRAY_SLOT_GRAB_GAP * TRAY_SLOT_GRAB_GAP) ? best : null;
   }
 
   /* ── Lv.1 인터랙티브 튜토리얼 (v7) ────────────────────────
@@ -557,6 +568,7 @@
     screenGame.style.setProperty('--cs', cs + 'px');
     screenGame.style.setProperty('--cs-x', (cs * E.COLS) + 'px');
     screenGame.style.setProperty('--cs-y', (cs * E.ROWS) + 'px');
+    screenGame.style.setProperty('--tcs', tcs + 'px');
     renderBoardHoles();
   }
 
@@ -571,22 +583,51 @@
     boardHoles.innerHTML = html;
   }
 
-  /* 화면에 맞게 보드 칸 크기(cs)와 트레이 칸 크기(tcs)를 정한다 (넘치면 cs를 줄이며 재시도) */
+  /* v12: 후보 tcs 로 트레이를 그려 보고 스크롤 없이 트레이 안에 다 들어가는지 */
+  function trayFitsAt(t) {
+    tcs = t;
+    screenGame.style.setProperty('--tcs', tcs + 'px');
+    renderTray();
+    return trayInner.scrollHeight <= tray.clientHeight + 1 && trayInner.scrollWidth <= tray.clientWidth + 1;
+  }
+  /* v12: 남은 조각 모양·개수와 트레이 영역(보드별로 다름)에 맞는 가장 큰 트레이 칸 tcs 를 고른다.
+   * 상한은 보드 한 칸의 0.9배(cs × TRAY_MAX_RATIO), 맞을 때까지 이분 탐색으로 줄인다. */
+  function fitTrayScale() {
+    var hi = Math.max(TRAY_MIN_TCS, Math.min(66, Math.floor(cs * TRAY_MAX_RATIO)));
+    if (trayFitsAt(hi)) { renderTray(); return; }
+    if (!trayFitsAt(TRAY_MIN_TCS)) { renderTray(); return; }
+    var a = TRAY_MIN_TCS, b = hi;
+    while (a < b) {
+      var mid = (a + b + 1) >> 1;
+      if (trayFitsAt(mid)) a = mid; else b = mid - 1;
+    }
+    tcs = a;
+    renderTray();
+  }
+  /* 남은 조각·방향이 바뀔 때마다 트레이 조각 크기를 다시 맞춘다 (드래그 중에는 건드리지 않는다) */
+  function refitTrayIfNeeded() {
+    if (!puzzle || screen !== 'game' || drag || cleared) return;
+    var prev = tcs;
+    fitTrayScale();
+    if (prev !== tcs) screenGame.style.setProperty('--tcs', tcs + 'px');
+  }
+  /* 화면에 맞게 보드 칸 크기(cs)와 트레이 칸 크기(tcs)를 정한다.
+   * v12: 트레이가 최소 크기(TRAY_MIN_TCS)로도 안 들어가면 cs 를 줄여 트레이 공간을 더 주고,
+   *      들어가면 그 공간에 맞는 가장 큰 tcs 를 고른다. */
   function fitLayout() {
     if (!puzzle || screen !== 'game') return;
     var vw = appEl.clientWidth || window.innerWidth;
     var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.COLS));
     cs = Math.max(24, maxCs);
     for (var iter = 0; iter < 46; iter++) {
-      tcs = Math.max(10, Math.min(17, Math.round(cs * 0.27)));
       applyBoardSize();
-      renderTray();
-      if (trayInner.scrollHeight <= tray.clientHeight + 1 || cs <= 26) break;
+      if (trayFitsAt(TRAY_MIN_TCS)) break;
+      if (cs <= 26) break;
       cs -= 1;
     }
-    tcs = Math.max(10, Math.min(17, Math.round(cs * 0.27)));
     applyBoardSize();
-    renderTray();
+    fitTrayScale();
+    applyBoardSize();
     renderBoardPieces(drag && drag.moved && drag.source === 'board' ? drag.piece : null);
     refreshHelpers();
   }
@@ -619,6 +660,7 @@
     btnRemove.classList.toggle('lit', !!(selected && placements[selected]));
     updateTimerDisplay();
     refreshHelpers();
+    refitTrayIfNeeded();
   }
   function activePiece() { return drag ? drag.piece : selected; }
 
@@ -643,6 +685,7 @@
       boardCols: E.COLS,
       boardRows: E.ROWS,
       boardCells: E.CELLS,
+      trayCell: tcs,
       boardBlocked: E.BLOCKED,
       boardTotal: LV12_TOTAL,
       level: level,
@@ -1377,6 +1420,7 @@
     var t = e.target;
     if (!t || !t.closest) return;
     var slot = t.closest('.tray-slot');
+    if (!slot) slot = nearestTraySlotAt(e.clientX, e.clientY);   // v12: 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로
     var hit = null;          // { piece, source: 'board' | 'tray' } — 실제 점유 셀 판정으로 맞은 조각
     var onTrayArea = false;
     if (slot) {

@@ -42,7 +42,8 @@
  *    보조기능 바 정적 배선 · ?v=11
  *  · v12: 보조기능 4개로 정리 — 후보 · 자릿수 · 풀 수 있나?(횟수 제한 해제 = 무제한 · 라벨 '(3)' 카운터·차감 없음 ·
  *    노드 상한 80,000 유지) · 정답 1개(기존 힌트 버튼을 보조 바로 이동 · 컨트롤 행의 중복 힌트 버튼 삭제) ·
- *    흑백 카운터(checkerboardParity) · ? 찍기/복귀/지우기 체크포인트 삭제 · ?v=12
+ *    흑백 카운터(checkerboardParity) · ? 찍기/복귀/지우기 체크포인트 삭제 ·
+ *    트레이 인식 확대(슬롯 상자 전체 · 18px 빈틈 · 최소 44px 슬롯) · 보드별 트레이 동적 스케일(fitTrayScale · 상한 cs×0.9) · ?v=12
  */
 'use strict';
 
@@ -2216,6 +2217,17 @@ ok(html.indexOf('보조기능 (4개 · 횟수 제한 없음)') >= 0 && html.inde
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
 ok(html.indexOf('?v=12') >= 0 && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v12 캐시 쿼리 ?v=12 (v10·v11 없음)');
+/* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
+ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
+ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
+ok(js.indexOf('function trayFitsAt') >= 0 && js.indexOf('function fitTrayScale') >= 0 && js.indexOf('TRAY_MAX_RATIO = 0.9') >= 0 && js.indexOf('TRAY_MIN_TCS = 12') >= 0, 'v12 트레이 동적 스케일 (trayFitsAt · fitTrayScale · 상한 cs×0.9)');
+ok(js.indexOf('Math.floor(cs * TRAY_MAX_RATIO)') >= 0 && js.indexOf('var mid = (a + b + 1) >> 1;') >= 0, 'v12 이분 탐색으로 가장 큰 tcs 선택');
+ok(js.indexOf('function refitTrayIfNeeded') >= 0 && js.indexOf('refitTrayIfNeeded();') >= 0 && js.indexOf("if (!puzzle || screen !== 'game' || drag || cleared) return;") >= 0, 'v12 남은 조각 변화 시 트레이 재스케일 (드래그 중 스킵)');
+ok(js.indexOf("screenGame.style.setProperty('--tcs', tcs + 'px')") >= 0 && css.indexOf('--tcs: 15px') >= 0, 'v12 --tcs CSS 변수');
+ok(css.indexOf('padding: clamp(5px, calc(var(--tcs) * 0.36), 14px)') >= 0 && css.indexOf('min-width: 44px; min-height: 44px;') >= 0, 'v12 슬롯 최소 44px · tcs 비례 패딩');
+ok(css.indexOf('min-width: clamp(17px, calc(var(--tcs) * 0.62), 26px)') >= 0, 'v12 자릿수 배지 tcs 비례');
+ok(js.indexOf('trayCell: tcs') >= 0, 'v12 getState.trayCell 노출');
+ok(js.indexOf('return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, rc.col, rc.row);') >= 0 && js.indexOf('Math.floor(x / (r.width / E.COLS))') >= 0, 'v12 보드 위 셀 단위 히트 판정은 그대로');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 
