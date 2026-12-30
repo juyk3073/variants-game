@@ -1,14 +1,14 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v13)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v14)
+ *  · v14 보조기능 3버튼 — 자릿수 보조기능 삭제(트레이 자릿수 배지 · 자릿수 상태 값 · 도움말 문구) →
+ *      보조 바는 후보 · 풀 수 있나?(무제한) · 정답 1개 한 줄 배치. 트레이 동적 확대(fitTrayScale)·슬롯 전체+18px 빈틈
+ *      터치 인식·선택 테두리 여유 패딩(.tray 12px)은 v13 그대로.
  *  · v13 트레이(아래 보관 영역): 슬롯 상자 전체 터치 인식 확대(최소 44px · tcs 비례 패딩 · 바로 바깥 18px 빈틈까지
  *      가장 가까운 슬롯으로 잡는다 — 보드 위 셀 단위 히트 판정은 그대로) · 보드별 트레이 동적 스케일(fitTrayScale:
  *      트레이 영역·남은 조각 수에 맞춰 상한 보드 한 칸×0.9 · 하한 비율 0.34 · 이분 탐색) ·
- *      자릿수 배지가 트레이 윗변에 잘리지 않게 .tray 상하 패딩 12px + 들어가는지 판정 때 패딩·여백을 빼고 계산 ·
- *      배지 위치/크기는 tcs 비례(-5px·clamp 17~26px).
- *  · v12 보조기능 4개 — 후보 · 자릿수 · 풀 수 있나? · 정답 1개(기존 힌트 버튼을 보조 바로 옮기고 컨트롤 행의 중복 힌트 버튼 삭제):
- *      '풀 수 있나?' 횟수 제한 해제 — 일단 무제한(버튼 라벨 '(3)' 카운터 제거 · 차감 없음 · 노드 상한 80,000 안전장치 유지)
- *      흑백 카운터 · ? 찍기/복귀/지우기 체크포인트는 삭제
+ *      들어가는지 판정 때 트레이 패딩을 빼고 슬롯 실제 사각형으로 확인.
+ *  · v12 보조기능 — 후보 · 풀 수 있나?(무제한 · 라벨 '(3)' 카운터 제거) · 정답 1개(기존 힌트 버튼을 보조 바로 옮기고
+ *      컨트롤 행의 중복 힌트 버튼 삭제): 흑백 카운터 · ? 찍기/복귀/지우기 체크포인트는 삭제.
  *      후보: 연결선 그룹 병합 후 후보 3개 이하 그룹만 알파벳 표시 (1개 강조 · 0개 빨간 ✕) (E.connectionCandidates)
- *      자릿수: 트레이 남은 조각마다 놓을 수 있는 자리 수 배지 (0 빨강 · 1 강조) (E.piecePlacementCounts)
  *      풀 수 있나?: 노드 상한 백트래킹으로 풀 수 있는지만 응답 (해답 비공개 · 횟수 제한 없음) (E.canSolve)
  *      정답 1개(힌트 버튼): 남은 조각 하나의 해답 자리 고스트 표시 (doHint)
  *      모든 계산은 고정 조각 + 바닥에 정상적으로 놓인 조각만 점유로 센다(얹힌 floating 조각은 제외 + 안내).
@@ -127,9 +127,9 @@
   var menuSheet = $('menuSheet'), menuTitle = $('menuTitle'), menuReset = $('menuReset');
   var menuHelp = $('menuHelp'), menuSfx = $('menuSfx'), menuBgm = $('menuBgm'), menuLevels = $('menuLevels');
   var helpSheet = $('helpSheet'), helpClose = $('helpClose');
-  /* v11 보조기능 DOM (v12: 후보 · 자릿수 · 풀 수 있나? · 정답 1개 4개) */
+  /* v11 보조기능 DOM (v14: 후보 · 풀 수 있나? · 정답 1개 3개 — 자릿수 삭제) */
   var helperLayer = $('helperLayer'), helperStatus = $('helperStatus');
-  var btnHelpCand = $('btnHelpCand'), btnHelpCounts = $('btnHelpCounts'), btnHelpSolve = $('btnHelpSolve');
+  var btnHelpCand = $('btnHelpCand'), btnHelpSolve = $('btnHelpSolve');
 
   /* ── 색 밝기 → 어두운 글자 여부 ──────────────────────── */
   function relLum(hex) {
@@ -244,11 +244,11 @@
   var clearTimer = 0, toastTimer = 0;
   /* v7: Lv.1 인터랙티브 튜토리얼 상태 — step 0..3 행동 단계, 4 = 완료 */
   var tutorial = { step: 0, visible: false, done: false, target: null, hintTimer: 0 };
-  /* v11 보조기능 상태 (v12: 후보 · 자릿수 · 풀 수 있나? 무제한 + 정답 1개) */
+  /* v11 보조기능 상태 (v14: 후보 · 풀 수 있나? 무제한 + 정답 1개 — 자릿수 삭제) */
   var SOLVE_MAX_NODES = 80000;  // 백트래킹 노드 상한 (초과 시 timeout → 판이 너무 비어 있어요)
-  var helpState = { candidates: false, counts: false };
+  var helpState = { candidates: false };
   var solveState = { key: null, result: null };   // result: { sig, status, text }
-  var helpCache = { sig: '', conn: null, counts: null };
+  var helpCache = { sig: '', conn: null };
 
   /* ── 타이머 ───────────────────────────────────────────── */
   var timerAccum = 0, timerSince = 0, timerOn = false, pageSuspended = false;
@@ -543,26 +543,17 @@
 
   function renderTray() {
     if (!puzzle) return;
-    var cnts = null;
-    if (helpState.counts) { try { cnts = ensureHelperCache().counts; } catch (e) { cnts = null; } }
     var html = '';
     puzzle.missing.forEach(function (p) {
       if (placements[p]) return;
       var o = trayO[p];
       var or = E.orientation(p, o);
-      var cnt = (cnts && cnts.counts && typeof cnts.counts[p] === 'number') ? cnts.counts[p] : null;
       var cls = 'tray-slot' + (selected === p ? ' selected' : '') +
         ((tutorialActive() && tutorial.visible && p === tutorial.target) ? ' tut-target' : '') +
-        ((drag && drag.moved && drag.source === 'tray' && drag.piece === p) ? ' dragging' : '') +
-        (cnt === 0 ? ' rc-zero' : (cnt === 1 ? ' rc-one' : ''));
-      var html2 = '';
-      if (cnt !== null) {
-        var bcls = 'rc-badge' + (cnt === 0 ? ' rc-0' : (cnt === 1 ? ' rc-1' : ' rc-n'));
-        html2 = '<span class="' + bcls + '" aria-hidden="true">' + cnt + '</span>';
-      }
+        ((drag && drag.moved && drag.source === 'tray' && drag.piece === p) ? ' dragging' : '');
       html += '<button type="button" class="' + cls + '" data-piece="' + p + '" aria-label="' + p + ' 조각' +
-        (selected === p ? ' (선택됨)' : '') + (cnt !== null ? (' · 남은 자리 ' + cnt) : '') + '">' +
-        pieceMarkup(p, or.cells, or.w, or.h, tcs, { gloss: true }) + html2 + '</button>';
+        (selected === p ? ' (선택됨)' : '') + '">' +
+        pieceMarkup(p, or.cells, or.w, or.h, tcs, { gloss: true }) + '</button>';
     });
     trayInner.innerHTML = html;
   }
@@ -586,8 +577,8 @@
     boardHoles.innerHTML = html;
   }
 
-  /* v13: 후보 tcs 로 트레이를 그려 보고 — 슬롯 상자가 트레이 내용 영역(패딩 제외) 안에, 배지가 트레이 안에 다 들어가는지
-   * (scrollHeight 반올림으로 1px 넘치는 경우까지 실제 사각형으로 정확히 판정) */
+  /* v13→v14: tcs 로 트레이를 그려 보고 — 슬롯 상자가 트레이 내용 영역(패딩 제외) 안에 다 들어가는지
+   * 실제 사각형으로 정확히 판정 (scrollHeight 반올림으로 1px 넘치는 경우까지). v14: 자릿수 배지가 없어져 슬롯만 본다. */
   function trayFitsAt(t) {
     tcs = t;
     screenGame.style.setProperty('--tcs', tcs + 'px');
@@ -602,11 +593,6 @@
     for (i = 0; i < slots.length; i++) {
       sr = slots[i].getBoundingClientRect();
       if (sr.left < l + 0.5 || sr.right > r - 0.5 || sr.top < tp + 0.5 || sr.bottom > bt - 0.5) return false;
-    }
-    var badges = trayInner.querySelectorAll('.rc-badge'), br;
-    for (i = 0; i < badges.length; i++) {
-      br = badges[i].getBoundingClientRect();
-      if (br.left < tr.left + 1 || br.right > tr.right - 1 || br.top < tr.top + 1 || br.bottom > tr.bottom - 1) return false;
     }
     return true;
   }
@@ -698,7 +684,7 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 13,
+      version: 14,
       screen: screen,
       boardId: boardId,
       boardLabel: B ? B.label : '',
@@ -753,7 +739,6 @@
       hintPiece: hintPiece,
       helpers: {
         candidates: helpState.candidates,
-        counts: helpState.counts,
         solveUnlimited: true,
         solveStatus: (solveState.result && puzzle && solveState.result.sig === helperSignature()) ? solveState.result.status : null
       },
@@ -856,7 +841,7 @@
     puzzle = null; level = 1; puzzleId = 0;
     placements = {}; trayO = {}; selected = null; undoStack = []; hintPiece = null; hintsUsed = 0; cleared = false;
     solveState = { key: null, result: null };
-    helpCache = { sig: '', conn: null, counts: null };
+    helpCache = { sig: '', conn: null };
     hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
     showScreen('levels');
     syncBoardUi();
@@ -988,7 +973,7 @@
     popPiece = null;
     drag = null;
     solveState = { key: puzzle.key, result: null };
-    helpCache = { sig: '', conn: null, counts: null };
+    helpCache = { sig: '', conn: null };
     if (swipe) cancelSwipe();
     dragLayer.hidden = true; dragLayer.innerHTML = '';
     board.classList.remove('clearing');
@@ -1870,7 +1855,7 @@
     updateSheetState();
   }
 
-  /* ── v11/v12 보조기능 — 후보 · 자릿수 · 풀 수 있나?(무제한) · 정답 1개 ── */
+  /* ── v11/v12/v14 보조기능 — 후보 · 풀 수 있나?(무제한) · 정답 1개 ── */
   function helperSignature() {
     if (!puzzle) return '';
     var parts = [];
@@ -1883,9 +1868,8 @@
   /* 현재 판의 분석 결과 캐시 — 배치가 바뀌면(시그니처 변경) 다시 계산 */
   function ensureHelperCache() {
     var sig = helperSignature();
-    if (helpCache.sig !== sig) { helpCache.sig = sig; helpCache.conn = null; helpCache.counts = null; }
+    if (helpCache.sig !== sig) { helpCache.sig = sig; helpCache.conn = null; }
     if (helpState.candidates && !helpCache.conn) helpCache.conn = E.connectionCandidates(puzzle, placements);
-    if (helpState.counts && !helpCache.counts) helpCache.counts = E.piecePlacementCounts(puzzle, placements);
     return helpCache;
   }
   function helperCellStyle(cell) {
@@ -1919,7 +1903,6 @@
   }
   function updateHelperControls() {
     if (btnHelpCand) btnHelpCand.setAttribute('aria-pressed', helpState.candidates ? 'true' : 'false');
-    if (btnHelpCounts) btnHelpCounts.setAttribute('aria-pressed', helpState.counts ? 'true' : 'false');
     var sig = helperSignature();
     var resultActive = !!(solveState.result && puzzle && solveState.result.sig === sig);
     if (btnHelpSolve) {
@@ -1931,7 +1914,6 @@
     if (resultActive) msgs.push(solveState.result.text);
     var cache = helpCache, fl = 0;
     if (helpState.candidates && cache.conn) fl = Math.max(fl, cache.conn.floating.length);
-    if (helpState.counts && cache.counts) fl = Math.max(fl, cache.counts.floating.length);
     if (fl > 0) msgs.push('겹쳐 놓은 조각 ' + fl + '개는 계산에서 뺐어요');
     var prevHidden = helperStatus ? helperStatus.hidden : true;
     if (helperStatus) { helperStatus.textContent = msgs.join(' · '); helperStatus.hidden = !msgs.length; }
@@ -1999,9 +1981,8 @@
   btnRemove.addEventListener('click', doRemove);
   btnUndo.addEventListener('click', doUndo);
   btnHint.addEventListener('click', doHint);
-  /* v11 보조기능 버튼 (v12: 후보 · 자릿수 · 풀 수 있나? · 정답 1개) */
+  /* v11 보조기능 버튼 (v14: 후보 · 풀 수 있나? · 정답 1개 3버튼) */
   if (btnHelpCand) btnHelpCand.addEventListener('click', function () { toggleHelper('candidates'); });
-  if (btnHelpCounts) btnHelpCounts.addEventListener('click', function () { toggleHelper('counts'); });
   if (btnHelpSolve) btnHelpSolve.addEventListener('click', runSolvableCheck);
 
   /* v7: 클리어 화면의 '다음 퍼즐' — 방금 클리어해서 자동 전진된 nextPuzzleIds[level] 의 새 퍼즐을 바로 연다.
@@ -2083,7 +2064,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 13,
+    version: 14,
     getState: getState,
     getBoardId: function () { return boardId; },
     switchBoard: switchBoard,
@@ -2097,10 +2078,10 @@
     boardCellFromPoint: boardCellFromPoint,
     pickPieceAtCell: function (col, row) { return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, col, row); },
     helperAnalysis: function () {
-      return { conn: E.connectionCandidates(puzzle, placements), counts: E.piecePlacementCounts(puzzle, placements) };
+      return { conn: E.connectionCandidates(puzzle, placements) };
     },
     canSolveNow: function (opts) { return E.canSolve(puzzle, placements, opts); },
-    getHelpers: function () { return { candidates: helpState.candidates, counts: helpState.counts, solveUnlimited: true }; }
+    getHelpers: function () { return { candidates: helpState.candidates, solveUnlimited: true }; }
   };
 
   /* ── 초기화 ──────────────────────────────────────────── */
