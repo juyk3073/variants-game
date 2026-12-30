@@ -233,6 +233,7 @@
   var cs = 56, tcs = 15;     // 보드 칸 px · 트레이 칸 px
   /* v12: 트레이(아래 보관 영역) — 슬롯 전체를 터치 인식 범위로 넓히고, 트레이 영역·남은 조각 수에 맞춰 큼직하게 스케일 */
   var TRAY_MAX_RATIO = 0.9;       // 트레이 칸(tcs) 상한 = 보드 한 칸(cs) × 0.9
+  var TRAY_MIN_RATIO = 0.34;      // 보드를 이만큼 줄여서라도 트레이 조각이 보드 칸의 34% 이상은 되게
   var TRAY_MIN_TCS = 12;          // 이보다 작아지면 보드 칸을 줄여 트레이 공간을 더 준다
   var TRAY_SLOT_GRAB_GAP = 18;    // 슬롯 바로 바깥(트레이 빈틈)을 눌러도 이 거리(px) 안이면 가장 가까운 슬롯을 잡는다
   var snapEl = null;
@@ -588,7 +589,7 @@
     tcs = t;
     screenGame.style.setProperty('--tcs', tcs + 'px');
     renderTray();
-    return trayInner.scrollHeight <= tray.clientHeight + 1 && trayInner.scrollWidth <= tray.clientWidth + 1;
+    return trayInner.scrollHeight <= tray.clientHeight && trayInner.scrollWidth <= tray.clientWidth;
   }
   /* v12: 남은 조각 모양·개수와 트레이 영역(보드별로 다름)에 맞는 가장 큰 트레이 칸 tcs 를 고른다.
    * 상한은 보드 한 칸의 0.9배(cs × TRAY_MAX_RATIO), 맞을 때까지 이분 탐색으로 줄인다. */
@@ -612,7 +613,7 @@
     if (prev !== tcs) screenGame.style.setProperty('--tcs', tcs + 'px');
   }
   /* 화면에 맞게 보드 칸 크기(cs)와 트레이 칸 크기(tcs)를 정한다.
-   * v12: 보드를 줄여서라도 트레이에 적어도 보드 칸의 27%(최소 TRAY_MIN_TCS) 크기 조각이 들어가게 하고,
+   * v12: 보드를 줄여서라도 트레이에 적어도 보드 칸의 34%(최소 TRAY_MIN_TCS) 크기 조각이 들어가게 하고,
    *      그 다음 그 트레이 공간에 맞는 가장 큰 tcs 를 고른다(남은 조각이 적을수록·트레이가 넓을수록 커진다). */
   function fitLayout() {
     if (!puzzle || screen !== 'game') return;
@@ -621,7 +622,7 @@
     cs = Math.max(24, maxCs);
     for (var iter = 0; iter < 46; iter++) {
       applyBoardSize();
-      if (trayFitsAt(Math.max(TRAY_MIN_TCS, Math.round(cs * 0.27)))) break;
+      if (trayFitsAt(Math.max(TRAY_MIN_TCS, Math.round(cs * TRAY_MIN_RATIO)))) break;
       if (cs <= 26) break;
       cs -= 1;
     }
