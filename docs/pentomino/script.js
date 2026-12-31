@@ -1,4 +1,15 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v17)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v18)
+ *  · v18 보석(💎) · 상점 · 퀘스트 · `후보` 30초 타이머 — 3보드 공통 저장 `pentomino.quests.v1` (보드별 저장 키는 그대로):
+ *      { gems(초기 1000), wallet{candidates:100, solve:100, hint:100}, ad{day, count}, daily{day, progress, claimed},
+ *        monthly{month, progress, claimed}, ach{claimed} }. 설정 상수(AD_REWARD_GEMS · AD_DAILY_LIMIT · AD_SECONDS ·
+ *      HINT_PRICES · CANDIDATE_SECONDS)는 상단에 모아 둠.
+ *      보조 3버튼은 보유량 1개씩 차감: 후보 = 30초 카운트다운(자동 OFF · 수동 OFF 환불 없음), 풀 수 있나? = E.canSolve
+ *      (timeout 미차감), 정답 1개 = solveFromCurrent(unsolvable 미차감). 0개면 흐림 처리 + 상점 안내 토스트.
+ *      상점 시트: 💎 보유량 · 광고 보고 💎 +20 (하루 5회 · 3초 모의 광고 모달) · 힌트 구매(후보 10 · 풀 수 있나? 20 · 정답 1개 40).
+ *      퀘스트 시트: 일간 2 (Lv.4 이상 💎+5 · Lv.7 이상 💎+10) · 월간 3 (Lv.7 이상 5회 💎+20 · Lv.10 이상 3회 💎+40 ·
+ *      노힌트 Lv.7 이상 3회 💎+40) · 업적 6 (첫 클리어 10 · 3보드 클리어 20 · Lv.10 첫 클리어 40 · Lv.12 수집 1/10/50 → 40/40/80).
+ *      업적은 기존 보드별 저장 진행으로 자동 인식 · 받기를 눌러야 gems 증가 · 날짜/월 바뀌면 일간·월간·광고 초기화.
+ *      레벨 화면: 💎 배지 · 퀘스트(미수령 빨간 점) · 상점 버튼 / 게임 메뉴(…): 퀘스트 · 상점 행 / getState·version 18.
  *  · v17 Lv.1 튜토리얼 배너 이전/다음 — '이전' 버튼(tutPrev)으로 한 단계 뒤로(1단계에서는 비활성),
  *      '다음' 버튼(tutNext)으로 한 단계 앞으로(4단계에서는 비활성 — 다음으로 배너가 닫히지 않고 × 로만 닫힘).
  *      단계 이동 시 문구·도트·카운트 즉시 갱신 · 튕김 힌트(tutHint) 숨김 · 실제 조작 자동 진행은 그대로.
@@ -104,6 +115,33 @@
   ];
   var TUT_DONE_STEP = TUT_STEPS.length;   // 4 — 클리어(튜토리얼 완료)
 
+  /* ── v18 보석 · 상점 · 퀘스트 설정 (숫자만 바꾸면 밸런스 조정) ─────────── */
+  var QUEST_KEY = 'pentomino.quests.v1';      // 3보드 공통 저장 키 — 보드별 저장 키(pentomino.save.v1*)는 그대로
+  var AD_REWARD_GEMS = 20;                    // 광고 1회 보상 💎 (테스트용 20 · 추후 5로 줄일 예정)
+  var AD_DAILY_LIMIT = 5;                     // 하루 광고 최대 횟수
+  var AD_SECONDS = 3;                         // 모의 광고 재생 시간(초)
+  var HINT_PRICES = { candidates: 10, solve: 20, hint: 40 };   // 힌트 1개당 가격(💎)
+  var CANDIDATE_SECONDS = 30;                 // 후보 힌트 유지 시간(초)
+  var HINT_KINDS = ['candidates', 'solve', 'hint'];
+  var HINT_LABELS = { candidates: '후보', solve: '풀 수 있나?', hint: '정답 1개' };
+  var QUEST_INITIAL_GEMS = 1000;              // 테스트용 초기 보석
+  var QUEST_INITIAL_WALLET = { candidates: 100, solve: 100, hint: 100 };   // 테스트용 초기 보유량
+  var QUEST_DEFS = [
+    { id: 'daily_lv4', group: 'daily', title: 'Lv.4 이상 1회 클리어', target: 1, reward: 5 },
+    { id: 'daily_lv7', group: 'daily', title: 'Lv.7 이상 1회 클리어', target: 1, reward: 10 },
+    { id: 'monthly_lv7_5', group: 'monthly', title: 'Lv.7 이상 5회 클리어', target: 5, reward: 20 },
+    { id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어', target: 3, reward: 40 },
+    { id: 'monthly_nohint_lv7_3', group: 'monthly', title: '노힌트 Lv.7 이상 3회 클리어', target: 3, reward: 40 },
+    { id: 'ach_first_clear', group: 'ach', title: '첫 클리어', target: 1, reward: 10 },
+    { id: 'ach_all_boards', group: 'ach', title: '3개 보드 모두 1회 이상 클리어', target: 3, reward: 20 },
+    { id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어', target: 1, reward: 40 },
+    { id: 'ach_lv12_1', group: 'ach', title: 'Lv.12 고유 해답 1개 수집', target: 1, reward: 40 },
+    { id: 'ach_lv12_10', group: 'ach', title: 'Lv.12 고유 해답 10개 수집', target: 10, reward: 40 },
+    { id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 }
+  ];
+  var QUEST_GROUPS = ['daily', 'monthly', 'ach']; 
+  var QUEST_GROUP_LABELS = { daily: '일간', monthly: '월간', ach: '업적' };
+
   var PIECE_COLORS = {
     F: '#d2536b', I: '#e08a3c', L: '#e3bd45', N: '#9aa83f', P: '#57a05f', T: '#3fa4a0',
     U: '#3f7fd0', V: '#6a64c8', W: '#9a62c0', X: '#cf5fa6', Y: '#a5653f', Z: '#4c87a8'
@@ -140,6 +178,15 @@
   /* v11 보조기능 DOM (v14: 후보 · 풀 수 있나? · 정답 1개 3개 — 자릿수 삭제) */
   var helperLayer = $('helperLayer'), helperStatus = $('helperStatus');
   var btnHelpCand = $('btnHelpCand'), btnHelpSolve = $('btnHelpSolve');
+  /* v18 보석 · 상점 · 퀘스트 DOM */
+  var levelsGemsNum = $('levelsGemsNum'), levelsQuests = $('levelsQuests'), levelsQuestBadge = $('levelsQuestBadge'), levelsStore = $('levelsStore');
+  var menuQuests = $('menuQuests'), menuQuestBadge = $('menuQuestBadge'), menuStore = $('menuStore');
+  var storeSheet = $('storeSheet'), storeClose = $('storeClose'), storeCloseBtn = $('storeCloseBtn'), storeGems = $('storeGems'), storeWallet = $('storeWallet');
+  var btnWatchAd = $('btnWatchAd'), adCount = $('adCount');
+  var buyBtns = Array.prototype.slice.call(document.querySelectorAll('.buy-btn'));
+  var questSheet = $('questSheet'), questClose = $('questClose'), questCloseBtn = $('questCloseBtn'), questList = $('questList'), questTabs = $('questTabs'), questGems = $('questGems');
+  var qtabBadges = { daily: $('qtabDailyBadge'), monthly: $('qtabMonthlyBadge'), ach: $('qtabAchBadge') };
+  var adModal = $('adModal'), adLine = $('adLine'), adCountdown = $('adCountdown');
 
   /* ── 색 밝기 → 어두운 글자 여부 ──────────────────────── */
   function relLum(hex) {
@@ -154,10 +201,11 @@
   /* v5 저장 형식: clearedCounts[level] 누적 클리어 횟수 + lv12Solutions[60글자 정규화 키] (Lv.12 컬렉션, 순서 = 찾은 순서).
    * v7: lv12Meta[key] = { n: 발견 순서(1부터), date: 'YYYY-MM-DD' } — lv12Solutions 만 있는 예전 저장도 그대로 읽는다(날짜 '').
    * 예전 v1 의 cleared[level]=true 는 clearedCounts[level]=1 로 옮겨 준다(기존 기록 호환). */
-  function loadSave() {
+  function loadSave(key) {
+    key = key || activeSaveKey;
     var s = { v: 3, cleared: {}, clearedCounts: {}, best: {}, puzzleIds: {}, nextPuzzleIds: {}, lv12Solutions: [], lv12Meta: {} };
     try {
-      var raw = window.localStorage && window.localStorage.getItem(activeSaveKey);
+      var raw = window.localStorage && window.localStorage.getItem(key);
       if (raw) {
         var o = JSON.parse(raw);
         if (o && typeof o === 'object') {
@@ -228,8 +276,177 @@
   function progressCountOf(lv) { return lv === 12 ? lv12Count() : clearedCountOf(lv); }
   function starsOf(lv) { return E.starsForLevel(lv, progressCountOf(lv)); }
 
+  /* ── v18 보석 · 상점 · 퀘스트 저장 (3보드 공통 · pentomino.quests.v1) ────
+   *  daily  : { day:'YYYY-MM-DD', progress:{daily_lv4,daily_lv7}, claimed:{} }  (매일 0시 초기화)
+   *  monthly: { month:'YYYY-MM', progress:{monthly_lv7_5,monthly_lv10_3,monthly_nohint_lv7_3}, claimed:{} } (매월 1일 초기화)
+   *  ach    : { claimed:{} }  — 업적 달성 여부는 기존 보드별 저장(클리어 보드 수 · 최고 클리어 레벨 · Lv.12 수집 수)으로 매번 계산
+   *  ad     : { day, count }  — 하루 최대 AD_DAILY_LIMIT 회   ·   보상은 전부 gems 로 통일 */
+  function freshQuestState() {
+    var d = todayISO();
+    return {
+      gems: QUEST_INITIAL_GEMS,
+      wallet: { candidates: QUEST_INITIAL_WALLET.candidates, solve: QUEST_INITIAL_WALLET.solve, hint: QUEST_INITIAL_WALLET.hint },
+      ad: { day: d, count: 0 },
+      daily: { day: d, progress: { daily_lv4: 0, daily_lv7: 0 }, claimed: {} },
+      monthly: { month: d.slice(0, 7), progress: { monthly_lv7_5: 0, monthly_lv10_3: 0, monthly_nohint_lv7_3: 0 }, claimed: {} },
+      ach: { claimed: {} }
+    };
+  }
+  function questCount(v, max) {
+    var n = Math.floor(Number(v));
+    if (!isFinite(n) || n < 0) n = 0;
+    if (max !== undefined && n > max) n = max;
+    return n;
+  }
+  function questDefsIn(group) { return QUEST_DEFS.filter(function (q) { return q.group === group; }); }
+  function loadQuestState() {
+    var d = freshQuestState();
+    try {
+      var raw = window.localStorage && window.localStorage.getItem(QUEST_KEY);
+      if (!raw) return d;
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object') return d;
+      if (o.gems !== undefined && o.gems !== null) d.gems = questCount(o.gems, 999999999);
+      if (o.wallet && typeof o.wallet === 'object') HINT_KINDS.forEach(function (k) { if (o.wallet[k] !== undefined && o.wallet[k] !== null) d.wallet[k] = questCount(o.wallet[k], 999999); });
+      if (o.ad && typeof o.ad === 'object') {
+        if (typeof o.ad.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.ad.day)) d.ad.day = o.ad.day;
+        d.ad.count = questCount(o.ad.count, AD_DAILY_LIMIT);
+      }
+      if (o.daily && typeof o.daily === 'object' && typeof o.daily.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.daily.day)) {
+        d.daily.day = o.daily.day;
+        var dp = o.daily.progress || {}, dc = o.daily.claimed || {};
+        questDefsIn('daily').forEach(function (q) {
+          d.daily.progress[q.id] = questCount(dp[q.id], q.target);
+          if (dc[q.id]) d.daily.claimed[q.id] = 1;
+        });
+      }
+      if (o.monthly && typeof o.monthly === 'object' && typeof o.monthly.month === 'string' && /^\d{4}-\d{2}$/.test(o.monthly.month)) {
+        d.monthly.month = o.monthly.month;
+        var mp = o.monthly.progress || {}, mc = o.monthly.claimed || {};
+        questDefsIn('monthly').forEach(function (q) {
+          d.monthly.progress[q.id] = questCount(mp[q.id], q.target);
+          if (mc[q.id]) d.monthly.claimed[q.id] = 1;
+        });
+      }
+      if (o.ach && typeof o.ach === 'object' && o.ach.claimed && typeof o.ach.claimed === 'object') {
+        questDefsIn('ach').forEach(function (q) { if (o.ach.claimed[q.id]) d.ach.claimed[q.id] = 1; });
+      }
+    } catch (e) {}
+    return d;
+  }
+  function writeQuestState() {
+    try { window.localStorage.setItem(QUEST_KEY, JSON.stringify(quests)); } catch (e) {}
+  }
+  /* 날짜(YYYY-MM-DD) · 월(YYYY-MM)이 바뀌면 일간 · 월간 · 광고 횟수를 초기화한다 (업적은 영구) */
+  function rolloverQuestState() {
+    var d = todayISO(), m = d.slice(0, 7), changed = false;
+    if (quests.daily.day !== d) { quests.daily = { day: d, progress: { daily_lv4: 0, daily_lv7: 0 }, claimed: {} }; changed = true; }
+    if (quests.monthly.month !== m) { quests.monthly = { month: m, progress: { monthly_lv7_5: 0, monthly_lv10_3: 0, monthly_nohint_lv7_3: 0 }, claimed: {} }; changed = true; }
+    if (quests.ad.day !== d) { quests.ad = { day: d, count: 0 }; changed = true; }
+    if (changed) writeQuestState();
+    return changed;
+  }
+  /* 보드 3개의 기존 저장을 읽어 업적 달성 여부를 판단한다 (3보드 공통 업적 · 영구 1회성) */
+  function boardSummaryAll() {
+    var ids = ['6x10', '5x12', '8x8h'], totalClears = 0, boardsCleared = 0, maxLevelCleared = 0, lv12Collected = 0;
+    ids.forEach(function (id) {
+      var s = (id === boardId) ? save : loadSave(saveKeyFor(id));
+      var any = 0;
+      for (var lv in s.clearedCounts) {
+        if (!Object.prototype.hasOwnProperty.call(s.clearedCounts, lv)) continue;
+        var c = s.clearedCounts[lv] || 0;
+        totalClears += c; any += c;
+        var ln = parseInt(lv, 10);
+        if (ln > maxLevelCleared) maxLevelCleared = ln;
+      }
+      if (any > 0) boardsCleared++;
+      lv12Collected += (s.lv12Solutions ? s.lv12Solutions.length : 0);
+    });
+    return { totalClears: totalClears, boardsCleared: boardsCleared, maxLevelCleared: maxLevelCleared, lv12Collected: lv12Collected };
+  }
+  function achAchieved() {
+    var s = boardSummaryAll();
+    return {
+      ach_first_clear: s.totalClears >= 1,
+      ach_all_boards: s.boardsCleared >= 3,
+      ach_lv10_clear: s.maxLevelCleared >= 10,
+      ach_lv12_1: s.lv12Collected >= 1,
+      ach_lv12_10: s.lv12Collected >= 10,
+      ach_lv12_50: s.lv12Collected >= 50
+    };
+  }
+  function questById(id) {
+    for (var i = 0; i < QUEST_DEFS.length; i++) if (QUEST_DEFS[i].id === id) return QUEST_DEFS[i];
+    return null;
+  }
+  function questProgress(q) {
+    if (q.group === 'ach') return achAchieved()[q.id] ? q.target : 0;
+    var bucket = q.group === 'daily' ? quests.daily : quests.monthly;
+    return Math.max(0, Math.min(q.target, Number(bucket.progress[q.id]) || 0));
+  }
+  function questClaimed(q) {
+    if (q.group === 'ach') return !!quests.ach.claimed[q.id];
+    var bucket = q.group === 'daily' ? quests.daily : quests.monthly;
+    return !!bucket.claimed[q.id];
+  }
+  function questStatus(q) {
+    if (questClaimed(q)) return 'claimed';
+    return questProgress(q) >= q.target ? 'ready' : 'active';
+  }
+  function claimableCount(group) {
+    var n = 0;
+    QUEST_DEFS.forEach(function (q) {
+      if (group && q.group !== group) return;
+      if (questStatus(q) === 'ready') n++;
+    });
+    return n;
+  }
+  function recordQuestClear(lv, noHint) {
+    rolloverQuestState();
+    if (lv >= 4) quests.daily.progress.daily_lv4 = Math.min(1, (quests.daily.progress.daily_lv4 || 0) + 1);
+    if (lv >= 7) quests.daily.progress.daily_lv7 = Math.min(1, (quests.daily.progress.daily_lv7 || 0) + 1);
+    if (lv >= 7) quests.monthly.progress.monthly_lv7_5 = Math.min(5, (quests.monthly.progress.monthly_lv7_5 || 0) + 1);
+    if (lv >= 10) quests.monthly.progress.monthly_lv10_3 = Math.min(3, (quests.monthly.progress.monthly_lv10_3 || 0) + 1);
+    if (lv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3 = Math.min(3, (quests.monthly.progress.monthly_nohint_lv7_3 || 0) + 1);
+    writeQuestState();
+  }
+  function claimQuest(id) {
+    var q = questById(id);
+    if (!q) return false;
+    rolloverQuestState();
+    if (questStatus(q) !== 'ready') return false;
+    if (q.group === 'ach') quests.ach.claimed[id] = 1;
+    else if (q.group === 'daily') quests.daily.claimed[id] = 1;
+    else quests.monthly.claimed[id] = 1;
+    quests.gems = questCount(quests.gems + q.reward, 999999999);
+    writeQuestState();
+    Snd.play('star');
+    toast('💎 +' + q.reward + ' 받았어요');
+    updateQuestUi();
+    emitState();
+    return true;
+  }
+  function questsSnapshot() {
+    var items = QUEST_DEFS.map(function (q) {
+      return { id: q.id, group: q.group, title: q.title, target: q.target, reward: q.reward, progress: questProgress(q), status: questStatus(q) };
+    });
+    return {
+      gems: quests.gems,
+      wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
+      ad: { day: quests.ad.day, count: quests.ad.count, limit: AD_DAILY_LIMIT, reward: AD_REWARD_GEMS },
+      daily: { day: quests.daily.day, progress: shallowCopy(quests.daily.progress), claimed: shallowCopy(quests.daily.claimed) },
+      monthly: { month: quests.monthly.month, progress: shallowCopy(quests.monthly.progress), claimed: shallowCopy(quests.monthly.claimed) },
+      ach: { claimed: shallowCopy(quests.ach.claimed), achieved: achAchieved() },
+      claimable: claimableCount(),
+      items: items
+    };
+  }
+
   /* ── 상태 ─────────────────────────────────────────────── */
   var save = loadSave();
+  var quests = loadQuestState();
+  rolloverQuestState();
+  writeQuestState();
   var screen = 'levels';
   var puzzle = null;
   var level = 1, puzzleId = 0;
@@ -241,6 +458,12 @@
   var hintsUsed = 0;
   /* v16: 정답 1개 캐시 — 현재 배치(helperSignature) 기준 해답 { sig, status, solution } */
   var hintSolution = { sig: '', status: null, solution: null };
+  /* v18: 이 판에서 보조기능을 한 번이라도 썼는지 (노힌트 월간 퀘스트 판정) */
+  var helperUsedThisPuzzle = false;
+  /* v18: 후보 30초 타이머 · 모의 광고 타이머 · 퀘스트 탭 */
+  var candEndAt = 0, candTimerId = 0, candRemain = 0;
+  var adEndAt = 0, adTimerId = 0;
+  var questTab = 'daily';
   var cleared = false;
   var sheetOpen = false;
   var popPiece = null;
@@ -743,8 +966,12 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 17,
+      version: 18,
       screen: screen,
+      gems: quests.gems,
+      wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
+      ad: { day: quests.ad.day, count: quests.ad.count, limit: AD_DAILY_LIMIT, reward: AD_REWARD_GEMS },
+      quests: questsSnapshot(),
       boardId: boardId,
       boardLabel: B ? B.label : '',
       boardCols: E.COLS,
@@ -798,8 +1025,10 @@
       hintPiece: hintPiece,
       helpers: {
         candidates: helpState.candidates,
-        solveUnlimited: true,
-        solveStatus: (solveState.result && puzzle && solveState.result.sig === helperSignature()) ? solveState.result.status : null
+        candidatesRemaining: candRemaining(),
+        candidatesSeconds: CANDIDATE_SECONDS,
+        solveStatus: (solveState.result && puzzle && solveState.result.sig === helperSignature()) ? solveState.result.status : null,
+        usedThisPuzzle: helperUsedThisPuzzle
       },
       cleared: cleared
     };
@@ -899,13 +1128,16 @@
     save = loadSave();
     puzzle = null; level = 1; puzzleId = 0;
     placements = {}; trayO = {}; selected = null; undoStack = []; hintPiece = null; hintsUsed = 0; cleared = false;
+    stopCandidateHint(false, true);
+    helperUsedThisPuzzle = false;
     invalidateHintSolution();
     solveState = { key: null, result: null };
     helpCache = { sig: '', conn: null };
-    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
+    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay(); hideStore(); hideQuests(); hideAdModal();
     showScreen('levels');
     syncBoardUi();
     updateBoardUrl();
+    updateQuestUi();
     Snd.play('select');
     emitState();
   }
@@ -998,6 +1230,7 @@
         '</button>';
     }
     levelGrid.innerHTML = html;
+    updateQuestUi();
   }
 
   /* ── 레벨 시작 · 퍼즐 로드 ───────────────────────────── */
@@ -1022,6 +1255,8 @@
   }
 
   function loadPuzzle() {
+    stopCandidateHint(false, true);
+    helperUsedThisPuzzle = false;
     puzzle = E.generatePuzzle(level, puzzleId, SOL);
     placements = {};
     trayO = E.initialTrayOrients(puzzle);
@@ -1049,6 +1284,8 @@
 
   function doReset() {
     if (!puzzle) return;
+    stopCandidateHint(false, true);
+    helperUsedThisPuzzle = false;
     placements = {};
     trayO = E.initialTrayOrients(puzzle);
     selected = null;
@@ -1072,7 +1309,8 @@
 
   function goLevels() {
     timerReset();
-    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
+    stopCandidateHint(false, true);
+    hideMenu(); hideHelp(); hideCollection(); hideClearOverlay(); hideStore(); hideQuests();
     if (drag) { cancelDrag(); }
     if (swipe) cancelSwipe();
     cleared = false;
@@ -1080,9 +1318,10 @@
     emitState();
   }
 
-  /* ── 시트(메뉴·도움말·컬렉션) ───────────────────────────── */
+  /* ── 시트(메뉴·도움말·컬렉션·상점·퀘스트) ─────────────────── */
   function updateSheetState() {
-    sheetOpen = !menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden || !collectionDetail.hidden;
+    sheetOpen = !menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden || !collectionDetail.hidden ||
+      !storeSheet.hidden || !questSheet.hidden || !adModal.hidden;
     syncTimer();
   }
   function openMenu() {
@@ -1095,6 +1334,168 @@
   function hideMenu() { if (!menuSheet.hidden) { menuSheet.hidden = true; updateSheetState(); } }
   function openHelp() { helpSheet.hidden = false; updateSheetState(); }
   function hideHelp() { if (!helpSheet.hidden) { helpSheet.hidden = true; updateSheetState(); } }
+
+  /* ── v18 보석 · 상점 · 퀘스트 UI ─────────────────────────── */
+  function fmtGems(n) { return Number(n).toLocaleString('en-US'); }
+  function ownedText() {
+    return '후보 ' + quests.wallet.candidates + ' · 풀 수 있나? ' + quests.wallet.solve + ' · 정답 1개 ' + quests.wallet.hint;
+  }
+  /* 보석 배지 · 퀘스트 빨간 점 · 열려 있는 상점/퀘스트 시트 · 보조 버튼 라벨을 한 번에 갱신 */
+  function updateQuestUi() {
+    rolloverQuestState();
+    if (levelsGemsNum) levelsGemsNum.textContent = fmtGems(quests.gems);
+    var total = claimableCount();
+    if (levelsQuestBadge) levelsQuestBadge.hidden = total <= 0;
+    if (menuQuestBadge) menuQuestBadge.hidden = total <= 0;
+    QUEST_GROUPS.forEach(function (g) {
+      var b = qtabBadges[g];
+      if (b) b.hidden = claimableCount(g) <= 0;
+    });
+    if (questGems) questGems.textContent = '💎 ' + fmtGems(quests.gems);
+    if (storeSheet && !storeSheet.hidden) renderStore();
+    if (questSheet && !questSheet.hidden) renderQuestList();
+    updateHelperControls();
+  }
+  function renderStore() {
+    if (storeGems) storeGems.textContent = '💎 ' + fmtGems(quests.gems);
+    if (storeWallet) storeWallet.textContent = ownedText();
+    var used = Math.max(0, Math.min(AD_DAILY_LIMIT, quests.ad.count || 0));
+    if (adCount) adCount.textContent = '오늘 ' + used + '/' + AD_DAILY_LIMIT + '회';
+    if (btnWatchAd) {
+      if (used >= AD_DAILY_LIMIT) {
+        btnWatchAd.textContent = '내일 다시 받기';
+        btnWatchAd.setAttribute('aria-disabled', 'true');
+        btnWatchAd.classList.add('is-off');
+      } else {
+        btnWatchAd.textContent = '광고 보고 💎 +' + AD_REWARD_GEMS;
+        btnWatchAd.setAttribute('aria-disabled', 'false');
+        btnWatchAd.classList.remove('is-off');
+      }
+    }
+    buyBtns.forEach(function (btn) {
+      var kind = btn.getAttribute('data-kind');
+      var price = HINT_PRICES[kind];
+      var can = quests.gems >= price;
+      btn.setAttribute('aria-disabled', can ? 'false' : 'true');
+      btn.classList.toggle('is-off', !can);
+      var priceEl = document.getElementById('price-' + kind);
+      if (priceEl) priceEl.textContent = '💎 ' + price;
+      var ownEl = document.getElementById('own-' + kind);
+      if (ownEl) ownEl.textContent = '보유 ' + quests.wallet[kind];
+    });
+  }
+  function openStore() {
+    rolloverQuestState();
+    hideMenu();
+    renderStore();
+    storeSheet.hidden = false;
+    updateSheetState();
+  }
+  function hideStore() {
+    if (!storeSheet || storeSheet.hidden) return;
+    storeSheet.hidden = true;
+    updateSheetState();
+  }
+  /* 힌트 1개 구매 — 보석 부족 시 토스트만 */
+  function buyHint(kind) {
+    var price = HINT_PRICES[kind];
+    if (price === undefined) return;
+    rolloverQuestState();
+    if (quests.gems < price) {
+      Snd.play('invalid');
+      toast('보석이 부족해요');
+      return;
+    }
+    quests.gems -= price;
+    quests.wallet[kind] = questCount((quests.wallet[kind] || 0) + 1, 999999);
+    writeQuestState();
+    Snd.play('select');
+    toast(HINT_LABELS[kind] + ' 1개를 샀어요');
+    updateQuestUi();
+    renderStore();
+    emitState();
+  }
+  /* 모의 광고: AD_SECONDS 초 카운트다운 뒤 자동 지급 */
+  function hideAdModal() {
+    window.clearInterval(adTimerId); adTimerId = 0; adEndAt = 0;
+    if (adModal && !adModal.hidden) adModal.hidden = true;
+  }
+  function startAd() {
+    rolloverQuestState();
+    if ((quests.ad.count || 0) >= AD_DAILY_LIMIT) {
+      toast('오늘은 ' + AD_DAILY_LIMIT + '번 다 받았어요 — 내일 다시 받아요');
+      return;
+    }
+    if (!adModal || !adModal.hidden) return;
+    adEndAt = performance.now() + AD_SECONDS * 1000;
+    if (adLine) adLine.textContent = '테스트 광고 · ' + AD_SECONDS + '초 후 보석 지급';
+    if (adCountdown) adCountdown.textContent = String(AD_SECONDS);
+    adModal.hidden = false;
+    updateSheetState();
+    window.clearInterval(adTimerId);
+    adTimerId = window.setInterval(tickAd, 100);
+  }
+  function tickAd() {
+    var rem = Math.max(0, Math.ceil((adEndAt - performance.now()) / 1000));
+    if (adCountdown && adCountdown.textContent !== String(rem)) adCountdown.textContent = String(rem);
+    if (rem <= 0) finishAd();
+  }
+  function finishAd() {
+    window.clearInterval(adTimerId); adTimerId = 0; adEndAt = 0;
+    if (!adModal || adModal.hidden) return;
+    adModal.hidden = true;
+    quests.ad.day = todayISO();
+    quests.ad.count = Math.min(AD_DAILY_LIMIT, (quests.ad.count || 0) + 1);
+    quests.gems = questCount(quests.gems + AD_REWARD_GEMS, 999999999);
+    writeQuestState();
+    Snd.play('star');
+    toast('광고 보상 💎 +' + AD_REWARD_GEMS + ' 받았어요');
+    updateQuestUi();
+    if (storeSheet && !storeSheet.hidden) renderStore();
+    updateSheetState();
+    emitState();
+  }
+  /* 퀘스트 시트: 일간 / 월간 / 업적 탭 */
+  function openQuests(tab) {
+    rolloverQuestState();
+    hideMenu();
+    questTab = (tab && QUEST_GROUPS.indexOf(tab) >= 0) ? tab : 'daily';
+    renderQuestList();
+    questSheet.hidden = false;
+    updateQuestUi();
+    updateSheetState();
+  }
+  function hideQuests() {
+    if (!questSheet || questSheet.hidden) return;
+    questSheet.hidden = true;
+    updateSheetState();
+  }
+  function renderQuestList() {
+    if (!questList) return;
+    var tabs = questTabs ? questTabs.querySelectorAll('.quest-tab') : [];
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute('data-tab') === questTab;
+      tabs[i].classList.toggle('active', on);
+      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (questGems) questGems.textContent = '💎 ' + fmtGems(quests.gems);
+    var html = '';
+    questDefsIn(questTab).forEach(function (q) {
+      var prog = questProgress(q), st = questStatus(q);
+      var sub = '진행 ' + prog + '/' + q.target + ' · 보상 💎 +' + q.reward;
+      html += '<div class="quest-item ' + st + '" data-quest="' + q.id + '">' +
+        '<div class="qi-main"><div class="qi-title">' + q.title + '</div><div class="qi-sub">' + sub + '</div></div>' +
+        (st === 'ready' ? '<button type="button" class="claim-btn" data-claim="' + q.id + '">받기</button>' :
+          (st === 'claimed' ? '<span class="q-done">받음</span>' : '<span class="q-prog">' + prog + '/' + q.target + '</span>')) +
+        '</div>';
+    });
+    questList.innerHTML = html;
+  }
+  function onQuestListClick(e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-claim]') : null;
+    if (!btn) return;
+    claimQuest(btn.getAttribute('data-claim'));
+  }
 
   /* ── 선택 · 회전 · 뒤집기 — v5 탭(선택 → 재탭 회전) · 스와이프 뒤집기 ───── */
   function recordOf(piece) {
@@ -1302,6 +1703,11 @@
     if (cleared || !puzzle) return;
     var remaining = puzzle.missing.filter(function (p) { return !placements[p]; });
     if (!remaining.length) return;
+    if (quests.wallet.hint <= 0) {
+      Snd.play('invalid');
+      toast('정답 1개 힌트가 없어요 — 상점에서 구매해 보세요');
+      return;
+    }
     var sig = helperSignature();
     /* v16: 지금 배치에서 실제로 완성되는 해답 1개를 구해 캐시한다 (풀 수 있나? 와 같은 엔진·규칙) */
     if (!hintSolution || hintSolution.sig !== sig) {
@@ -1309,6 +1715,7 @@
       hintSolution = { sig: sig, status: res.status, solution: res.solution || null };
     }
     var hs = hintSolution;
+    /* v18: unsolvable 이면 차감 없이 안내, 그 외(solvable · timeout)는 1개 차감 후 표시 */
     if (hs.status === 'unsolvable') {
       hintPiece = null;
       Snd.play('invalid');
@@ -1319,6 +1726,9 @@
       return;
     }
     if (hs.status === 'timeout' || !hs.solution) {
+      quests.wallet.hint -= 1;
+      writeQuestState();
+      helperUsedThisPuzzle = true;
       /* 판이 너무 빈 경우만: 기존처럼 원본 해답 기준으로 보여 준다 */
       var idxT = remaining.indexOf(hintPiece);
       var nextT = remaining[(idxT + 1) % remaining.length];
@@ -1328,6 +1738,7 @@
       renderBoardPieces();
       updateHud();
       toast('판이 너무 비어 있어요 — 원본 해답 기준 표시');
+      updateQuestUi();
       emitState();
       return;
     }
@@ -1336,12 +1747,16 @@
     if (!order.length) { hintPiece = null; renderBoardPieces(); updateHud(); emitState(); return; }
     var idx = order.indexOf(hintPiece);
     var next = order[(idx + 1) % order.length];
+    quests.wallet.hint -= 1;
+    writeQuestState();
+    helperUsedThisPuzzle = true;
     hintPiece = next;
     hintsUsed++;
     Snd.play('hint');
     renderBoardPieces();
     updateHud();
     toast('정답 1개: ' + next + ' 조각 자리');
+    updateQuestUi();
     emitState();
   }
 
@@ -1388,6 +1803,8 @@
     cleared = true;
     selected = null;
     hintPiece = null;
+    var noHintClear = !helperUsedThisPuzzle;   // v18: 이 판에서 보조기능을 한 번도 안 썼나 (노힌트 월간 퀘스트)
+    stopCandidateHint(false, true);
     if (swipe) cancelSwipe();
     tutorialOnClear();   // v7: Lv.1 클리어 → 튜토리얼 완료(배너 숨김)
     renderBoardPieces();
@@ -1419,6 +1836,9 @@
       }
     }
     writeSave();
+    /* v18: 클리어 퀘스트 진행 (일간 · 월간 · 업적 자동 인식) */
+    recordQuestClear(level, noHintClear);
+    updateQuestUi();
     if (isLv12 && lv12New) {
       var regN = save.lv12Solutions.length.toLocaleString('en-US');
       var regTotal = LV12_TOTAL.toLocaleString('en-US');
@@ -1535,7 +1955,8 @@
     if (screen !== 'game' || cleared || !puzzle) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (drag || swipe) return;
-    if (!clearOverlay.hidden || !menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden || !collectionDetail.hidden) return;
+    if (!clearOverlay.hidden || !menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden || !collectionDetail.hidden ||
+      !storeSheet.hidden || !questSheet.hidden || !adModal.hidden) return;
     var t = e.target;
     if (!t || !t.closest) return;
     var slot = t.closest('.tray-slot');
@@ -2015,14 +2436,75 @@
     }
     helperLayer.innerHTML = html;
   }
+  /* ── v18 후보 30초 카운트다운 타이머 ───────────────────── */
+  function candRemaining() {
+    if (!helpState.candidates) return 0;
+    return Math.max(0, Math.ceil((candEndAt - performance.now()) / 1000));
+  }
+  /* 후보 힌트 끄기 — 타이머 정리. manual=true 면 사용자가 직접 껐을 때(환불 없음), silent 면 레벨 이동·리셋·클리어 등 안내 없이 정리 */
+  function stopCandidateHint(manual, silent) {
+    window.clearInterval(candTimerId); candTimerId = 0; candEndAt = 0; candRemain = 0;
+    if (!helpState.candidates) return;
+    helpState.candidates = false;
+    if (!silent) toast(manual ? '후보 힌트를 껐어요' : '후보 30초가 끝났어요');
+    renderTray();
+    refreshHelpers();
+    emitState();
+  }
+  function startCandidateHint() {
+    candEndAt = performance.now() + CANDIDATE_SECONDS * 1000;
+    candRemain = CANDIDATE_SECONDS;
+    helpState.candidates = true;
+    helperUsedThisPuzzle = true;
+    window.clearInterval(candTimerId);
+    candTimerId = window.setInterval(tickCandidateTimer, 200);
+    renderTray();
+    refreshHelpers();
+    emitState();
+  }
+  function tickCandidateTimer() {
+    if (!helpState.candidates) { window.clearInterval(candTimerId); candTimerId = 0; return; }
+    var rem = candRemaining();
+    if (rem <= 0) { stopCandidateHint(false, false); return; }
+    if (rem !== candRemain) { candRemain = rem; updateHelperControls(); }
+  }
+  /* 후보 버튼: 꺼져 있으면 보유량 1개 차감 후 30초 시작 · 켜져 있으면 수동 OFF(환불 없음) */
+  function onCandidatesClick() {
+    if (screen !== 'game' || !puzzle || cleared) return;
+    if (helpState.candidates) { stopCandidateHint(true, false); return; }
+    if (quests.wallet.candidates <= 0) {
+      Snd.play('invalid');
+      toast('후보 힌트가 없어요 — 상점에서 구매해 보세요');
+      return;
+    }
+    quests.wallet.candidates -= 1;
+    writeQuestState();
+    Snd.play('select');
+    startCandidateHint();
+    updateQuestUi();
+    emitState();
+  }
   function updateHelperControls() {
-    if (btnHelpCand) btnHelpCand.setAttribute('aria-pressed', helpState.candidates ? 'true' : 'false');
+    if (btnHelpCand) {
+      btnHelpCand.setAttribute('aria-pressed', helpState.candidates ? 'true' : 'false');
+      /* v18: 꺼져 있으면 보유량(후보 100), 켜져 있으면 남은 초(후보 30s) */
+      btnHelpCand.textContent = helpState.candidates ? ('후보 ' + candRemaining() + 's') : ('후보 ' + quests.wallet.candidates);
+      btnHelpCand.classList.toggle('helper-empty', !helpState.candidates && quests.wallet.candidates <= 0);
+      btnHelpCand.setAttribute('aria-disabled', (!helpState.candidates && quests.wallet.candidates <= 0) ? 'true' : 'false');
+    }
     var sig = helperSignature();
     var resultActive = !!(solveState.result && puzzle && solveState.result.sig === sig);
     if (btnHelpSolve) {
-      btnHelpSolve.textContent = '풀 수 있나?';
+      btnHelpSolve.textContent = '풀 수 있나? ' + quests.wallet.solve;
       btnHelpSolve.setAttribute('aria-pressed', resultActive ? 'true' : 'false');
       btnHelpSolve.disabled = !puzzle || cleared;
+      btnHelpSolve.classList.toggle('helper-empty', quests.wallet.solve <= 0);
+      btnHelpSolve.setAttribute('aria-disabled', quests.wallet.solve <= 0 ? 'true' : 'false');
+    }
+    if (btnHint) {
+      btnHint.textContent = '정답 1개 ' + quests.wallet.hint;
+      btnHint.classList.toggle('helper-empty', quests.wallet.hint <= 0);
+      btnHint.setAttribute('aria-disabled', quests.wallet.hint <= 0 ? 'true' : 'false');
     }
     var msgs = [];
     if (resultActive) msgs.push(solveState.result.text);
@@ -2043,24 +2525,36 @@
     updateHelperControls();
   }
   function toggleHelper(kind) {
-    if (screen !== 'game' || !puzzle) return;
-    helpState[kind] = !helpState[kind];
-    Snd.play('select');
-    renderTray();
-    refreshHelpers();
-    emitState();
+    if (kind !== 'candidates') return;
+    onCandidatesClick();
   }
   function runSolvableCheck() {
     if (screen !== 'game' || !puzzle || cleared) return;
+    if (quests.wallet.solve <= 0) {
+      Snd.play('invalid');
+      toast('풀 수 있나? 힌트가 없어요 — 상점에서 구매해 보세요');
+      return;
+    }
     if (solveState.key !== puzzle.key) { solveState.key = puzzle.key; solveState.result = null; }
-    /* v12: 횟수 제한 없음(무제한) — 누를 때마다 그때 배치로 다시 계산해 결과만 보여 준다 */
+    /* v18: 1개 차감 후 E.canSolve — timeout(판이 너무 비어 답 못 하는 경우)은 미차감 */
     var res = E.canSolve(puzzle, placements, { maxNodes: SOLVE_MAX_NODES });
     var sig = helperSignature();
-    if (res.status === 'timeout') solveState.result = { sig: sig, status: 'timeout', text: '판이 너무 비어 있어요 — 조각을 더 놓고 다시 물어보세요' };
-    else if (res.status === 'solvable') solveState.result = { sig: sig, status: 'solvable', text: '아직 풀 수 있어요 ✓' };
+    if (res.status === 'timeout') {
+      solveState.result = { sig: sig, status: 'timeout', text: '판이 너무 비어 있어요 — 조각을 더 놓고 다시 물어보세요' };
+      Snd.play('select');
+      toast(solveState.result.text);
+      refreshHelpers();
+      emitState();
+      return;
+    }
+    quests.wallet.solve -= 1;
+    writeQuestState();
+    helperUsedThisPuzzle = true;
+    if (res.status === 'solvable') solveState.result = { sig: sig, status: 'solvable', text: '아직 풀 수 있어요 ✓' };
     else solveState.result = { sig: sig, status: 'unsolvable', text: '지금 배치로는 풀 수 없어요 ✕' };
-    Snd.play(res.status === 'solvable' ? 'place' : (res.status === 'unsolvable' ? 'invalid' : 'select'));
+    Snd.play(res.status === 'solvable' ? 'place' : 'invalid');
     toast(solveState.result.text);
+    updateQuestUi();
     refreshHelpers();
     emitState();
   }
@@ -2125,6 +2619,29 @@
   helpClose.addEventListener('click', hideHelp);
   helpSheet.addEventListener('click', function (e) { if (e.target === helpSheet) hideHelp(); });
 
+  /* v18 보석 · 상점 · 퀘스트 배선 */
+  levelsQuests.addEventListener('click', function () { openQuests('daily'); });
+  levelsStore.addEventListener('click', openStore);
+  menuQuests.addEventListener('click', function () { hideMenu(); openQuests('daily'); });
+  menuStore.addEventListener('click', function () { hideMenu(); openStore(); });
+  storeClose.addEventListener('click', hideStore);
+  storeCloseBtn.addEventListener('click', hideStore);
+  storeSheet.addEventListener('click', function (e) { if (e.target === storeSheet) hideStore(); });
+  btnWatchAd.addEventListener('click', startAd);
+  buyBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () { buyHint(btn.getAttribute('data-kind')); });
+  });
+  questClose.addEventListener('click', hideQuests);
+  questCloseBtn.addEventListener('click', hideQuests);
+  questSheet.addEventListener('click', function (e) { if (e.target === questSheet) hideQuests(); });
+  questTabs.addEventListener('click', function (e) {
+    var tab = e.target && e.target.closest ? e.target.closest('.quest-tab') : null;
+    if (!tab) return;
+    questTab = tab.getAttribute('data-tab');
+    renderQuestList();
+  });
+  questList.addEventListener('click', onQuestListClick);
+
   trayInner.addEventListener('click', function (e) {
     if (e.detail !== 0) return; // 키보드(Enter/Space)로 누른 경우만
     var slot = e.target && e.target.closest ? e.target.closest('.tray-slot') : null;
@@ -2158,6 +2675,9 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (!adModal.hidden) return;
+      if (!questSheet.hidden) { hideQuests(); return; }
+      if (!storeSheet.hidden) { hideStore(); return; }
       if (!collectionDetail.hidden) { hideCollectionDetail(); return; }
       if (!collectionSheet.hidden) { hideCollection(); return; }
       if (!helpSheet.hidden) { hideHelp(); return; }
@@ -2168,7 +2688,8 @@
       return;
     }
     if (screen !== 'game' || cleared || !clearOverlay.hidden) return;
-    if (!menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden || !collectionDetail.hidden) return;
+    if (!menuSheet.hidden || !helpSheet.hidden || !collectionSheet.hidden || !collectionDetail.hidden ||
+      !storeSheet.hidden || !questSheet.hidden || !adModal.hidden) return;
     var k = (e.key || '').toLowerCase();
     if (k === 'r') { e.preventDefault(); doRotate(); }
     else if (k === 'f') { e.preventDefault(); doFlip(); }
@@ -2179,8 +2700,11 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 17,
+    version: 18,
     getState: getState,
+    getQuests: function () { return questsSnapshot(); },
+    openStore: openStore,
+    openQuests: openQuests,
     getBoardId: function () { return boardId; },
     switchBoard: switchBoard,
     getPuzzle: function () { return puzzle; },
@@ -2196,7 +2720,7 @@
       return { conn: E.connectionCandidates(puzzle, placements) };
     },
     canSolveNow: function (opts) { return E.canSolve(puzzle, placements, opts); },
-    getHelpers: function () { return { candidates: helpState.candidates, solveUnlimited: true }; }
+    getHelpers: function () { return { candidates: helpState.candidates, candidatesRemaining: candRemaining(), wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint } }; }
   };
 
   /* ── 초기화 ──────────────────────────────────────────── */
@@ -2209,6 +2733,7 @@
     Snd.onChange(renderSoundLabels);
     renderSoundLabels();
     syncBoardUi();
+    updateQuestUi();
     showScreen('levels');
   }
   init();

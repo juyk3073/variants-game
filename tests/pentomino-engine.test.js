@@ -58,6 +58,13 @@
  *    unsolvable 이면 고스트 없이 안내 · timeout 만 puzzle.solution 원본 해답 fallback · 사용자 5×12 Lv.8(P,U,Y · 유일 해답) 검증 ·
  *    트레이 윗부분 잘림 — refitTrayIfNeeded 실패 시 fitLayout 으로 cs 축소(하한 20 · layoutBusy/layoutPending) · .tray safe center + overflow-y auto ·
  *    트레이 슬롯 크기 = 회전 무관 정사각 dim=max(w,h) 고정(.tray-art) · ?v=16 · version 16
+ *  · v18: 보석(💎) · 상점 · 퀘스트 · 후보 30초 타이머 — 3보드 공통 저장 pentomino.quests.v1 (보드별 저장 키 불변 ·
+ *    gems 초기 1000 · wallet 100/100/100 · ad 하루 5회 · daily 2 (Lv.4 이상 💎+5 · Lv.7 이상 💎+10) ·
+ *    monthly 3 (Lv.7 이상 5회 💎+20 · Lv.10 이상 3회 💎+40 · 노힌트 Lv.7 이상 3회 💎+40) · 업적 6 (첫 클리어 10 ·
+ *    3보드 클리어 20 · Lv.10 첫 클리어 40 · Lv.12 수집 1/10/50 → 40/40/80) · 업적은 기존 보드별 저장으로 자동 인식 ·
+ *    상점(광고 보고 💎+20 3초 모의 광고 · 후보 10 · 풀 수 있나? 20 · 정답 1개 40) · 보조 3버튼 보유량 표시·차감 ·
+ *    후보 30초 카운트다운(30s → 0s 자동 OFF + 오버레이 해제 · 수동 OFF 환불 없음) · 레벨 화면 💎 · 퀘스트(빨간 점) · 상점 ·
+ *    메뉴 퀘스트 · 상점 행 · getState.gems/wallet/ad/quests · ?v=18 · version 18
  */
 'use strict';
 
@@ -1765,13 +1772,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=17') >= 0, 'style.css ?v=17');
-ok(html.indexOf('solutions.js?v=17') >= 0, 'solutions.js ?v=17');
-ok(html.indexOf('solutions-5x12.js?v=17') >= 0, 'solutions-5x12.js ?v=17');
-ok(html.indexOf('solutions-8x8h.js?v=17') >= 0, 'solutions-8x8h.js ?v=17');
-ok(html.indexOf('engine.js?v=17') >= 0, 'engine.js ?v=17');
-ok(html.indexOf('sound.js?v=17') >= 0, 'sound.js ?v=17');
-ok(html.indexOf('script.js?v=17') >= 0, 'script.js ?v=17');
+ok(html.indexOf('style.css?v=18') >= 0, 'style.css ?v=18');
+ok(html.indexOf('solutions.js?v=18') >= 0, 'solutions.js ?v=18');
+ok(html.indexOf('solutions-5x12.js?v=18') >= 0, 'solutions-5x12.js ?v=18');
+ok(html.indexOf('solutions-8x8h.js?v=18') >= 0, 'solutions-8x8h.js ?v=18');
+ok(html.indexOf('engine.js?v=18') >= 0, 'engine.js ?v=18');
+ok(html.indexOf('sound.js?v=18') >= 0, 'sound.js ?v=18');
+ok(html.indexOf('script.js?v=18') >= 0, 'script.js ?v=18');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1794,8 +1801,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 17,') >= 0, 'getState version 17');
-ok(js.indexOf('version: 17,') >= 0 && /window\.PentominoGame = \{\s*version: 17,/.test(js), 'window.PentominoGame.version = 17');
+ok(js.indexOf('version: 18,') >= 0, 'getState version 18');
+ok(js.indexOf('version: 18,') >= 0 && /window\.PentominoGame = \{\s*version: 18,/.test(js), 'window.PentominoGame.version = 18');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1974,7 +1981,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 17,/.test(js), 'v17 버전 17');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 18,/.test(js), 'v18 버전 18');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2187,15 +2194,15 @@ ok(html.indexOf('btnHelpCounts') < 0 && html.indexOf('>자릿수</button>') < 0 
   ok(html.indexOf('id="' + id + '"') < 0, 'v12 삭제된 UI #' + id + ' 없음');
 });
 ok(html.indexOf('>흑백</button>') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('>복귀</button>') < 0 && html.indexOf('>지우기</button>') < 0, 'v12 흑백 · 체크포인트 버튼 문구 없음');
-ok(html.indexOf('id="btnHelpCand" aria-pressed="false"') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>자릿수</button>') < 0 && html.indexOf('자리수</button>') < 0, 'v14 보조기능 토글 버튼(후보만)');
-ok(html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('풀 수 있나? (') < 0, 'v12 풀 수 있나? 버튼 (라벨에 (3) 카운터 없음)');
-ok(/id="btnHint"[^>]*>정답 1개<\/button>/.test(html) && html.indexOf('aria-label="정답 1개 보기"') >= 0, 'v12 정답 1개 버튼 (기존 힌트 버튼을 보조 바에)');
+ok(html.indexOf('id="btnHelpCand" aria-pressed="false"') >= 0 && html.indexOf('>후보 100</button>') >= 0 && html.indexOf('>자릿수</button>') < 0 && html.indexOf('자리수</button>') < 0, 'v18 보조기능 토글 버튼(후보 · 보유량 표시)');
+ok(html.indexOf('>풀 수 있나? 100</button>') >= 0 && html.indexOf('풀 수 있나? (') < 0, 'v18 풀 수 있나? 버튼 (보유량 표시 · (3) 카운터 없음)');
+ok(/id="btnHint"[^>]*>정답 1개 100<\/button>/.test(html) && html.indexOf('aria-label="정답 1개 보기"') >= 0, 'v18 정답 1개 버튼 (보유량 표시 · 기존 힌트 버튼을 보조 바에)');
 (function () {
   var bar = html.slice(html.indexOf('id="helperBar"'), html.indexOf('<div class="helper-status"'));
   var barBtns = (bar.match(/<button /g) || []).length;
   eq(barBtns, 3, 'v14 보조기능 바 버튼 3개');
   ok(bar.indexOf('btnHelpCand') >= 0 && bar.indexOf('btnHelpSolve') >= 0 && bar.indexOf('btnHint') >= 0 && bar.indexOf('btnHelpCounts') < 0, 'v14 보조기능 바 3버튼 구성(후보 · 풀 수 있나? · 정답 1개 · 자릿수 없음)');
-  ok(bar.indexOf('>후보</button>') < bar.indexOf('>풀 수 있나?</button>') && bar.indexOf('>풀 수 있나?</button>') < bar.indexOf('>정답 1개</button>'), 'v14 보조기능 바 순서: 후보 → 풀 수 있나? → 정답 1개');
+  ok(bar.indexOf('>후보 100</button>') < bar.indexOf('>풀 수 있나? 100</button>') && bar.indexOf('>풀 수 있나? 100</button>') < bar.indexOf('>정답 1개 100</button>'), 'v15 보조기능 바 순서: 후보 → 풀 수 있나? → 정답 1개');
   ok(bar.indexOf('<span class="helper-sep"') < 0, 'v12 구분선(helper-sep) 없음');
   var ctl = html.slice(html.indexOf('id="controls"'), html.indexOf('id="tray"'));
   var ctlBtns = (ctl.match(/<button /g) || []).length;
@@ -2213,7 +2220,7 @@ ok(js.indexOf('E.connectionCandidates(puzzle, placements)') >= 0 && js.indexOf('
 ok(js.indexOf('SOLVE_QUOTA') < 0 && js.indexOf('SOLVE_MAX_NODES = 80000') >= 0, 'v12 풀 수 있나? 횟수 제한 해제(SOLVE_QUOTA 없음) · 노드 상한 80000 유지');
 ok(js.indexOf('solveState = { key: puzzle.key, result: null }') >= 0 && js.indexOf('solveState = { key: null, result: null }') >= 0 && js.indexOf('solveState.left') < 0, 'v12 solveState 에 남은 횟수 없음 — 새 퍼즐 · 전환 · 다시 풀기에서 결과만 초기화');
 ok(js.indexOf('판이 너무 비어 있어요') >= 0 && js.indexOf('아직 풀 수 있어요 ✓') >= 0 && js.indexOf('지금 배치로는 풀 수 없어요 ✕') >= 0, 'v12 풀 수 있나? 결과 문구 3종(시간 초과 포함)');
-ok(js.indexOf("btnHelpSolve.textContent = '풀 수 있나?'") >= 0 && js.indexOf("'풀 수 있나? (' +") < 0, 'v12 버튼 라벨 고정 "풀 수 있나?" (숫자 카운터 없음)');
+ok(js.indexOf("btnHelpSolve.textContent = '풀 수 있나? ' + quests.wallet.solve") >= 0 && js.indexOf("'풀 수 있나? (' +") < 0, 'v18 풀 수 있나? 버튼 라벨 = 보유량 표시');
 ok(js.indexOf('btnHelpSolve.disabled = !puzzle || cleared;') >= 0 && js.indexOf('btnHelpSolve.disabled = !puzzle || cleared || left <= 0') < 0, 'v12 풀 수 있나? 버튼은 퍼즐이 있고 미완성일 때 항상 활성(횟수 소진 비활성 없음)');
 ok(js.indexOf('질문 횟수를 다 썼어요') < 0, 'v12 횟수 소진 안내 없음');
 var allG = (js.match(/가능/g) || []).length, impG = (js.match(/불가능/g) || []).length;
@@ -2225,7 +2232,7 @@ ok(js.indexOf('rc-badge') < 0 && js.indexOf('rc-0') < 0 && js.indexOf('rc-1') < 
 ok(js.indexOf("겹쳐 놓은 조각 ' + fl + '개는 계산에서 뺐어요") >= 0, 'v11 겹침 상태 안내');
 ok(js.indexOf('btnHelpCand.addEventListener') >= 0 && js.indexOf('btnHelpCounts') < 0 && js.indexOf('btnHelpSolve.addEventListener') >= 0 && js.indexOf("btnHint.addEventListener('click', doHint)") >= 0, 'v14 보조기능 버튼 이벤트 배선 (후보 · 풀 수 있나? · 정답 1개)');
 ok(js.indexOf('function doHint') >= 0 && js.indexOf("toast('정답 1개: ' + next + ' 조각 자리')") >= 0, 'v12 정답 1개(doHint) 동작 · 토스트');
-ok(js.indexOf('helpers: {') >= 0 && js.indexOf('solveUnlimited: true') >= 0 && js.indexOf('candidates: helpState.candidates') >= 0 && js.indexOf('counts: helpState.counts') < 0 && js.indexOf('parity:') < 0 && js.indexOf('checkpoint:') < 0, 'v14 getState.helpers 노출 (후보 · solveUnlimited · counts 없음)');
+ok(js.indexOf('helpers: {') >= 0 && js.indexOf('candidatesRemaining: candRemaining()') >= 0 && js.indexOf('candidates: helpState.candidates') >= 0 && js.indexOf('counts: helpState.counts') < 0 && js.indexOf('parity:') < 0 && js.indexOf('checkpoint:') < 0, 'v18 getState.helpers 노출 (후보 · 남은 초 · usedThisPuzzle · counts 없음)');
 ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: function') >= 0 && js.indexOf('return { conn: E.connectionCandidates(puzzle, placements) };') >= 0 && js.indexOf('counts: E.piecePlacementCounts') < 0, 'v14 PentominoGame.helperAnalysis(후보만) · canSolveNow 공개');
 ['.helper-bar', '.helper-chip', '.helper-layer', '.cand-cell', '.cand-badge'].forEach(function (s) {
   ok(css.indexOf(s) >= 0, 'v11/v12 CSS ' + s);
@@ -2233,10 +2240,10 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ['.rc-badge', '.tray-slot.rc-one', '.tray-slot.rc-zero', '@keyframes rcPulse'].forEach(function (s) {
   ok(css.indexOf(s) < 0, 'v14 자릿수 배지 CSS 삭제 ' + s);
 });
-ok(html.indexOf('보조기능 (3개 · 횟수 제한 없음)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v14 도움말 보조기능 3개 안내(후보 · 풀 수 있나? · 정답 1개)');
+ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v18 도움말 보조기능 3개 안내(보석 · 상점 · 퀘스트 · 30초 제한)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=17') >= 0 && !/\?v=16/.test(html) && !/\?v=15/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v17 캐시 쿼리 ?v=17 (v10~v16 없음)');
+ok(html.indexOf('?v=18') >= 0 && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v18 캐시 쿼리 ?v=18 (v10~v17 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2266,7 +2273,7 @@ ok(/\.sheet-backdrop \{[^}]*padding-top: max\(12px, env\(safe-area-inset-top, 0p
 ok(html.indexOf('id="helpClose"') >= 0 && html.indexOf('<ul class="help-list">') >= 0 && html.indexOf('id="helpSheet"') >= 0, 'v15 도움말 시트 구조 유지(helpSheet · help-list · helpClose)');
 ok(html.indexOf('id="helpClose" class="btn primary" type="button">닫기</button>') >= 0, 'v15 닫기 버튼 그대로');
 ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('키보드: <b>R</b> 회전') >= 0, 'v15 도움말 첫·마지막 항목 그대로');
-ok(html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0, 'v15 보조 바 3버튼(후보 · 풀 수 있나? · 정답 1개) 변경 없음');
+ok(html.indexOf('>후보 100</button>') >= 0 && html.indexOf('>풀 수 있나? 100</button>') >= 0 && html.indexOf('>정답 1개 100</button>') >= 0, 'v15 보조 바 3버튼(후보 · 풀 수 있나? · 정답 1개) 유지 · v18 보유량 표시');
 ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v15 저장 키 변경 없음');
 
 /* ─────────────────────────────────────────── v16 정답 1개(현재 배치 기준) · 트레이 잘림 · 고정 슬롯 크기 ── */
@@ -2414,7 +2421,7 @@ ok(js.indexOf('if (tray.scrollTop) tray.scrollTop = 0;') >= 0, 'v16 trayFitsAt �
 ok(/\.tray \{[^}]*align-items: center; justify-content: center;[^}]*align-items: safe center; justify-content: safe center;[^}]*overflow-x: hidden; overflow-y: auto;/.test(css), 'v16 .tray safe center + overflow-y auto 안전장치');
 ok(js.indexOf('var dim = Math.max(or.w, or.h);') >= 0 && js.indexOf('var boxPx = dim * tcs;') >= 0 && js.indexOf('<span class="tray-art" style="width:\' + boxPx + \'px;height:\' + boxPx + \'px;">') >= 0, 'v16 트레이 슬롯 크기 = 회전 무관 정사각 dim=max(w,h) 고정');
 ok(js.indexOf('data-dim="\' + dim + \'"') >= 0 && /\.tray-art \{[^}]*display: flex; align-items: center; justify-content: center;/.test(css), 'v16 .tray-art 정사각 중앙 배치');
-ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0 && html.indexOf('id="helpSheet"') >= 0, 'v16 보조 바 3버튼 · 도움말 시트 유지');
+ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('>후보 100</button>') >= 0 && html.indexOf('>풀 수 있나? 100</button>') >= 0 && html.indexOf('>정답 1개 100</button>') >= 0 && html.indexOf('id="helpSheet"') >= 0, 'v16 보조 바 3버튼 · 도움말 시트 유지(v18 보유량 표시)');
 ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v16 저장 키 유지');
 
 /* ─────────────────────────────────────────── v17 튜토리얼 이전·다음 버튼 ── */
@@ -2431,10 +2438,60 @@ ok(js.indexOf('function tutorialStepNext() { tutorialAdvance(tutorial.step + 1);
 ok(/\.tut-prev, \.tut-next \{[^}]*flex: none;[^}]*white-space: nowrap;/.test(css), 'v17 이전·다음 버튼 한 줄 고정(flex none · nowrap)');
 ok(js.indexOf('tutPrev.disabled = step <= 0;') >= 0 && /\.tut-prev:disabled, \.tut-next:disabled \{[^}]*opacity: \.3;/.test(css), 'v17 비활성 버튼 흐림 스타일');
 ok(js.indexOf('function tutorialOnSelect') >= 0 && js.indexOf('function tutorialAfterTransform') >= 0 && js.indexOf('function onTopHelp') >= 0 && js.indexOf('function onTopHelp') >= 0, 'v17 자동 진행 · ? 다시 열기 유지');
-ok(html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0 && js.indexOf('E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v17 보조 3버튼 · solveFromCurrent 유지');
+ok(html.indexOf('>후보 100</button>') >= 0 && html.indexOf('>풀 수 있나? 100</button>') >= 0 && html.indexOf('>정답 1개 100</button>') >= 0 && js.indexOf('E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v18 보조 3버튼 · solveFromCurrent 유지');
 ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v17 저장 키 유지');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v17 3보드 유지');
 ok(html.indexOf('Lv.1 튜토리얼 배너</b>') >= 0 && html.indexOf('<b>이전</b>·<b>다음</b> 버튼으로 단계를 오갈 수 있어요') >= 0 && html.indexOf('<b>×</b>로만 닫아요') >= 0, 'v17 도움말 튜토리얼 설명 갱신');
+
+/* ─────────────────────────────────────────── v18 보석 · 상점 · 퀘스트 · 후보 30초 타이머 ── */
+group('6f. v18 보석 · 상점 · 퀘스트 · 후보 30초 타이머');
+ok(js.indexOf("var QUEST_KEY = 'pentomino.quests.v1';") >= 0, 'v18 3보드 공통 저장 키 pentomino.quests.v1');
+ok(js.indexOf("var SAVE_KEY = 'pentomino.save.v1';") >= 0 && js.indexOf("function saveKeyFor(id) { return id === '6x10' ? SAVE_KEY : SAVE_KEY + '.' + id; }") >= 0 && js.indexOf("'pentomino.save.v1'") >= 0, 'v18 보드별 저장 키(pentomino.save.v1*) 그대로 불변');
+ok(js.indexOf('var AD_REWARD_GEMS = 20;') >= 0 && js.indexOf('var AD_DAILY_LIMIT = 5;') >= 0 && js.indexOf('var AD_SECONDS = 3;') >= 0, 'v18 설정 상수 AD_REWARD_GEMS 20 · AD_DAILY_LIMIT 5 · AD_SECONDS 3');
+ok(js.indexOf('var HINT_PRICES = { candidates: 10, solve: 20, hint: 40 };') >= 0 && js.indexOf('var CANDIDATE_SECONDS = 30;') >= 0, 'v18 설정 상수 HINT_PRICES 10/20/40 · CANDIDATE_SECONDS 30');
+ok(js.indexOf('var QUEST_INITIAL_GEMS = 1000;') >= 0 && js.indexOf('var QUEST_INITIAL_WALLET = { candidates: 100, solve: 100, hint: 100 };') >= 0, 'v18 초기 gems 1000 · wallet 100/100/100');
+ok(js.indexOf('gems: QUEST_INITIAL_GEMS') >= 0 && js.indexOf('ad: { day: d, count: 0 }') >= 0 && js.indexOf('daily: { day: d, progress: { daily_lv4: 0, daily_lv7: 0 }, claimed: {} }') >= 0 && js.indexOf('monthly: { month: d.slice(0, 7), progress: { monthly_lv7_5: 0, monthly_lv10_3: 0, monthly_nohint_lv7_3: 0 }, claimed: {} }') >= 0 && js.indexOf('ach: { claimed: {} }') >= 0, 'v18 quests 저장 구조(gems · wallet · ad · daily · monthly · ach)');
+ok(js.indexOf("{ id: 'daily_lv4', group: 'daily', title: 'Lv.4 이상 1회 클리어', target: 1, reward: 5 }") >= 0 && js.indexOf("{ id: 'daily_lv7', group: 'daily', title: 'Lv.7 이상 1회 클리어', target: 1, reward: 10 }") >= 0, 'v18 일간 퀘스트 2개 (Lv.4 이상 💎+5 · Lv.7 이상 💎+10)');
+ok(js.indexOf("{ id: 'monthly_lv7_5', group: 'monthly', title: 'Lv.7 이상 5회 클리어', target: 5, reward: 20 }") >= 0 && js.indexOf("{ id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어', target: 3, reward: 40 }") >= 0 && js.indexOf("{ id: 'monthly_nohint_lv7_3', group: 'monthly', title: '노힌트 Lv.7 이상 3회 클리어', target: 3, reward: 40 }") >= 0, 'v18 월간 퀘스트 3개 (20/40/40)');
+ok(js.indexOf("{ id: 'ach_first_clear', group: 'ach', title: '첫 클리어', target: 1, reward: 10 }") >= 0 && js.indexOf("{ id: 'ach_all_boards', group: 'ach', title: '3개 보드 모두 1회 이상 클리어', target: 3, reward: 20 }") >= 0 && js.indexOf("{ id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어', target: 1, reward: 40 }") >= 0, 'v18 업적 3개 (첫 클리어 10 · 3보드 20 · Lv.10 40)');
+ok(js.indexOf("{ id: 'ach_lv12_1', group: 'ach', title: 'Lv.12 고유 해답 1개 수집', target: 1, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_10', group: 'ach', title: 'Lv.12 고유 해답 10개 수집', target: 10, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 }") >= 0, 'v18 업적 Lv.12 수집 1/10/50 → 40/40/80');
+ok(js.indexOf('function boardSummaryAll()') >= 0 && js.indexOf('function achAchieved()') >= 0 && js.indexOf('ach_first_clear: s.totalClears >= 1') >= 0 && js.indexOf('ach_all_boards: s.boardsCleared >= 3') >= 0 && js.indexOf('ach_lv10_clear: s.maxLevelCleared >= 10') >= 0 && js.indexOf('ach_lv12_10: s.lv12Collected >= 10') >= 0, 'v18 업적은 기존 보드별 저장 진행으로 자동 인식');
+ok(js.indexOf('function rolloverQuestState()') >= 0 && js.indexOf('if (quests.daily.day !== d)') >= 0 && js.indexOf('if (quests.monthly.month !== m)') >= 0 && js.indexOf("if (quests.ad.day !== d) { quests.ad = { day: d, count: 0 }; changed = true; }") >= 0, 'v18 날짜 · 월 바뀜 → 일간 · 월간 · 광고 초기화');
+ok(js.indexOf('function recordQuestClear(lv, noHint)') >= 0 && js.indexOf("if (lv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3") >= 0 && js.indexOf('recordQuestClear(level, noHintClear);') >= 0, 'v18 클리어 → 일간 · 월간 · 노힌트 진행 기록');
+ok(js.indexOf('function claimQuest(id)') >= 0 && js.indexOf('quests.gems = questCount(quests.gems + q.reward, 999999999);') >= 0 && js.indexOf('toast(\'💎 +\' + q.reward + \' 받았어요\');') >= 0, 'v18 받기 → gems += reward · 저장 · 토스트');
+ok(js.indexOf('function startCandidateHint()') >= 0 && js.indexOf('function tickCandidateTimer()') >= 0 && js.indexOf('function stopCandidateHint(manual, silent)') >= 0 && js.indexOf('function onCandidatesClick()') >= 0, 'v18 후보 30초 타이머 · 자동/수동 OFF');
+ok(js.indexOf("btnHelpCand.textContent = helpState.candidates ? ('후보 ' + candRemaining() + 's') : ('후보 ' + quests.wallet.candidates);") >= 0, 'v18 후보 버튼 라벨 = 30s 카운트다운 / 보유량');
+ok(js.indexOf("toast('후보 힌트가 없어요 — 상점에서 구매해 보세요');") >= 0 && js.indexOf("toast('풀 수 있나? 힌트가 없어요 — 상점에서 구매해 보세요');") >= 0 && js.indexOf("toast('정답 1개 힌트가 없어요 — 상점에서 구매해 보세요');") >= 0, 'v18 0개면 상점 안내 토스트 (3버튼 모두)');
+ok(js.indexOf('quests.wallet.candidates -= 1;') >= 0 && js.indexOf('quests.wallet.solve -= 1;') >= 0 && js.indexOf('quests.wallet.hint -= 1;') >= 0, 'v18 보조기능 사용 시 보유량 1개 차감');
+ok(js.indexOf("if (res.status === 'timeout') {") >= 0 && js.indexOf("if (res.status === 'timeout') {") < js.indexOf('quests.wallet.solve -= 1;'), 'v18 풀 수 있나? timeout 이면 미차감');
+ok(js.indexOf("if (hs.status === 'unsolvable') {") >= 0 && js.indexOf("if (hs.status === 'unsolvable') {") < js.indexOf('quests.wallet.hint -= 1;'), 'v18 정답 1개 unsolvable 이면 미차감');
+ok(js.indexOf('helperUsedThisPuzzle = true;') >= 0 && js.indexOf('var helperUsedThisPuzzle = false;') >= 0 && js.indexOf('helperUsedThisPuzzle = false;') >= 0, 'v18 노힌트 판정 — 이 판에서 보조기능 사용 여부 추적');
+ok(js.indexOf('function buyHint(kind)') >= 0 && js.indexOf("toast('보석이 부족해요');") >= 0 && js.indexOf("toast(HINT_LABELS[kind] + ' 1개를 샀어요');") >= 0 && js.indexOf('quests.gems -= price;') >= 0 && js.indexOf('quests.wallet[kind] = questCount((quests.wallet[kind] || 0) + 1, 999999);') >= 0, 'v18 힌트 구매 — 💎 차감 · 보유량 +1 · 부족 시 토스트');
+ok(js.indexOf('function startAd()') >= 0 && js.indexOf('function tickAd()') >= 0 && js.indexOf('function finishAd()') >= 0 && js.indexOf("adLine.textContent = '테스트 광고 · ' + AD_SECONDS + '초 후 보석 지급';") >= 0, 'v18 모의 광고 3초 카운트다운 → 자동 지급');
+ok(js.indexOf("toast('광고 보상 💎 +' + AD_REWARD_GEMS + ' 받았어요');") >= 0 && js.indexOf('quests.ad.count = Math.min(AD_DAILY_LIMIT, (quests.ad.count || 0) + 1);') >= 0 && js.indexOf("btnWatchAd.textContent = '내일 다시 받기';") >= 0 && js.indexOf("'오늘 ' + used + '/' + AD_DAILY_LIMIT + '회'") >= 0, 'v18 광고 보상 · 하루 5회 제한 · 내일 다시 받기');
+ok(js.indexOf('function openStore()') >= 0 && js.indexOf('function openQuests(tab)') >= 0 && js.indexOf('function renderQuestList()') >= 0 && js.indexOf('function updateQuestUi()') >= 0 && js.indexOf('function renderStore()') >= 0, 'v18 상점 · 퀘스트 시트 · 공통 UI 갱신');
+ok(js.indexOf("levelsGemsNum.textContent = fmtGems(quests.gems);") >= 0 && js.indexOf('levelsQuestBadge.hidden = total <= 0;') >= 0 && js.indexOf('menuQuestBadge.hidden = total <= 0;') >= 0, 'v18 💎 배지 · 퀘스트 빨간 점 배지(레벨 · 메뉴)');
+ok(js.indexOf("levelsQuests.addEventListener('click'") >= 0 && js.indexOf("levelsStore.addEventListener('click', openStore)") >= 0 && js.indexOf("menuQuests.addEventListener('click'") >= 0 && js.indexOf("menuStore.addEventListener('click'") >= 0 && js.indexOf("btnWatchAd.addEventListener('click', startAd)") >= 0 && js.indexOf("questList.addEventListener('click', onQuestListClick)") >= 0, 'v18 레벨 화면 · 메뉴 · 상점 · 퀘스트 이벤트 배선');
+ok(js.indexOf('gems: quests.gems,') >= 0 && js.indexOf('wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },') >= 0 && js.indexOf('ad: { day: quests.ad.day, count: quests.ad.count, limit: AD_DAILY_LIMIT, reward: AD_REWARD_GEMS },') >= 0 && js.indexOf('quests: questsSnapshot(),') >= 0, 'v18 getState.gems · wallet · ad · quests 노출');
+ok(js.indexOf('function questsSnapshot()') >= 0 && js.indexOf('getQuests: function () { return questsSnapshot(); }') >= 0, 'v18 PentominoGame.getQuests 공개');
+['levelsGems', 'levelsGemsNum', 'levelsQuests', 'levelsQuestBadge', 'levelsStore', 'menuQuests', 'menuQuestBadge', 'menuStore',
+  'storeSheet', 'storeClose', 'storeCloseBtn', 'storeGems', 'storeWallet', 'btnWatchAd', 'adCount', 'buy-candidates', 'buy-solve', 'buy-hint',
+  'questSheet', 'questClose', 'questCloseBtn', 'questGems', 'questTabs', 'questList', 'qtabDailyBadge', 'qtabMonthlyBadge', 'qtabAchBadge',
+  'adModal', 'adLine', 'adCountdown'].forEach(function (id) {
+  ok(html.indexOf('id="' + id + '"') >= 0, 'v18 index.html #' + id);
+});
+ok(html.indexOf('>광고 보고 💎 +20</button>') >= 0 && html.indexOf('테스트 광고 · 3초 후 보석 지급') >= 0 && html.indexOf('>오늘 0/5회</div>') >= 0, 'v18 상점 광고 버튼 · 테스트 광고 문구 · 오늘 0/5회');
+ok(html.indexOf('>후보 (30초)</span>') >= 0 && html.indexOf('>💎 10</span>') >= 0 && html.indexOf('>💎 20</span>') >= 0 && html.indexOf('>💎 40</span>') >= 0 && (html.match(/>구매<\/button>/g) || []).length === 3, 'v18 힌트 구매 3종 (10/20/40 · 구매 버튼 3개)');
+ok(html.indexOf('data-tab="daily"') >= 0 && html.indexOf('data-tab="monthly"') >= 0 && html.indexOf('data-tab="ach"') >= 0 && html.indexOf('>일간<') >= 0 && html.indexOf('>월간<') >= 0 && html.indexOf('>업적<') >= 0, 'v18 퀘스트 탭 일간 · 월간 · 업적');
+ok(js.indexOf("'{ id: 'daily_lv4'") < 0 && js.indexOf("'내일 다시 받기'") >= 0 && js.indexOf("'진행 ' + prog + '/' + q.target + ' · 보상 💎 +' + q.reward") >= 0, 'v18 퀘스트 진행 · 보상 표시 문구');
+ok(html.indexOf('class="sheet store"') >= 0 && html.indexOf('class="sheet quest"') >= 0 && html.indexOf('id="storeSheet" hidden') >= 0 && html.indexOf('id="questSheet" hidden') >= 0, 'v18 상점 · 퀘스트 바텀 시트 구조');
+ok(/\.sheet \{[^}]*max-height: min\(85dvh, 85vh\);[^}]*display: flex;[^}]*flex-direction: column;/.test(css) && /\.store-body \{[^}]*flex: 1 1 auto;[^}]*min-height: 0;[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/.test(css) && /\.quest-list \{[^}]*flex: 1 1 auto;[^}]*min-height: 0;[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/.test(css), 'v18 상점 · 퀘스트 시트 max-height 공유 + 내부 스크롤');
+['.levels-tools', '.gem-pill', '.dot-badge', '.sheet-head', '.sheet-x', '.store-btn', '.buy-btn', '.quest-tab.active', '.claim-btn', '.q-done', '.q-prog', '.ad-card', '.ad-countdown', '.helper-chip.helper-empty'].forEach(function (s) {
+  ok(css.indexOf(s) >= 0, 'v18 CSS ' + s);
+});
+ok(css.indexOf('padding: 12px 8px;') >= 0 && /\.helper-bar \{[^}]*flex-wrap: nowrap;/.test(css) && js.indexOf("btnHelpCand.textContent") >= 0, 'v18 보조 바 3버튼 한 줄 유지(보유량 라벨 포함) · tray 패딩 유지');
+ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>30초 동안</b>') >= 0 && html.indexOf('하루 5회') >= 0, 'v18 도움말 — 30초 제한 · 보석 · 상점 · 퀘스트 기준으로 갱신');
+ok(js.indexOf('stopCandidateHint(false, true);') >= 0 && (js.match(/stopCandidateHint\(false, true\);/g) || []).length >= 4, 'v18 레벨 나가기 · 리셋 · 클리어 · 퍼즐 로드 시 후보 타이머 정리');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 
