@@ -65,6 +65,13 @@
  *    상점(광고 보고 💎+20 3초 모의 광고 · 후보 10 · 풀 수 있나? 20 · 정답 1개 40) · 보조 3버튼 보유량 표시·차감 ·
  *    후보 30초 카운트다운(30s → 0s 자동 OFF + 오버레이 해제 · 수동 OFF 환불 없음) · 레벨 화면 💎 · 퀘스트(빨간 점) · 상점 ·
  *    메뉴 퀘스트 · 상점 행 · getState.gems/wallet/ad/quests · ?v=18 · version 18
+ *  · v19: 테스트 광고 1초(AD_SECONDS = 1) · 광고 완료 → 같은 모달에 보석 지급 완료 창(`💎 +20 보석 지급 완료!` ·
+ *    `보유 💎 N` · `확인` 버튼 · 0초 도달 시 1회만 지급 · 확인/배경 탭/Esc 로 닫기 · 중복 지급 없음) ·
+ *    업적 확장 14개(기존 6 + 별 누적 10/36/72/108 → 💎 +20/+40/+80/+150 · 컬렉션 100 → +80 · 8×8h 65 → +100 ·
+ *    5×12 1,010 → +200 · 6×10 2,339 → +300) · 별 합 최대 3×12×3 = 108 · 보드별 저장에서 자동 계산 · ?v=19 · version 19
+ *    정답 1개 고스트 최상단(.piece.ghost.hint z-index 40 — 고정·바닥·얹힘·선택 등 모든 보드 조각 위 · 반투명 채움 + 뚜렷한 점선) ·
+ *    unsolvable 이어도 원본 해답(puzzle.solution) 기준 아직 제자리에 놓이지 않은 첫 조각을 1개 차감 후 고스트 표시 ·
+ *    토스트 '지금 배치로는 풀 수 없어요 — 원본 기준 X 조각 자리예요' · 다시 누르면 다음 조각 순환
  */
 'use strict';
 
@@ -1772,13 +1779,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=18') >= 0, 'style.css ?v=18');
-ok(html.indexOf('solutions.js?v=18') >= 0, 'solutions.js ?v=18');
-ok(html.indexOf('solutions-5x12.js?v=18') >= 0, 'solutions-5x12.js ?v=18');
-ok(html.indexOf('solutions-8x8h.js?v=18') >= 0, 'solutions-8x8h.js ?v=18');
-ok(html.indexOf('engine.js?v=18') >= 0, 'engine.js ?v=18');
-ok(html.indexOf('sound.js?v=18') >= 0, 'sound.js ?v=18');
-ok(html.indexOf('script.js?v=18') >= 0, 'script.js ?v=18');
+ok(html.indexOf('style.css?v=19') >= 0, 'style.css ?v=19');
+ok(html.indexOf('solutions.js?v=19') >= 0, 'solutions.js ?v=19');
+ok(html.indexOf('solutions-5x12.js?v=19') >= 0, 'solutions-5x12.js ?v=19');
+ok(html.indexOf('solutions-8x8h.js?v=19') >= 0, 'solutions-8x8h.js ?v=19');
+ok(html.indexOf('engine.js?v=19') >= 0, 'engine.js ?v=19');
+ok(html.indexOf('sound.js?v=19') >= 0, 'sound.js ?v=19');
+ok(html.indexOf('script.js?v=19') >= 0, 'script.js ?v=19');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1801,8 +1808,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 18,') >= 0, 'getState version 18');
-ok(js.indexOf('version: 18,') >= 0 && /window\.PentominoGame = \{\s*version: 18,/.test(js), 'window.PentominoGame.version = 18');
+ok(js.indexOf('version: 19,') >= 0, 'getState version 19');
+ok(js.indexOf('version: 19,') >= 0 && /window\.PentominoGame = \{\s*version: 19,/.test(js), 'window.PentominoGame.version = 19');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1981,7 +1988,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 18,/.test(js), 'v18 버전 18');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 19,/.test(js), 'v19 버전 19');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2243,7 +2250,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v18 도움말 보조기능 3개 안내(보석 · 상점 · 퀘스트 · 30초 제한)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=18') >= 0 && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v18 캐시 쿼리 ?v=18 (v10~v17 없음)');
+ok(html.indexOf('?v=19') >= 0 && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v19 캐시 쿼리 ?v=19 (v10~v18 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2414,8 +2421,8 @@ ok(E.solveFromCurrent && E.getBoard('5x12').solveFromCurrent && E.getBoard('6x10
 ok(js.indexOf('E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v16 script.js doHint 가 solveFromCurrent 호출');
 ok(js.indexOf("hintSolution = { sig: '', status: null, solution: null }") >= 0 && js.indexOf('hintSolution = { sig: sig, status: res.status, solution: res.solution || null }') >= 0 && js.indexOf('function hintCellsFor(piece)') >= 0, 'v16 hintSolution 캐시 { sig, status, solution } · hintCellsFor');
 ok(js.indexOf('function invalidateHintSolution()') >= 0 && js.indexOf('invalidateHintSolution();') >= 0, 'v16 hintSolution 캐시 무효화');
-ok(js.indexOf('지금 배치로는 풀 수 없어요 — 다른 조각을 빼 보세요') >= 0 && js.indexOf('판이 너무 비어 있어요 — 원본 해답 기준 표시') >= 0, 'v16 unsolvable · timeout 안내 문구');
-ok(js.indexOf('hintSolution.status === \'solvable\'') >= 0 && js.indexOf('hintSolution.status === \'timeout\'') >= 0 && js.indexOf('E.solutionCellsOf(puzzle, piece)') >= 0, 'v16 solvable 은 현재 배치 해답 · timeout 만 원본 해답 fallback');
+ok(js.indexOf('지금 배치로는 풀 수 없어요 — 원본 기준 ') >= 0 && js.indexOf('판이 너무 비어 있어요 — 원본 해답 기준 표시') >= 0 && js.indexOf('지금 배치로는 풀 수 없어요 — 다른 조각을 빼 보세요') < 0, 'v19 unsolvable · timeout 안내 문구');
+ok(js.indexOf('hintSolution.status === \'solvable\'') >= 0 && js.indexOf("hintSolution.status === 'timeout' || hintSolution.status === 'unsolvable'") >= 0 && js.indexOf('E.solutionCellsOf(puzzle, piece)') >= 0, 'v19 solvable 은 현재 배치 해답 · timeout · unsolvable 은 원본 해답 fallback');
 ok(js.indexOf('!trayFitsAt(tcs)) fitLayout();') >= 0 && js.indexOf('if (layoutBusy) { layoutPending = true; return; }') >= 0 && js.indexOf('if (cs <= 20) break;') >= 0, 'v16 트레이 최소 크기로도 안 들어가면 fitLayout 으로 보드 축소(cs 하한 20 · 재귀 가드)');
 ok(js.indexOf('if (tray.scrollTop) tray.scrollTop = 0;') >= 0, 'v16 trayFitsAt 스크롤 위치 초기화 후 판정');
 ok(/\.tray \{[^}]*align-items: center; justify-content: center;[^}]*align-items: safe center; justify-content: safe center;[^}]*overflow-x: hidden; overflow-y: auto;/.test(css), 'v16 .tray safe center + overflow-y auto 안전장치');
@@ -2447,7 +2454,7 @@ ok(html.indexOf('Lv.1 튜토리얼 배너</b>') >= 0 && html.indexOf('<b>이전<
 group('6f. v18 보석 · 상점 · 퀘스트 · 후보 30초 타이머');
 ok(js.indexOf("var QUEST_KEY = 'pentomino.quests.v1';") >= 0, 'v18 3보드 공통 저장 키 pentomino.quests.v1');
 ok(js.indexOf("var SAVE_KEY = 'pentomino.save.v1';") >= 0 && js.indexOf("function saveKeyFor(id) { return id === '6x10' ? SAVE_KEY : SAVE_KEY + '.' + id; }") >= 0 && js.indexOf("'pentomino.save.v1'") >= 0, 'v18 보드별 저장 키(pentomino.save.v1*) 그대로 불변');
-ok(js.indexOf('var AD_REWARD_GEMS = 20;') >= 0 && js.indexOf('var AD_DAILY_LIMIT = 5;') >= 0 && js.indexOf('var AD_SECONDS = 3;') >= 0, 'v18 설정 상수 AD_REWARD_GEMS 20 · AD_DAILY_LIMIT 5 · AD_SECONDS 3');
+ok(js.indexOf('var AD_REWARD_GEMS = 20;') >= 0 && js.indexOf('var AD_DAILY_LIMIT = 5;') >= 0 && js.indexOf('var AD_SECONDS = 1;') >= 0, 'v19 설정 상수 AD_REWARD_GEMS 20 · AD_DAILY_LIMIT 5 · AD_SECONDS 1');
 ok(js.indexOf('var HINT_PRICES = { candidates: 10, solve: 20, hint: 40 };') >= 0 && js.indexOf('var CANDIDATE_SECONDS = 30;') >= 0, 'v18 설정 상수 HINT_PRICES 10/20/40 · CANDIDATE_SECONDS 30');
 ok(js.indexOf('var QUEST_INITIAL_GEMS = 1000;') >= 0 && js.indexOf('var QUEST_INITIAL_WALLET = { candidates: 100, solve: 100, hint: 100 };') >= 0, 'v18 초기 gems 1000 · wallet 100/100/100');
 ok(js.indexOf('gems: QUEST_INITIAL_GEMS') >= 0 && js.indexOf('ad: { day: d, count: 0 }') >= 0 && js.indexOf('daily: { day: d, progress: { daily_lv4: 0, daily_lv7: 0 }, claimed: {} }') >= 0 && js.indexOf('monthly: { month: d.slice(0, 7), progress: { monthly_lv7_5: 0, monthly_lv10_3: 0, monthly_nohint_lv7_3: 0 }, claimed: {} }') >= 0 && js.indexOf('ach: { claimed: {} }') >= 0, 'v18 quests 저장 구조(gems · wallet · ad · daily · monthly · ach)');
@@ -2455,7 +2462,7 @@ ok(js.indexOf("{ id: 'daily_lv4', group: 'daily', title: 'Lv.4 이상 1회 클�
 ok(js.indexOf("{ id: 'monthly_lv7_5', group: 'monthly', title: 'Lv.7 이상 5회 클리어', target: 5, reward: 20 }") >= 0 && js.indexOf("{ id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어', target: 3, reward: 40 }") >= 0 && js.indexOf("{ id: 'monthly_nohint_lv7_3', group: 'monthly', title: '노힌트 Lv.7 이상 3회 클리어', target: 3, reward: 40 }") >= 0, 'v18 월간 퀘스트 3개 (20/40/40)');
 ok(js.indexOf("{ id: 'ach_first_clear', group: 'ach', title: '첫 클리어', target: 1, reward: 10 }") >= 0 && js.indexOf("{ id: 'ach_all_boards', group: 'ach', title: '3개 보드 모두 1회 이상 클리어', target: 3, reward: 20 }") >= 0 && js.indexOf("{ id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어', target: 1, reward: 40 }") >= 0, 'v18 업적 3개 (첫 클리어 10 · 3보드 20 · Lv.10 40)');
 ok(js.indexOf("{ id: 'ach_lv12_1', group: 'ach', title: 'Lv.12 고유 해답 1개 수집', target: 1, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_10', group: 'ach', title: 'Lv.12 고유 해답 10개 수집', target: 10, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 }") >= 0, 'v18 업적 Lv.12 수집 1/10/50 → 40/40/80');
-ok(js.indexOf('function boardSummaryAll()') >= 0 && js.indexOf('function achAchieved()') >= 0 && js.indexOf('ach_first_clear: s.totalClears >= 1') >= 0 && js.indexOf('ach_all_boards: s.boardsCleared >= 3') >= 0 && js.indexOf('ach_lv10_clear: s.maxLevelCleared >= 10') >= 0 && js.indexOf('ach_lv12_10: s.lv12Collected >= 10') >= 0, 'v18 업적은 기존 보드별 저장 진행으로 자동 인식');
+ok(js.indexOf('function boardSummaryAll()') >= 0 && js.indexOf('function achAchieved()') >= 0 && js.indexOf('function achProgressAll()') >= 0 && js.indexOf('ach_first_clear: Math.min(1, s.totalClears)') >= 0 && js.indexOf('ach_lv12_10: Math.min(10, s.lv12Collected)') >= 0 && js.indexOf('if (q.group === \'ach\') return achProgressAll()[q.id] || 0;') >= 0, 'v19 업적은 기존 보드별 저장 진행(별 · 컬렉션 포함)으로 자동 인식');
 ok(js.indexOf('function rolloverQuestState()') >= 0 && js.indexOf('if (quests.daily.day !== d)') >= 0 && js.indexOf('if (quests.monthly.month !== m)') >= 0 && js.indexOf("if (quests.ad.day !== d) { quests.ad = { day: d, count: 0 }; changed = true; }") >= 0, 'v18 날짜 · 월 바뀜 → 일간 · 월간 · 광고 초기화');
 ok(js.indexOf('function recordQuestClear(lv, noHint)') >= 0 && js.indexOf("if (lv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3") >= 0 && js.indexOf('recordQuestClear(level, noHintClear);') >= 0, 'v18 클리어 → 일간 · 월간 · 노힌트 진행 기록');
 ok(js.indexOf('function claimQuest(id)') >= 0 && js.indexOf('quests.gems = questCount(quests.gems + q.reward, 999999999);') >= 0 && js.indexOf('toast(\'💎 +\' + q.reward + \' 받았어요\');') >= 0, 'v18 받기 → gems += reward · 저장 · 토스트');
@@ -2464,11 +2471,11 @@ ok(js.indexOf("btnHelpCand.textContent = helpState.candidates ? ('후보 ' + can
 ok(js.indexOf("toast('후보 힌트가 없어요 — 상점에서 구매해 보세요');") >= 0 && js.indexOf("toast('풀 수 있나? 힌트가 없어요 — 상점에서 구매해 보세요');") >= 0 && js.indexOf("toast('정답 1개 힌트가 없어요 — 상점에서 구매해 보세요');") >= 0, 'v18 0개면 상점 안내 토스트 (3버튼 모두)');
 ok(js.indexOf('quests.wallet.candidates -= 1;') >= 0 && js.indexOf('quests.wallet.solve -= 1;') >= 0 && js.indexOf('quests.wallet.hint -= 1;') >= 0, 'v18 보조기능 사용 시 보유량 1개 차감');
 ok(js.indexOf("if (res.status === 'timeout') {") >= 0 && js.indexOf("if (res.status === 'timeout') {") < js.indexOf('quests.wallet.solve -= 1;'), 'v18 풀 수 있나? timeout 이면 미차감');
-ok(js.indexOf("if (hs.status === 'unsolvable') {") >= 0 && js.indexOf("if (hs.status === 'unsolvable') {") < js.indexOf('quests.wallet.hint -= 1;'), 'v18 정답 1개 unsolvable 이면 미차감');
+ok(js.indexOf("if (hs.status === 'unsolvable') {") >= 0 && js.indexOf("toast('지금 배치로는 풀 수 없어요 — 원본 기준 ' + nextU + ' 조각 자리예요');") >= 0, 'v19 정답 1개 unsolvable — 원본 해답 1조각 안내 · 원본 기준 토스트');
 ok(js.indexOf('helperUsedThisPuzzle = true;') >= 0 && js.indexOf('var helperUsedThisPuzzle = false;') >= 0 && js.indexOf('helperUsedThisPuzzle = false;') >= 0, 'v18 노힌트 판정 — 이 판에서 보조기능 사용 여부 추적');
 ok(js.indexOf('function buyHint(kind)') >= 0 && js.indexOf("toast('보석이 부족해요');") >= 0 && js.indexOf("toast(HINT_LABELS[kind] + ' 1개를 샀어요');") >= 0 && js.indexOf('quests.gems -= price;') >= 0 && js.indexOf('quests.wallet[kind] = questCount((quests.wallet[kind] || 0) + 1, 999999);') >= 0, 'v18 힌트 구매 — 💎 차감 · 보유량 +1 · 부족 시 토스트');
-ok(js.indexOf('function startAd()') >= 0 && js.indexOf('function tickAd()') >= 0 && js.indexOf('function finishAd()') >= 0 && js.indexOf("adLine.textContent = '테스트 광고 · ' + AD_SECONDS + '초 후 보석 지급';") >= 0, 'v18 모의 광고 3초 카운트다운 → 자동 지급');
-ok(js.indexOf("toast('광고 보상 💎 +' + AD_REWARD_GEMS + ' 받았어요');") >= 0 && js.indexOf('quests.ad.count = Math.min(AD_DAILY_LIMIT, (quests.ad.count || 0) + 1);') >= 0 && js.indexOf("btnWatchAd.textContent = '내일 다시 받기';") >= 0 && js.indexOf("'오늘 ' + used + '/' + AD_DAILY_LIMIT + '회'") >= 0, 'v18 광고 보상 · 하루 5회 제한 · 내일 다시 받기');
+ok(js.indexOf('function startAd()') >= 0 && js.indexOf('function tickAd()') >= 0 && js.indexOf('function finishAd()') >= 0 && js.indexOf("adLine.textContent = '테스트 광고 · ' + AD_SECONDS + '초 후 보석 지급';") >= 0, 'v19 모의 광고 1초 카운트다운 → 0초에 지급');
+ok(js.indexOf("adRewardTitle.textContent = '💎 +' + AD_REWARD_GEMS + ' 보석 지급 완료!'") >= 0 && js.indexOf('quests.ad.count = Math.min(AD_DAILY_LIMIT, (quests.ad.count || 0) + 1);') >= 0 && js.indexOf("btnWatchAd.textContent = '내일 다시 받기';") >= 0 && js.indexOf("'오늘 ' + used + '/' + AD_DAILY_LIMIT + '회'") >= 0, 'v19 광고 보상 지급 완료 창 · 하루 5회 제한 · 내일 다시 받기');
 ok(js.indexOf('function openStore()') >= 0 && js.indexOf('function openQuests(tab)') >= 0 && js.indexOf('function renderQuestList()') >= 0 && js.indexOf('function updateQuestUi()') >= 0 && js.indexOf('function renderStore()') >= 0, 'v18 상점 · 퀘스트 시트 · 공통 UI 갱신');
 ok(js.indexOf("levelsGemsNum.textContent = fmtGems(quests.gems);") >= 0 && js.indexOf('levelsQuestBadge.hidden = total <= 0;') >= 0 && js.indexOf('menuQuestBadge.hidden = total <= 0;') >= 0, 'v18 💎 배지 · 퀘스트 빨간 점 배지(레벨 · 메뉴)');
 ok(js.indexOf("levelsQuests.addEventListener('click'") >= 0 && js.indexOf("levelsStore.addEventListener('click', openStore)") >= 0 && js.indexOf("menuQuests.addEventListener('click'") >= 0 && js.indexOf("menuStore.addEventListener('click'") >= 0 && js.indexOf("btnWatchAd.addEventListener('click', startAd)") >= 0 && js.indexOf("questList.addEventListener('click', onQuestListClick)") >= 0, 'v18 레벨 화면 · 메뉴 · 상점 · 퀘스트 이벤트 배선');
@@ -2477,10 +2484,10 @@ ok(js.indexOf('function questsSnapshot()') >= 0 && js.indexOf('getQuests: functi
 ['levelsGems', 'levelsGemsNum', 'levelsQuests', 'levelsQuestBadge', 'levelsStore', 'menuQuests', 'menuQuestBadge', 'menuStore',
   'storeSheet', 'storeClose', 'storeCloseBtn', 'storeGems', 'storeWallet', 'btnWatchAd', 'adCount', 'buy-candidates', 'buy-solve', 'buy-hint',
   'questSheet', 'questClose', 'questCloseBtn', 'questGems', 'questTabs', 'questList', 'qtabDailyBadge', 'qtabMonthlyBadge', 'qtabAchBadge',
-  'adModal', 'adLine', 'adCountdown'].forEach(function (id) {
+  'adModal', 'adLine', 'adCountdown', 'adWatch', 'adReward', 'adRewardTitle', 'adRewardOwned', 'adRewardOk'].forEach(function (id) {
   ok(html.indexOf('id="' + id + '"') >= 0, 'v18 index.html #' + id);
 });
-ok(html.indexOf('>광고 보고 💎 +20</button>') >= 0 && html.indexOf('테스트 광고 · 3초 후 보석 지급') >= 0 && html.indexOf('>오늘 0/5회</div>') >= 0, 'v18 상점 광고 버튼 · 테스트 광고 문구 · 오늘 0/5회');
+ok(html.indexOf('>광고 보고 💎 +20</button>') >= 0 && html.indexOf('테스트 광고 · 1초 후 보석 지급') >= 0 && html.indexOf('>오늘 0/5회</div>') >= 0, 'v19 상점 광고 버튼 · 테스트 광고 1초 문구 · 오늘 0/5회');
 ok(html.indexOf('>후보 (30초)</span>') >= 0 && html.indexOf('>💎 10</span>') >= 0 && html.indexOf('>💎 20</span>') >= 0 && html.indexOf('>💎 40</span>') >= 0 && (html.match(/>구매<\/button>/g) || []).length === 3, 'v18 힌트 구매 3종 (10/20/40 · 구매 버튼 3개)');
 ok(html.indexOf('data-tab="daily"') >= 0 && html.indexOf('data-tab="monthly"') >= 0 && html.indexOf('data-tab="ach"') >= 0 && html.indexOf('>일간<') >= 0 && html.indexOf('>월간<') >= 0 && html.indexOf('>업적<') >= 0, 'v18 퀘스트 탭 일간 · 월간 · 업적');
 ok(js.indexOf("'{ id: 'daily_lv4'") < 0 && js.indexOf("'내일 다시 받기'") >= 0 && js.indexOf("'진행 ' + prog + '/' + q.target + ' · 보상 💎 +' + q.reward") >= 0, 'v18 퀘스트 진행 · 보상 표시 문구');
@@ -2492,6 +2499,58 @@ ok(/\.sheet \{[^}]*max-height: min\(85dvh, 85vh\);[^}]*display: flex;[^}]*flex-d
 ok(css.indexOf('padding: 12px 8px;') >= 0 && /\.helper-bar \{[^}]*flex-wrap: nowrap;/.test(css) && js.indexOf("btnHelpCand.textContent") >= 0, 'v18 보조 바 3버튼 한 줄 유지(보유량 라벨 포함) · tray 패딩 유지');
 ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>30초 동안</b>') >= 0 && html.indexOf('하루 5회') >= 0, 'v18 도움말 — 30초 제한 · 보석 · 상점 · 퀘스트 기준으로 갱신');
 ok(js.indexOf('stopCandidateHint(false, true);') >= 0 && (js.match(/stopCandidateHint\(false, true\);/g) || []).length >= 4, 'v18 레벨 나가기 · 리셋 · 클리어 · 퍼즐 로드 시 후보 타이머 정리');
+
+/* ─────────────────────────────────────────── v19 테스트 광고 1초 · 보석 지급 창 · 업적 확장(14개) ── */
+group('6g. v19 테스트 광고 1초 · 보석 지급 창 · 업적 확장(14개)');
+ok(js.indexOf('var AD_SECONDS = 1;') >= 0 && js.indexOf('var AD_SECONDS = 3;') < 0, 'v19 AD_SECONDS = 1 (테스트 광고 1초)');
+ok(js.indexOf("adLine.textContent = '테스트 광고 · ' + AD_SECONDS + '초 후 보석 지급';") >= 0, 'v19 모의 광고 문구 1초 기준 (AD_SECONDS)');
+ok(html.indexOf('테스트 광고 · 1초 후 보석 지급') >= 0 && html.indexOf('3초 후 보석 지급') < 0 && js.indexOf('3초 후 보석 지급') < 0, 'v19 index.html · script.js 테스트 광고 1초 문구');
+ok(html.indexOf('id="adWatch"') >= 0 && html.indexOf('id="adReward"') >= 0 && html.indexOf('id="adRewardTitle"') >= 0 && html.indexOf('id="adRewardOwned"') >= 0 && html.indexOf('id="adRewardOk"') >= 0, 'v19 광고 모달 — 시청 상태(adWatch) + 보석 지급 완료 창(adReward)');
+ok(html.indexOf('💎 +20 보석 지급 완료!') >= 0 && html.indexOf('보유 💎 1,020') >= 0 && html.indexOf('id="adRewardOk">확인</button>') >= 0, 'v19 지급 완료 창 문구(💎 +20 보석 지급 완료! · 보유 💎 N · 확인 버튼)');
+ok(js.indexOf("if (adRewardTitle) adRewardTitle.textContent = '💎 +' + AD_REWARD_GEMS + ' 보석 지급 완료!';") >= 0 && js.indexOf("if (adRewardOwned) adRewardOwned.textContent = '보유 💎 ' + fmtGems(quests.gems);") >= 0, 'v19 finishAd — 지급 완료 문구 · 보유 💎 N 갱신');
+ok(js.indexOf("var adEndAt = 0, adTimerId = 0, adPhase = 'idle';") >= 0 && js.indexOf("function finishAd() {\n    if (adPhase !== 'counting') return;\n    adPhase = 'reward';") >= 0 && js.indexOf("function tickAd() {\n    if (adPhase !== 'counting') return;") >= 0, 'v19 0초 도달 1회만 지급 — adPhase counting → reward 가드');
+ok(js.indexOf('if (adWatch) adWatch.hidden = true;') >= 0 && js.indexOf('if (adReward) adReward.hidden = false;') >= 0 && js.indexOf("if (adWatch) adWatch.hidden = false;\n    if (adReward) adReward.hidden = true;") >= 0, 'v19 지급 완료 창 전환(adWatch 숨김 · adReward 표시 · 닫을 때 초기화)');
+ok(js.indexOf("adRewardOk.addEventListener('click', hideAdModal);") >= 0 && js.indexOf("adModal.addEventListener('click', function (e) { if (e.target === adModal && adPhase === 'reward') hideAdModal(); });") >= 0, 'v19 확인 버튼 · 배경 탭으로 닫기');
+ok(js.indexOf("if (!adModal.hidden) { if (adPhase === 'reward') hideAdModal(); return; }") >= 0, 'v19 Esc 는 지급 완료 창에서만 닫기(시청 중에는 닫히지 않음)');
+ok(js.indexOf("toast('광고 보상 💎 +' + AD_REWARD_GEMS + ' 받았어요');") < 0 && js.indexOf("hideAdModal()") >= 0 && js.indexOf('quests.gems = questCount(quests.gems + AD_REWARD_GEMS, 999999999);') >= 0, 'v19 광고 보상 토스트 제거 — 0초 지급 1회 · 지급 완료 창으로 대체');
+ok(css.indexOf('.ad-watch, .ad-reward') >= 0 && css.indexOf('.ad-reward-title') >= 0 && css.indexOf('.ad-reward-owned') >= 0 && css.indexOf('.ad-ok') >= 0 && css.indexOf('.ad-card .btn.primary.ad-ok') >= 0, 'v19 CSS 지급 완료 창(.ad-watch/.ad-reward · 타이틀 · 보유량 · 확인 버튼)');
+/* 업적 확장 — 기존 6 + 별 4 + 컬렉션 4 = 14 */
+ok((js.match(/group: 'ach'/g) || []).length === 14, 'v19 업적 14개 (기존 6 + 별 4 + 컬렉션 4)');
+ok(js.indexOf("{ id: 'ach_stars_10', group: 'ach', title: '누적 별 10개 달성', target: 10, reward: 20 }") >= 0 &&
+  js.indexOf("{ id: 'ach_stars_36', group: 'ach', title: '누적 별 36개 달성', target: 36, reward: 40 }") >= 0 &&
+  js.indexOf("{ id: 'ach_stars_72', group: 'ach', title: '누적 별 72개 달성', target: 72, reward: 80 }") >= 0 &&
+  js.indexOf("{ id: 'ach_stars_108', group: 'ach', title: '전체 별 108개 완전 정복', target: 108, reward: 150 }") >= 0, 'v19 별 업적 4개 (10/36/72/108 → 💎 +20/+40/+80/+150)');
+ok(js.indexOf("{ id: 'ach_coll_100', group: 'ach', title: 'Lv.12 고유 해답 100개 수집', target: 100, reward: 80 }") >= 0 &&
+  js.indexOf("{ id: 'ach_coll_65_8x8h', group: 'ach', title: '8×8 가운데 구멍 컬렉션 완전 정복', target: 65, reward: 100 }") >= 0 &&
+  js.indexOf("{ id: 'ach_coll_1010_5x12', group: 'ach', title: '5×12 세로 컬렉션 완전 정복', target: 1010, reward: 200 }") >= 0 &&
+  js.indexOf("{ id: 'ach_coll_2339_6x10', group: 'ach', title: '6×10 클래식 컬렉션 완전 정복', target: 2339, reward: 300 }") >= 0, 'v19 컬렉션 업적 4개 (100 → +80 · 65 → +100 · 1,010 → +200 · 2,339 → +300)');
+ok(js.indexOf('var lv12ByBoard = { \'6x10\': 0, \'5x12\': 0, \'8x8h\': 0 };') >= 0 && js.indexOf('for (var l = 1; l <= E.MAX_LEVEL; l++) {') >= 0 && js.indexOf('totalStars += E.starsForLevel(l, l === 12 ? lv12n : (s.clearedCounts[l] || 0));') >= 0, 'v19 boardSummaryAll — 3보드 × Lv.1~12 별 합(totalStars) · 보드별 Lv.12 수(lv12ByBoard) 계산');
+ok(js.indexOf('ach_stars_10: Math.min(10, s.totalStars)') >= 0 && js.indexOf('ach_stars_36: Math.min(36, s.totalStars)') >= 0 && js.indexOf('ach_stars_72: Math.min(72, s.totalStars)') >= 0 && js.indexOf('ach_stars_108: Math.min(108, s.totalStars)') >= 0, 'v19 별 업적 진행도 = 3보드 합산 별 개수');
+ok(js.indexOf('ach_coll_100: Math.min(100, s.lv12Collected)') >= 0 && js.indexOf("ach_coll_65_8x8h: Math.min(65, s.lv12ByBoard['8x8h'])") >= 0 && js.indexOf("ach_coll_1010_5x12: Math.min(1010, s.lv12ByBoard['5x12'])") >= 0 && js.indexOf("ach_coll_2339_6x10: Math.min(2339, s.lv12ByBoard['6x10'])") >= 0, 'v19 컬렉션 업적 진행도 = 3보드 합산 100 · 보드별 65 / 1,010 / 2,339');
+ok(js.indexOf('achSummaryCache = null;') >= 0 && (js.match(/achSummaryCache = null;/g) || []).length >= 3, 'v19 업적 요약 캐시 — 초기 · writeSave · 보드 전환 때 비움');
+ok(js.indexOf('function loadSaveRawFor(id)') >= 0 && js.indexOf('var s = (id === boardId) ? save : loadSaveRawFor(id);') >= 0 && js.indexOf('if (Bd.canonicalSolutionKey(key) !== key) continue;') >= 0, 'v19 다른 보드 업적 계산은 그 보드 인스턴스 규칙(Bd)으로 저장을 읽는다 — 활성 보드 검증과 무관');
+(function () {
+  var maxStars = 0;
+  for (var l = 1; l <= 12; l++) maxStars += E.starsForLevel(l, l === 12 ? 2339 : 99999);
+  eq(maxStars, 36, 'v19 보드 1개 최대 별 = 12레벨 × 3 = 36');
+  eq(maxStars * 3, 108, 'v19 3보드 × Lv.1~12 최대 별 합 = 108');
+  ok(E.getBoard('8x8h').total === 65 && E.getBoard('5x12').total === 1010 && E.getBoard('6x10').total === 2339, 'v19 컬렉션 목표 65 / 1,010 / 2,339 (engine.total)');
+})();
+
+/* v19 정답 1개 — 최상단 고스트 · unsolvable 원본 해답 1조각 */
+ok(css.indexOf('.piece.ghost.hint {') >= 0 && /\.piece\.ghost\.hint \{[^}]*pointer-events: none; z-index: 40;/.test(css), 'v19 .piece.ghost.hint 최상단 z-index 40 · pointer-events none');
+ok(/\.piece\.ghost\.hint \.shape \{[^}]*fill-opacity: \.42;[^}]*stroke: #fff8e6;[^}]*stroke-dasharray:/.test(css), 'v19 고스트 반투명 채움(.42) + 뚜렷한 밝은 점선 테두리');
+ok(css.indexOf('.piece.ghost.hint') >= 0 && css.indexOf('.piece.hint { pointer-events: none; z-index: 0; }') < 0, 'v19 이전 z-index 0 고스트 규칙 제거 — 모든 조각(z 1~12) 위에 표시');
+ok(js.indexOf("cls: 'ghost hint', noLabel: true,") >= 0 && js.indexOf("if (hintPiece) {\n      var hc = hintCellsFor(hintPiece);") >= 0 && js.indexOf('if (hintPiece && !placements[hintPiece]) {') < 0, 'v19 고스트 — placements 여부와 무관하게 pieceLayer 맨 끝에 렌더(틀린 자리에 놓인 조각 위에도 표시)');
+ok(js.indexOf('function originalHintOrder()') >= 0 && js.indexOf('var sp = E.solutionPlacementOf(puzzle, p);') >= 0 && js.indexOf('if (pl && sp && pl.o === sp.o && pl.x === sp.x && pl.y === sp.y) return;') >= 0 && js.indexOf('order.push(p);') >= 0, 'v19 originalHintOrder — 원본 해답 자리와 다른(미배치 · 틀린 자리) 조각만 순서대로');
+ok(js.indexOf("if (hs.status === 'unsolvable') {\n      var orderU = originalHintOrder();") >= 0, 'v19 doHint unsolvable 분기 — originalHintOrder 사용');
+ok(js.indexOf("if (hs.status === 'unsolvable') {\n      var orderU = originalHintOrder();") >= 0 &&
+  js.indexOf('var nextU = orderU[(idxU + 1) % orderU.length];') > js.indexOf('var orderU = originalHintOrder();') &&
+  js.indexOf('quests.wallet.hint -= 1;', js.indexOf('var orderU = originalHintOrder();')) > js.indexOf('var orderU = originalHintOrder();') &&
+  js.indexOf("toast('지금 배치로는 풀 수 없어요 — 원본 기준 ' + nextU + ' 조각 자리예요');") > js.indexOf("quests.wallet.hint -= 1;", js.indexOf('var orderU = originalHintOrder();')), 'v19 unsolvable — 첫 조각 선택 → 힌트 1개 차감 → 원본 기준 토스트 · 다시 누르면 다음 조각 순환');
+ok(js.indexOf('hintPiece = nextU;') >= 0 && js.indexOf('hintsUsed++;') >= 0 && js.indexOf('helperUsedThisPuzzle = true;') >= 0, 'v19 unsolvable 힌트도 hintPiece · hintsUsed · 노힌트 판정 기록');
+ok(js.indexOf("hintSolution.status === 'timeout' || hintSolution.status === 'unsolvable'") >= 0 && js.indexOf('return E.solutionCellsOf(puzzle, piece);') >= 0, 'v19 hintCellsFor — unsolvable 이면 원본 해답(puzzle.solution) 조각 칸 반환');
+ok(js.indexOf('hintCells: hintCellsNow,') >= 0 && js.indexOf('hintStatus: (hintSolution && hintSolution.sig === helperSignature()) ? hintSolution.status : null,') >= 0, 'v19 getState — hintCells · hintStatus 노출');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 

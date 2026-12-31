@@ -1,4 +1,12 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v18)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v19)
+ *  · v19 테스트 광고 1초(AD_SECONDS = 1) · 광고 완료 → 보석 지급 창(모달): 0초에 1회만 지급(gems += 20 · ad.count += 1 · 저장 · 효과음),
+ *      같은 모달에 `💎 +20 보석 지급 완료!` · `보유 💎 N` · `확인` 버튼(확인 · 배경 탭 · Esc 로 닫기 · 확인 눌러도 중복 지급 없음).
+ *      업적 확장(기존 6 + 신규 8 = 14): 별 누적 10/36/72/108 (💎 +20/+40/+80/+150 · 3보드 합산 최대 108개) ·
+ *      컬렉션 100개(💎 +80 · 3보드 합산) · 8×8 구멍 65/65(💎 +100) · 5×12 1,010/1,010(💎 +200) · 6×10 2,339/2,339(💎 +300).
+ *      진행도는 기존 보드별 저장(pentomino.save.v1 · .5x12 · .8x8h)에서 별 개수 · 컬렉션 수를 계산 · getState·version 19.
+ *      정답 1개 고스트: 고정·바닥·얹힘·선택 조각 등 모든 보드 조각 위(z-index 40 · 반투명 채움 + 뚜렷한 점선 테두리 ·
+ *      pieceLayer 맨 끝) · unsolvable 이어도 원본 해답(puzzle.solution) 기준으로 아직 제자리에 놓이지 않은 첫 조각을
+ *      hintPiece 로 골라 1개 차감 후 고스트 표시(다시 누르면 다음 조각 순환 · 토스트 '지금 배치로는 풀 수 없어요 — 원본 기준 X 조각 자리예요').
  *  · v18 보석(💎) · 상점 · 퀘스트 · `후보` 30초 타이머 — 3보드 공통 저장 `pentomino.quests.v1` (보드별 저장 키는 그대로):
  *      { gems(초기 1000), wallet{candidates:100, solve:100, hint:100}, ad{day, count}, daily{day, progress, claimed},
  *        monthly{month, progress, claimed}, ach{claimed} }. 설정 상수(AD_REWARD_GEMS · AD_DAILY_LIMIT · AD_SECONDS ·
@@ -119,7 +127,7 @@
   var QUEST_KEY = 'pentomino.quests.v1';      // 3보드 공통 저장 키 — 보드별 저장 키(pentomino.save.v1*)는 그대로
   var AD_REWARD_GEMS = 20;                    // 광고 1회 보상 💎 (테스트용 20 · 추후 5로 줄일 예정)
   var AD_DAILY_LIMIT = 5;                     // 하루 광고 최대 횟수
-  var AD_SECONDS = 3;                         // 모의 광고 재생 시간(초)
+  var AD_SECONDS = 1;                         // 모의 광고 재생 시간(초) — 테스트용 1초
   var HINT_PRICES = { candidates: 10, solve: 20, hint: 40 };   // 힌트 1개당 가격(💎)
   var CANDIDATE_SECONDS = 30;                 // 후보 힌트 유지 시간(초)
   var HINT_KINDS = ['candidates', 'solve', 'hint'];
@@ -137,7 +145,15 @@
     { id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어', target: 1, reward: 40 },
     { id: 'ach_lv12_1', group: 'ach', title: 'Lv.12 고유 해답 1개 수집', target: 1, reward: 40 },
     { id: 'ach_lv12_10', group: 'ach', title: 'Lv.12 고유 해답 10개 수집', target: 10, reward: 40 },
-    { id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 }
+    { id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 },
+    { id: 'ach_stars_10', group: 'ach', title: '누적 별 10개 달성', target: 10, reward: 20 },
+    { id: 'ach_stars_36', group: 'ach', title: '누적 별 36개 달성', target: 36, reward: 40 },
+    { id: 'ach_stars_72', group: 'ach', title: '누적 별 72개 달성', target: 72, reward: 80 },
+    { id: 'ach_stars_108', group: 'ach', title: '전체 별 108개 완전 정복', target: 108, reward: 150 },
+    { id: 'ach_coll_100', group: 'ach', title: 'Lv.12 고유 해답 100개 수집', target: 100, reward: 80 },
+    { id: 'ach_coll_65_8x8h', group: 'ach', title: '8×8 가운데 구멍 컬렉션 완전 정복', target: 65, reward: 100 },
+    { id: 'ach_coll_1010_5x12', group: 'ach', title: '5×12 세로 컬렉션 완전 정복', target: 1010, reward: 200 },
+    { id: 'ach_coll_2339_6x10', group: 'ach', title: '6×10 클래식 컬렉션 완전 정복', target: 2339, reward: 300 }
   ];
   var QUEST_GROUPS = ['daily', 'monthly', 'ach']; 
   var QUEST_GROUP_LABELS = { daily: '일간', monthly: '월간', ach: '업적' };
@@ -187,6 +203,7 @@
   var questSheet = $('questSheet'), questClose = $('questClose'), questCloseBtn = $('questCloseBtn'), questList = $('questList'), questTabs = $('questTabs'), questGems = $('questGems');
   var qtabBadges = { daily: $('qtabDailyBadge'), monthly: $('qtabMonthlyBadge'), ach: $('qtabAchBadge') };
   var adModal = $('adModal'), adLine = $('adLine'), adCountdown = $('adCountdown');
+  var adWatch = $('adWatch'), adReward = $('adReward'), adRewardTitle = $('adRewardTitle'), adRewardOwned = $('adRewardOwned'), adRewardOk = $('adRewardOk');
 
   /* ── 색 밝기 → 어두운 글자 여부 ──────────────────────── */
   function relLum(hex) {
@@ -262,6 +279,7 @@
     return s;
   }
   function writeSave() {
+    achSummaryCache = null;
     try { window.localStorage.setItem(activeSaveKey, JSON.stringify(save)); } catch (e) {}
   }
   function clearedCountOf(lv) { return save.clearedCounts[lv] || 0; }
@@ -346,11 +364,49 @@
     if (changed) writeQuestState();
     return changed;
   }
-  /* 보드 3개의 기존 저장을 읽어 업적 달성 여부를 판단한다 (3보드 공통 업적 · 영구 1회성) */
+  /* 보드 3개의 기존 저장을 읽어 업적 진행도(별 개수 · 컬렉션 수 포함)를 판단한다 (3보드 공통 업적 · 영구 1회성)
+   * v19: totalStars = 3보드 × Lv.1~12 별 합(최대 3×12×3 = 108) · lv12ByBoard = 보드별 Lv.12 고유 해답 수(2,339 / 1,010 / 65)
+   *      보드별 저장이 바뀔 때(writeSave · 보드 전환)만 캐시를 비운다. */
+  var achSummaryCache = null;
+  /* v19: 다른 보드 저장은 활성 보드 기준 검증(E.isValidBoardString · E.canonicalSolutionKey)을 거치지 않고
+   *      그 보드 인스턴스의 규칙으로 읽는다 — 8×8h 구멍 키('.')가 활성 보드 6×10 에서 걸러지지 않게. */
+  function loadSaveRawFor(id) {
+    var out = { clearedCounts: {}, lv12Solutions: [] };
+    try {
+      var raw = window.localStorage && window.localStorage.getItem(saveKeyFor(id));
+      if (!raw) return out;
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object') return out;
+      var k;
+      if (o.clearedCounts) for (k in o.clearedCounts) {
+        if (!Object.prototype.hasOwnProperty.call(o.clearedCounts, k)) continue;
+        var lv0 = parseInt(k, 10), cnt = Math.floor(Number(o.clearedCounts[k]));
+        if (lv0 >= 1 && lv0 <= E.MAX_LEVEL && isFinite(cnt) && cnt > 0) out.clearedCounts[lv0] = Math.min(999999, cnt);
+      }
+      if (o.cleared) for (k in o.cleared) {
+        var lv1 = parseInt(k, 10);
+        if (o.cleared[k] && lv1 >= 1 && lv1 <= E.MAX_LEVEL && !out.clearedCounts[lv1]) out.clearedCounts[lv1] = 1;
+      }
+      if (Array.isArray(o.lv12Solutions)) {
+        var Bd = E.getBoard(id), seen = {};
+        for (var i = 0; i < o.lv12Solutions.length; i++) {
+          var key = o.lv12Solutions[i];
+          if (!Bd || !Bd.isValidBoardString(key)) continue;
+          if (Bd.canonicalSolutionKey(key) !== key) continue;
+          if (seen[key]) continue;
+          seen[key] = 1;
+          out.lv12Solutions.push(key);
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
   function boardSummaryAll() {
-    var ids = ['6x10', '5x12', '8x8h'], totalClears = 0, boardsCleared = 0, maxLevelCleared = 0, lv12Collected = 0;
+    if (achSummaryCache) return achSummaryCache;
+    var ids = ['6x10', '5x12', '8x8h'], totalClears = 0, boardsCleared = 0, maxLevelCleared = 0, lv12Collected = 0, totalStars = 0;
+    var lv12ByBoard = { '6x10': 0, '5x12': 0, '8x8h': 0 };
     ids.forEach(function (id) {
-      var s = (id === boardId) ? save : loadSave(saveKeyFor(id));
+      var s = (id === boardId) ? save : loadSaveRawFor(id);
       var any = 0;
       for (var lv in s.clearedCounts) {
         if (!Object.prototype.hasOwnProperty.call(s.clearedCounts, lv)) continue;
@@ -360,27 +416,47 @@
         if (ln > maxLevelCleared) maxLevelCleared = ln;
       }
       if (any > 0) boardsCleared++;
-      lv12Collected += (s.lv12Solutions ? s.lv12Solutions.length : 0);
+      var lv12n = s.lv12Solutions ? s.lv12Solutions.length : 0;
+      lv12Collected += lv12n;
+      lv12ByBoard[id] = lv12n;
+      for (var l = 1; l <= E.MAX_LEVEL; l++) {
+        totalStars += E.starsForLevel(l, l === 12 ? lv12n : (s.clearedCounts[l] || 0));
+      }
     });
-    return { totalClears: totalClears, boardsCleared: boardsCleared, maxLevelCleared: maxLevelCleared, lv12Collected: lv12Collected };
+    achSummaryCache = { totalClears: totalClears, boardsCleared: boardsCleared, maxLevelCleared: maxLevelCleared, lv12Collected: lv12Collected, totalStars: totalStars, lv12ByBoard: lv12ByBoard };
+    return achSummaryCache;
   }
-  function achAchieved() {
+  /* 업적 14개 진행도 — 기존 6개 + 별 4개(10/36/72/108) + 컬렉션 4개(100 · 8×8h 65 · 5×12 1,010 · 6×10 2,339) */
+  function achProgressAll() {
     var s = boardSummaryAll();
     return {
-      ach_first_clear: s.totalClears >= 1,
-      ach_all_boards: s.boardsCleared >= 3,
-      ach_lv10_clear: s.maxLevelCleared >= 10,
-      ach_lv12_1: s.lv12Collected >= 1,
-      ach_lv12_10: s.lv12Collected >= 10,
-      ach_lv12_50: s.lv12Collected >= 50
+      ach_first_clear: Math.min(1, s.totalClears),
+      ach_all_boards: Math.min(3, s.boardsCleared),
+      ach_lv10_clear: s.maxLevelCleared >= 10 ? 1 : 0,
+      ach_lv12_1: Math.min(1, s.lv12Collected),
+      ach_lv12_10: Math.min(10, s.lv12Collected),
+      ach_lv12_50: Math.min(50, s.lv12Collected),
+      ach_stars_10: Math.min(10, s.totalStars),
+      ach_stars_36: Math.min(36, s.totalStars),
+      ach_stars_72: Math.min(72, s.totalStars),
+      ach_stars_108: Math.min(108, s.totalStars),
+      ach_coll_100: Math.min(100, s.lv12Collected),
+      ach_coll_65_8x8h: Math.min(65, s.lv12ByBoard['8x8h']),
+      ach_coll_1010_5x12: Math.min(1010, s.lv12ByBoard['5x12']),
+      ach_coll_2339_6x10: Math.min(2339, s.lv12ByBoard['6x10'])
     };
+  }
+  function achAchieved() {
+    var p = achProgressAll(), out = {};
+    QUEST_DEFS.forEach(function (q) { if (q.group === 'ach') out[q.id] = p[q.id] >= q.target; });
+    return out;
   }
   function questById(id) {
     for (var i = 0; i < QUEST_DEFS.length; i++) if (QUEST_DEFS[i].id === id) return QUEST_DEFS[i];
     return null;
   }
   function questProgress(q) {
-    if (q.group === 'ach') return achAchieved()[q.id] ? q.target : 0;
+    if (q.group === 'ach') return achProgressAll()[q.id] || 0;
     var bucket = q.group === 'daily' ? quests.daily : quests.monthly;
     return Math.max(0, Math.min(q.target, Number(bucket.progress[q.id]) || 0));
   }
@@ -436,7 +512,7 @@
       ad: { day: quests.ad.day, count: quests.ad.count, limit: AD_DAILY_LIMIT, reward: AD_REWARD_GEMS },
       daily: { day: quests.daily.day, progress: shallowCopy(quests.daily.progress), claimed: shallowCopy(quests.daily.claimed) },
       monthly: { month: quests.monthly.month, progress: shallowCopy(quests.monthly.progress), claimed: shallowCopy(quests.monthly.claimed) },
-      ach: { claimed: shallowCopy(quests.ach.claimed), achieved: achAchieved() },
+      ach: { claimed: shallowCopy(quests.ach.claimed), achieved: achAchieved(), progress: achProgressAll() },
       claimable: claimableCount(),
       items: items
     };
@@ -462,7 +538,7 @@
   var helperUsedThisPuzzle = false;
   /* v18: 후보 30초 타이머 · 모의 광고 타이머 · 퀘스트 탭 */
   var candEndAt = 0, candTimerId = 0, candRemain = 0;
-  var adEndAt = 0, adTimerId = 0;
+  var adEndAt = 0, adTimerId = 0, adPhase = 'idle';   // v19: idle | counting | reward
   var questTab = 'daily';
   var cleared = false;
   var sheetOpen = false;
@@ -783,13 +859,15 @@
         style: 'left:' + bb.minX * cs + 'px;top:' + bb.minY * cs + 'px;--wv:' + waveDelay(bb) + 'ms;'
       });
     });
-    if (hintPiece && !placements[hintPiece]) {
+    /* v19: 정답 1개 고스트는 원래 놓인(틀린 자리 포함) 조각 위에도 겹쳐 보여야 하므로 placements 여부와 무관하게 맨 끝에 그린다.
+     *      CSS .piece.ghost.hint z-index 40 으로 모든 보드 조각(고정 1 · 바닥 3 · 얹힘 6 · 선택 12) 위에 표시. */
+    if (hintPiece) {
       var hc = hintCellsFor(hintPiece);
       if (hc) {
         var hb = bboxOfCells(hc);
         html += pieceMarkup(hintPiece, hb.rel, hb.w, hb.h, cs, {
           cls: 'ghost hint', noLabel: true,
-          style: 'left:' + hb.minX * cs + 'px;top:' + hb.minY * cs + 'px;'
+          style: 'left:' + hb.minX * cs + 'px;top:' + hb.minY * cs + 'px;--wv:0ms;'
         });
       }
     }
@@ -965,8 +1043,9 @@
     var count = progressCountOf(level);
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
+    var hintCellsNow = (hintPiece && hintCellsFor(hintPiece)) ? hintCellsFor(hintPiece).slice() : null;
     return {
-      version: 18,
+      version: 19,
       screen: screen,
       gems: quests.gems,
       wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
@@ -1023,6 +1102,8 @@
       timerRunning: timerOn,
       hintsUsed: hintsUsed,
       hintPiece: hintPiece,
+      hintCells: hintCellsNow,
+      hintStatus: (hintSolution && hintSolution.sig === helperSignature()) ? hintSolution.status : null,
       helpers: {
         candidates: helpState.candidates,
         candidatesRemaining: candRemaining(),
@@ -1126,6 +1207,7 @@
     LV12_TOTAL = E.LV12_TOTAL;
     activeSaveKey = saveKeyFor(boardId);
     save = loadSave();
+    achSummaryCache = null;
     puzzle = null; level = 1; puzzleId = 0;
     placements = {}; trayO = {}; selected = null; undoStack = []; hintPiece = null; hintsUsed = 0; cleared = false;
     stopCandidateHint(false, true);
@@ -1415,10 +1497,12 @@
     renderStore();
     emitState();
   }
-  /* 모의 광고: AD_SECONDS 초 카운트다운 뒤 자동 지급 */
+  /* v19 모의 광고: AD_SECONDS 초 카운트다운 → 0초에 1회만 보석 지급 → 같은 모달에 보석 지급 완료 창(확인) */
   function hideAdModal() {
-    window.clearInterval(adTimerId); adTimerId = 0; adEndAt = 0;
+    window.clearInterval(adTimerId); adTimerId = 0; adEndAt = 0; adPhase = 'idle';
     if (adModal && !adModal.hidden) adModal.hidden = true;
+    if (adWatch) adWatch.hidden = false;
+    if (adReward) adReward.hidden = true;
   }
   function startAd() {
     rolloverQuestState();
@@ -1427,6 +1511,9 @@
       return;
     }
     if (!adModal || !adModal.hidden) return;
+    adPhase = 'counting';
+    if (adWatch) adWatch.hidden = false;
+    if (adReward) adReward.hidden = true;
     adEndAt = performance.now() + AD_SECONDS * 1000;
     if (adLine) adLine.textContent = '테스트 광고 · ' + AD_SECONDS + '초 후 보석 지급';
     if (adCountdown) adCountdown.textContent = String(AD_SECONDS);
@@ -1436,20 +1523,27 @@
     adTimerId = window.setInterval(tickAd, 100);
   }
   function tickAd() {
+    if (adPhase !== 'counting') return;
     var rem = Math.max(0, Math.ceil((adEndAt - performance.now()) / 1000));
     if (adCountdown && adCountdown.textContent !== String(rem)) adCountdown.textContent = String(rem);
     if (rem <= 0) finishAd();
   }
+  /* 0초 도달 시 1회만 보석 지급 → 같은 모달에 `💎 +20 보석 지급 완료!` · `보유 💎 N` · `확인` 버튼 표시.
+   * 확인 클릭 · 배경 탭은 hideAdModal() 로 닫기만 한다(보석은 이미 지급 · 재지급 없음). */
   function finishAd() {
+    if (adPhase !== 'counting') return;
+    adPhase = 'reward';
     window.clearInterval(adTimerId); adTimerId = 0; adEndAt = 0;
-    if (!adModal || adModal.hidden) return;
-    adModal.hidden = true;
+    if (!adModal || adModal.hidden) { adPhase = 'idle'; return; }
     quests.ad.day = todayISO();
     quests.ad.count = Math.min(AD_DAILY_LIMIT, (quests.ad.count || 0) + 1);
     quests.gems = questCount(quests.gems + AD_REWARD_GEMS, 999999999);
     writeQuestState();
     Snd.play('star');
-    toast('광고 보상 💎 +' + AD_REWARD_GEMS + ' 받았어요');
+    if (adRewardTitle) adRewardTitle.textContent = '💎 +' + AD_REWARD_GEMS + ' 보석 지급 완료!';
+    if (adRewardOwned) adRewardOwned.textContent = '보유 💎 ' + fmtGems(quests.gems);
+    if (adWatch) adWatch.hidden = true;
+    if (adReward) adReward.hidden = false;
     updateQuestUi();
     if (storeSheet && !storeSheet.hidden) renderStore();
     updateSheetState();
@@ -1685,8 +1779,8 @@
   function invalidateHintSolution() {
     hintSolution = { sig: '', status: null, solution: null };
   }
-  /* v16: 정답 1개 고스트가 쓸 칸 — 현재 sig 의 캐시만 믿는다.
-   *    solvable 이면 그 해답의 조각 칸 · timeout 이면 원본 해답(puzzle.solution) fallback · 그 외 null */
+  /* v16→v19: 정답 1개 고스트가 쓸 칸 — 현재 sig 의 캐시만 믿는다.
+   *    solvable 이면 현재 배치 기준 해답의 조각 칸 · timeout · unsolvable 이면 원본 해답(puzzle.solution) 기준 1조각 · 그 외 null */
   function hintCellsFor(piece) {
     if (!puzzle || !piece) return null;
     var sig = helperSignature();
@@ -1695,8 +1789,20 @@
       var s = hintSolution.solution && hintSolution.solution[piece];
       return s && s.cells ? s.cells : null;
     }
-    if (hintSolution.status === 'timeout') return E.solutionCellsOf(puzzle, piece);
+    if (hintSolution.status === 'timeout' || hintSolution.status === 'unsolvable') return E.solutionCellsOf(puzzle, piece);
     return null;
+  }
+  /* v19: 원본 해답 기준 — 아직 제자리에 놓이지 않은 조각 순서(틀린 자리에 놓인 조각도 대상). 이미 해답 자리면 제외. */
+  function originalHintOrder() {
+    var order = [];
+    if (!puzzle) return order;
+    puzzle.missing.forEach(function (p) {
+      var sp = E.solutionPlacementOf(puzzle, p);
+      var pl = placements[p];
+      if (pl && sp && pl.o === sp.o && pl.x === sp.x && pl.y === sp.y) return;
+      order.push(p);
+    });
+    return order;
   }
 
   function doHint() {
@@ -1715,13 +1821,22 @@
       hintSolution = { sig: sig, status: res.status, solution: res.solution || null };
     }
     var hs = hintSolution;
-    /* v18: unsolvable 이면 차감 없이 안내, 그 외(solvable · timeout)는 1개 차감 후 표시 */
+    /* v19: unsolvable 이어도 원본 해답(puzzle.solution) 기준으로 아직 제자리에 놓이지 않은 첫 조각 1개를 보여 준다(힌트 1개 차감 · 다시 누르면 순환) */
     if (hs.status === 'unsolvable') {
-      hintPiece = null;
-      Snd.play('invalid');
+      var orderU = originalHintOrder();
+      if (!orderU.length) { hintPiece = null; renderBoardPieces(); updateHud(); emitState(); return; }
+      var idxU = orderU.indexOf(hintPiece);
+      var nextU = orderU[(idxU + 1) % orderU.length];
+      quests.wallet.hint -= 1;
+      writeQuestState();
+      helperUsedThisPuzzle = true;
+      hintPiece = nextU;
+      hintsUsed++;
+      Snd.play('hint');
       renderBoardPieces();
       updateHud();
-      toast('지금 배치로는 풀 수 없어요 — 다른 조각을 빼 보세요');
+      toast('지금 배치로는 풀 수 없어요 — 원본 기준 ' + nextU + ' 조각 자리예요');
+      updateQuestUi();
       emitState();
       return;
     }
@@ -2628,6 +2743,8 @@
   storeCloseBtn.addEventListener('click', hideStore);
   storeSheet.addEventListener('click', function (e) { if (e.target === storeSheet) hideStore(); });
   btnWatchAd.addEventListener('click', startAd);
+  adRewardOk.addEventListener('click', hideAdModal);
+  adModal.addEventListener('click', function (e) { if (e.target === adModal && adPhase === 'reward') hideAdModal(); });
   buyBtns.forEach(function (btn) {
     btn.addEventListener('click', function () { buyHint(btn.getAttribute('data-kind')); });
   });
@@ -2675,7 +2792,7 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
-      if (!adModal.hidden) return;
+      if (!adModal.hidden) { if (adPhase === 'reward') hideAdModal(); return; }
       if (!questSheet.hidden) { hideQuests(); return; }
       if (!storeSheet.hidden) { hideStore(); return; }
       if (!collectionDetail.hidden) { hideCollectionDetail(); return; }
@@ -2700,7 +2817,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 18,
+    version: 19,
     getState: getState,
     getQuests: function () { return questsSnapshot(); },
     openStore: openStore,

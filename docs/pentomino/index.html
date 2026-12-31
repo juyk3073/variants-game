@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1e1c18">
 <title>펜토미노 — 클래식 퍼즐</title>
 <meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 3가지 보드(6×10 클래식 · 5×12 세로 · 8×8 가운데 2×2 구멍)를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1 인터랙티브 튜토리얼~Lv.12 빈 보드 모양 컬렉션 2,339 / 1,010 / 65개), 레벨별 누적 클리어로 별 3개까지.">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -270,12 +270,20 @@
     </div>
   </div>
 
-  <!-- ══════════ 모의 광고 모달 (v18 — 3초 뒤 자동 보상) ══════════ -->
+  <!-- ══════════ 모의 광고 모달 (v19 — 1초 테스트 광고 → 💎 +20 보석 지급 완료 창 · 확인) ══════════ -->
   <div class="overlay ad-overlay" id="adModal" hidden>
-    <div class="ad-card" role="dialog" aria-modal="true" aria-label="테스트 광고">
-      <div class="ad-mark" aria-hidden="true">▶</div>
-      <p class="ad-line" id="adLine">테스트 광고 · 3초 후 보석 지급</p>
-      <div class="ad-countdown" id="adCountdown" aria-live="polite">3</div>
+    <div class="ad-card" id="adCard" role="dialog" aria-modal="true" aria-label="테스트 광고">
+      <div class="ad-watch" id="adWatch">
+        <div class="ad-mark" aria-hidden="true">▶</div>
+        <p class="ad-line" id="adLine">테스트 광고 · 1초 후 보석 지급</p>
+        <div class="ad-countdown" id="adCountdown" aria-live="polite">1</div>
+      </div>
+      <div class="ad-reward" id="adReward" hidden>
+        <div class="ad-reward-icon" aria-hidden="true">💎</div>
+        <p class="ad-reward-title" id="adRewardTitle">💎 +20 보석 지급 완료!</p>
+        <p class="ad-reward-owned" id="adRewardOwned">보유 💎 1,020</p>
+        <button type="button" class="btn primary ad-ok" id="adRewardOk">확인</button>
+      </div>
     </div>
   </div>
 
@@ -308,11 +316,11 @@
 
 </main>
 
-<script src="solutions.js?v=18"></script>
-<script src="solutions-5x12.js?v=18"></script>
-<script src="solutions-8x8h.js?v=18"></script>
-<script src="engine.js?v=18"></script>
-<script src="sound.js?v=18"></script>
-<script src="script.js?v=18"></script>
+<script src="solutions.js?v=19"></script>
+<script src="solutions-5x12.js?v=19"></script>
+<script src="solutions-8x8h.js?v=19"></script>
+<script src="engine.js?v=19"></script>
+<script src="sound.js?v=19"></script>
+<script src="script.js?v=19"></script>
 </body>
 </html>
