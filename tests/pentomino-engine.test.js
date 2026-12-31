@@ -72,6 +72,10 @@
  *    정답 1개 고스트 최상단(.piece.ghost.hint z-index 40 — 고정·바닥·얹힘·선택 등 모든 보드 조각 위 · 반투명 채움 + 뚜렷한 점선) ·
  *    unsolvable 이어도 원본 해답(puzzle.solution) 기준 아직 제자리에 놓이지 않은 첫 조각을 1개 차감 후 고스트 표시 ·
  *    토스트 '지금 배치로는 풀 수 없어요 — 원본 기준 X 조각 자리예요' · 다시 누르면 다음 조각 순환
+ *  · v20: 트레이가 비어 있어도(모든 조각이 보드에 얹힘·겹침 · 미클리어) 정답 1개 버튼 항상 활성 —
+ *    updateHud `btnHint.disabled = cleared` (pc >= missing.length 비활성 제거) · doHint 초입 `if (!remaining.length) return` 제거 ·
+ *    solvable 이면 solution 키(얹힘 등) 순환 · unsolvable 이면 originalHintOrder 원본 기준 1조각 최상단 고스트 · 힌트 1개 차감 ·
+ *    timeout 이면 트레이 빈 경우 originalHintOrder 순환 · ?v=20 · version 20
  */
 'use strict';
 
@@ -1779,13 +1783,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=19') >= 0, 'style.css ?v=19');
-ok(html.indexOf('solutions.js?v=19') >= 0, 'solutions.js ?v=19');
-ok(html.indexOf('solutions-5x12.js?v=19') >= 0, 'solutions-5x12.js ?v=19');
-ok(html.indexOf('solutions-8x8h.js?v=19') >= 0, 'solutions-8x8h.js ?v=19');
-ok(html.indexOf('engine.js?v=19') >= 0, 'engine.js ?v=19');
-ok(html.indexOf('sound.js?v=19') >= 0, 'sound.js ?v=19');
-ok(html.indexOf('script.js?v=19') >= 0, 'script.js ?v=19');
+ok(html.indexOf('style.css?v=20') >= 0, 'style.css ?v=20');
+ok(html.indexOf('solutions.js?v=20') >= 0, 'solutions.js ?v=20');
+ok(html.indexOf('solutions-5x12.js?v=20') >= 0, 'solutions-5x12.js ?v=20');
+ok(html.indexOf('solutions-8x8h.js?v=20') >= 0, 'solutions-8x8h.js ?v=20');
+ok(html.indexOf('engine.js?v=20') >= 0, 'engine.js ?v=20');
+ok(html.indexOf('sound.js?v=20') >= 0, 'sound.js ?v=20');
+ok(html.indexOf('script.js?v=20') >= 0, 'script.js ?v=20');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1808,8 +1812,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 19,') >= 0, 'getState version 19');
-ok(js.indexOf('version: 19,') >= 0 && /window\.PentominoGame = \{\s*version: 19,/.test(js), 'window.PentominoGame.version = 19');
+ok(js.indexOf('version: 20,') >= 0, 'getState version 20');
+ok(js.indexOf('version: 20,') >= 0 && /window\.PentominoGame = \{\s*version: 20,/.test(js), 'window.PentominoGame.version = 20');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1988,7 +1992,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 19,/.test(js), 'v19 버전 19');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 20,/.test(js), 'v20 버전 20');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2250,7 +2254,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v18 도움말 보조기능 3개 안내(보석 · 상점 · 퀘스트 · 30초 제한)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=19') >= 0 && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v19 캐시 쿼리 ?v=19 (v10~v18 없음)');
+ok(html.indexOf('?v=20') >= 0 && !/\?v=19/.test(html) && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v20 캐시 쿼리 ?v=20 (v10~v19 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2551,6 +2555,16 @@ ok(js.indexOf("if (hs.status === 'unsolvable') {\n      var orderU = originalHin
 ok(js.indexOf('hintPiece = nextU;') >= 0 && js.indexOf('hintsUsed++;') >= 0 && js.indexOf('helperUsedThisPuzzle = true;') >= 0, 'v19 unsolvable 힌트도 hintPiece · hintsUsed · 노힌트 판정 기록');
 ok(js.indexOf("hintSolution.status === 'timeout' || hintSolution.status === 'unsolvable'") >= 0 && js.indexOf('return E.solutionCellsOf(puzzle, piece);') >= 0, 'v19 hintCellsFor — unsolvable 이면 원본 해답(puzzle.solution) 조각 칸 반환');
 ok(js.indexOf('hintCells: hintCellsNow,') >= 0 && js.indexOf('hintStatus: (hintSolution && hintSolution.sig === helperSignature()) ? hintSolution.status : null,') >= 0, 'v19 getState — hintCells · hintStatus 노출');
+
+/* v20 트레이가 비어도 정답 1개 항상 활성 */
+group('6h. v20 트레이 빈 상태에서도 정답 1개 활성');
+ok(js.indexOf('btnHint.disabled = cleared;') >= 0 && js.indexOf('btnHint.disabled = cleared || pc >= puzzle.missing.length;') < 0, 'v20 btnHint.disabled = cleared — 클리어 전엔 트레이가 비어도 항상 활성');
+ok(js.indexOf("if (!remaining.length) return;\n    if (quests.wallet.hint <= 0)") < 0, 'v20 doHint 초입 remaining.length 조기 return 제거');
+ok(js.indexOf('if (!order.length) order = Object.keys(hs.solution).filter(function (p) { return !!hs.solution[p]; });') >= 0, 'v20 solvable — 트레이가 비어 있으면 solution 키(얹힘 등) 순환');
+ok(js.indexOf('var orderT = remaining.length ? remaining : originalHintOrder();') >= 0, 'v20 timeout — 트레이가 비어 있으면 originalHintOrder 순환');
+ok(js.indexOf("if (hs.status === 'unsolvable') {", js.indexOf('function doHint()')) > js.indexOf('if (quests.wallet.hint <= 0) {', js.indexOf('function doHint()')), 'v20 unsolvable 분기는 보유량 확인 뒤 · remaining 와 무관하게 원본 기준 1조각');
+ok(css.indexOf('.piece.ghost.hint {') >= 0 && /\.piece\.ghost\.hint \{[^}]*pointer-events: none; z-index: 40;/.test(css), 'v20 고스트 최상단 z-index 40 유지 (모든 조각 위)');
+ok(html.indexOf('?v=20') >= 0 && js.indexOf('version: 20,') >= 0, 'v20 캐시 ?v=20 · version 20');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 

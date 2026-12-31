@@ -1,4 +1,9 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v19)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v20)
+ *  · v20 정답 1개는 클리어 전이면 트레이가 비어 있어도(모든 조각이 보드에 얹힘·겹침 · 미클리어) 항상 활성:
+ *      updateHud 의 btnHint.disabled = cleared (이전 pc >= missing.length 로 비활성) · doHint 초입의 remaining.length 조기 return 제거.
+ *      solvable 이면 solution 키(얹힘 등 아직 확정 안 된 조각)를 순환하고, unsolvable 이면 originalHintOrder 원본 기준 첫 조각을
+ *      최상단 고스트(z-index 40)로 표시 + 힌트 1개 차감 + '지금 배치로는 풀 수 없어요 — 원본 기준 X 조각 자리예요' 토스트.
+ *      getState·version 20.
  *  · v19 테스트 광고 1초(AD_SECONDS = 1) · 광고 완료 → 보석 지급 창(모달): 0초에 1회만 지급(gems += 20 · ad.count += 1 · 저장 · 효과음),
  *      같은 모달에 `💎 +20 보석 지급 완료!` · `보유 💎 N` · `확인` 버튼(확인 · 배경 탭 · Esc 로 닫기 · 확인 눌러도 중복 지급 없음).
  *      업적 확장(기존 6 + 신규 8 = 14): 별 누적 10/36/72/108 (💎 +20/+40/+80/+150 · 3보드 합산 최대 108개) ·
@@ -1019,7 +1024,7 @@
     btnRotate.disabled = cleared;
     btnFlip.disabled = cleared;
     btnRemove.disabled = cleared || !(selected && placements[selected]);
-    btnHint.disabled = cleared || pc >= puzzle.missing.length;
+    btnHint.disabled = cleared;   // v20: 클리어 전에는 트레이가 비어도 항상 활성
     var active = activePiece();
     btnRotate.classList.toggle('lit', !!active);
     btnFlip.classList.toggle('lit', !!active);
@@ -1045,7 +1050,7 @@
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     var hintCellsNow = (hintPiece && hintCellsFor(hintPiece)) ? hintCellsFor(hintPiece).slice() : null;
     return {
-      version: 19,
+      version: 20,
       screen: screen,
       gems: quests.gems,
       wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
@@ -1808,7 +1813,7 @@
   function doHint() {
     if (cleared || !puzzle) return;
     var remaining = puzzle.missing.filter(function (p) { return !placements[p]; });
-    if (!remaining.length) return;
+    /* v20: remaining.length === 0 이어도(트레이가 비어도) 클리어 전이면 계속 진행 — solvable 이면 solution 키 · unsolvable 이면 원본 기준 */
     if (quests.wallet.hint <= 0) {
       Snd.play('invalid');
       toast('정답 1개 힌트가 없어요 — 상점에서 구매해 보세요');
@@ -1841,12 +1846,14 @@
       return;
     }
     if (hs.status === 'timeout' || !hs.solution) {
+      /* 판이 너무 빈 경우 · v20 트레이가 비어 있으면 원본 해답 기준 순서로 순환 */
+      var orderT = remaining.length ? remaining : originalHintOrder();
+      if (!orderT.length) { hintPiece = null; renderBoardPieces(); updateHud(); emitState(); return; }
       quests.wallet.hint -= 1;
       writeQuestState();
       helperUsedThisPuzzle = true;
-      /* 판이 너무 빈 경우만: 기존처럼 원본 해답 기준으로 보여 준다 */
-      var idxT = remaining.indexOf(hintPiece);
-      var nextT = remaining[(idxT + 1) % remaining.length];
+      var idxT = orderT.indexOf(hintPiece);
+      var nextT = orderT[(idxT + 1) % orderT.length];
       hintPiece = nextT;
       hintsUsed++;
       Snd.play('hint');
@@ -1857,8 +1864,9 @@
       emitState();
       return;
     }
-    /* solvable: 해답에 있는 남은 조각만 순환 */
+    /* solvable: 해답에 있는 남은 조각만 순환 — v20: 트레이가 비어 있으면 해답의 키(얹힘 등 아직 확정 안 된 조각)를 순환 */
     var order = remaining.filter(function (p) { return !!hs.solution[p]; });
+    if (!order.length) order = Object.keys(hs.solution).filter(function (p) { return !!hs.solution[p]; });
     if (!order.length) { hintPiece = null; renderBoardPieces(); updateHud(); emitState(); return; }
     var idx = order.indexOf(hintPiece);
     var next = order[(idx + 1) % order.length];
@@ -2817,7 +2825,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 19,
+    version: 20,
     getState: getState,
     getQuests: function () { return questsSnapshot(); },
     openStore: openStore,
