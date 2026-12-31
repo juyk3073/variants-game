@@ -684,7 +684,7 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 14,
+      version: 15,
       screen: screen,
       boardId: boardId,
       boardLabel: B ? B.label : '',
@@ -2064,7 +2064,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 14,
+    version: 15,
     getState: getState,
     getBoardId: function () { return boardId; },
     switchBoard: switchBoard,

@@ -1,4 +1,7 @@
-/* 펜토미노 — style.css v14
+/* 펜토미노 — style.css v15
+ * v15: 도움말 바텀 시트 상단 잘림 수정 — .sheet max-height(85vh → min(85dvh, 85vh)) · flex column ·
+ *      .sheet.help .help-list 만 스크롤(flex: 1 1 auto · min-height: 0 · overflow-y: auto · overscroll-behavior: contain · -webkit-overflow-scrolling: touch) ·
+ *      .sheet-grip · .sheet-title · .sheet.help .btn(닫기) 는 flex-shrink: 0 고정 · .sheet-backdrop 상단 최소 여백(max(12px, safe-area-inset-top))
  * v14: 보조기능 3버튼(후보 · 풀 수 있나? · 정답 1개) 한 줄 배치 — 자릿수 보조기능 삭제(배지·강조 테두리·pulse 애니메이션 제거)
  *      트레이 .tray 상하 패딩 12px 는 선택 테두리 링(3px + 2px 이동)이 트레이 안쪽에 온전히 들어가도록 그대로 유지
  * v13: 트레이 .tray 상하 패딩 12px · 들어가는지 계산할 때 패딩을 빼고 trayFitsAt 이 판정 · 트레이 슬롯 최소 44px · tcs 비례 패딩/모서리
@@ -565,11 +568,15 @@ html, body {
 .sheet-backdrop {
   position: fixed; inset: 0; z-index: 70;
   display: flex; align-items: flex-end; justify-content: center;
+  padding-top: max(12px, env(safe-area-inset-top, 0px));
   background: rgba(8, 7, 6, .55);
   animation: fadeIn .18s ease both;
 }
 .sheet {
   width: 100%; max-width: 480px;
+  max-height: 85vh;
+  max-height: min(85dvh, 85vh);
+  display: flex; flex-direction: column;
   background: #2a2823; color: var(--ink);
   border-radius: 20px 20px 0 0;
   padding: 8px 12px calc(12px + var(--sab));
@@ -577,8 +584,8 @@ html, body {
   animation: sheetUp .24s cubic-bezier(.2, .9, .3, 1) both;
 }
 @keyframes sheetUp { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
-.sheet-grip { width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .2); margin: 2px auto 8px; }
-.sheet-title { font-size: 13px; color: var(--muted); text-align: center; padding: 0 0 8px; font-weight: 600; letter-spacing: .2px; }
+.sheet-grip { flex-shrink: 0; width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .2); margin: 2px auto 8px; }
+.sheet-title { flex-shrink: 0; font-size: 13px; color: var(--muted); text-align: center; padding: 0 0 8px; font-weight: 600; letter-spacing: .2px; }
 .sheet-row {
   width: 100%; height: 50px; border: none; border-radius: 13px;
   background: transparent; color: var(--ink);
@@ -590,6 +597,11 @@ html, body {
 .sheet-row:active { background: rgba(255, 255, 255, .08); transform: scale(.985); }
 .sheet.help { padding-bottom: calc(16px + var(--sab)); }
 .help-list { margin: 0 0 14px; padding: 0 4px 0 20px; display: flex; flex-direction: column; gap: 8px; }
+.sheet.help .help-list {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+}
+.sheet.help .btn { flex-shrink: 0; }
 .help-list li { font-size: 13.5px; line-height: 1.5; color: #ddd3c0; }
 .help-list b { color: var(--accent); font-weight: 700; }
 .sheet.help .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }

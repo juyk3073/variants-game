@@ -48,6 +48,9 @@
  *  · v14: 자릿수 보조기능 삭제(보조 바 3버튼 후보 · 풀 수 있나? · 정답 1개 한 줄 · .rc-badge/rc-one/rc-zero CSS 제거 ·
  *    script 의 helpState.counts · btnHelpCounts · E.piecePlacementCounts 호출 제거 · helpers.counts 없음 · 도움말 3개 안내 ·
  *    트레이 동적 확대·슬롯 전체+18px 빈틈 터치 인식·선택 테두리 여유 패딩 유지) · ?v=14 · version 14
+ *  · v15: 도움말 바텀 시트 상단 잘림 수정 — .sheet max-height 85vh → min(85dvh, 85vh) · display: flex · flex-direction: column ·
+ *    .sheet.help .help-list 만 스크롤(flex: 1 1 auto · min-height: 0 · overflow-y: auto · -webkit-overflow-scrolling: touch · overscroll-behavior: contain) ·
+ *    .sheet-grip · .sheet-title · .sheet.help .btn 닫기 flex-shrink: 0 · .sheet-backdrop 상단 최소 여백 · ?v=15 · version 15
  */
 'use strict';
 
@@ -1755,13 +1758,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=14') >= 0, 'style.css ?v=14');
-ok(html.indexOf('solutions.js?v=14') >= 0, 'solutions.js ?v=14');
-ok(html.indexOf('solutions-5x12.js?v=14') >= 0, 'solutions-5x12.js ?v=14');
-ok(html.indexOf('solutions-8x8h.js?v=14') >= 0, 'solutions-8x8h.js ?v=14');
-ok(html.indexOf('engine.js?v=14') >= 0, 'engine.js ?v=14');
-ok(html.indexOf('sound.js?v=14') >= 0, 'sound.js ?v=14');
-ok(html.indexOf('script.js?v=14') >= 0, 'script.js ?v=14');
+ok(html.indexOf('style.css?v=15') >= 0, 'style.css ?v=15');
+ok(html.indexOf('solutions.js?v=15') >= 0, 'solutions.js ?v=15');
+ok(html.indexOf('solutions-5x12.js?v=15') >= 0, 'solutions-5x12.js ?v=15');
+ok(html.indexOf('solutions-8x8h.js?v=15') >= 0, 'solutions-8x8h.js ?v=15');
+ok(html.indexOf('engine.js?v=15') >= 0, 'engine.js ?v=15');
+ok(html.indexOf('sound.js?v=15') >= 0, 'sound.js ?v=15');
+ok(html.indexOf('script.js?v=15') >= 0, 'script.js ?v=15');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1784,8 +1787,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 14,') >= 0, 'getState version 14');
-ok(js.indexOf('version: 14,') >= 0 && /window\.PentominoGame = \{\s*version: 14,/.test(js), 'window.PentominoGame.version = 14');
+ok(js.indexOf('version: 15,') >= 0, 'getState version 15');
+ok(js.indexOf('version: 15,') >= 0 && /window\.PentominoGame = \{\s*version: 15,/.test(js), 'window.PentominoGame.version = 15');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1964,7 +1967,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 14,/.test(js), 'v14 버전 14');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 15,/.test(js), 'v15 버전 15');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2226,7 +2229,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 (3개 · 횟수 제한 없음)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v14 도움말 보조기능 3개 안내(후보 · 풀 수 있나? · 정답 1개)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=14') >= 0 && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v14 캐시 쿼리 ?v=14 (v10~v13 없음)');
+ok(html.indexOf('?v=15') >= 0 && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v15 캐시 쿼리 ?v=15 (v10~v14 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2243,6 +2246,21 @@ ok(/\.helper-bar \{[^}]*flex-wrap: nowrap;[^}]*justify-content: center;/.test(cs
 ok(js.indexOf('var l = tr.left + padL, r = tr.right - padR, tp = tr.top + padT, bt = tr.bottom - padB;') >= 0 && js.indexOf('sr.left < l + 0.5 || sr.right > r - 0.5 || sr.top < tp + 0.5 || sr.bottom > bt - 0.5') >= 0 && js.indexOf("querySelectorAll('.rc-badge')") < 0, 'v14 들어가는지 판정 = 슬롯 실제 사각형이 트레이 내용 영역(패딩 제외) 안 (배지 검사 제거)');
 ok(js.indexOf('prevHidden !== helperStatus.hidden) refitTrayIfNeeded()') >= 0, 'v13 상태 줄 표시 변화 시 트레이 재스케일 유지');
 ok(js.indexOf('return E.pickPieceAtCell({ puzzle: puzzle, placements: placements, selected: selected }, rc.col, rc.row);') >= 0 && js.indexOf('Math.floor(x / (r.width / E.COLS))') >= 0, 'v12 보드 위 셀 단위 히트 판정은 그대로');
+
+/* ─────────────────────────────────────────── v15 도움말 시트 스크롤 정적 배선 ── */
+group('6c. v15 도움말 바텀 시트 스크롤 CSS');
+ok(/\.sheet \{[^}]*max-height: 85vh;[^}]*max-height: min\(85dvh, 85vh\);[^}]*display: flex;[^}]*flex-direction: column;/.test(css), 'v15 .sheet max-height(85vh fallback → min(85dvh, 85vh)) · flex column');
+ok(/\.sheet\.help \.help-list \{[^}]*flex: 1 1 auto;[^}]*min-height: 0;[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/.test(css), 'v15 .sheet.help .help-list 만 스크롤 (flex 1 1 auto · min-height 0 · overflow-y auto · overscroll-behavior contain)');
+ok(/\.sheet\.help \.help-list \{[^}]*(-webkit-overflow-scrolling: touch;)/.test(css), 'v15 .help-list 모멘텀 스크롤(-webkit-overflow-scrolling: touch)');
+ok(/\.sheet-grip \{[^}]*flex-shrink: 0;/.test(css), 'v15 .sheet-grip flex-shrink 0');
+ok(/\.sheet-title \{[^}]*flex-shrink: 0;/.test(css), 'v15 .sheet-title flex-shrink 0');
+ok(/\.sheet\.help \.btn \{[^}]*flex-shrink: 0;/.test(css), 'v15 #helpClose(.sheet.help .btn) flex-shrink 0');
+ok(/\.sheet-backdrop \{[^}]*padding-top: max\(12px, env\(safe-area-inset-top, 0px\)\);/.test(css), 'v15 .sheet-backdrop 상단 최소 여백(12px + safe-area)');
+ok(html.indexOf('id="helpClose"') >= 0 && html.indexOf('<ul class="help-list">') >= 0 && html.indexOf('id="helpSheet"') >= 0, 'v15 도움말 시트 구조 유지(helpSheet · help-list · helpClose)');
+ok(html.indexOf('id="helpClose" class="btn primary" type="button">닫기</button>') >= 0, 'v15 닫기 버튼 그대로');
+ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('키보드: <b>R</b> 회전') >= 0, 'v15 도움말 첫·마지막 항목 그대로');
+ok(html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0, 'v15 보조 바 3버튼(후보 · 풀 수 있나? · 정답 1개) 변경 없음');
+ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v15 저장 키 변경 없음');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 
