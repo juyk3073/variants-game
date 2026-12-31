@@ -51,6 +51,11 @@
  *  · v15: 도움말 바텀 시트 상단 잘림 수정 — .sheet max-height 85vh → min(85dvh, 85vh) · display: flex · flex-direction: column ·
  *    .sheet.help .help-list 만 스크롤(flex: 1 1 auto · min-height: 0 · overflow-y: auto · -webkit-overflow-scrolling: touch · overscroll-behavior: contain) ·
  *    .sheet-grip · .sheet-title · .sheet.help .btn 닫기 flex-shrink: 0 · .sheet-backdrop 상단 최소 여백 · ?v=15 · version 15
+ *  · v16: 정답 1개 = 현재 배치 기준 — engine.solveFromCurrent (solveCore 공유 · canSolve 반환 형태 유지) ·
+ *    script doHint 가 E.solveFromCurrent 로 해답 1개를 hintSolution={sig,status,solution} 에 캐시 · solvable 이면 그 해답 자리만 고스트 ·
+ *    unsolvable 이면 고스트 없이 안내 · timeout 만 puzzle.solution 원본 해답 fallback · 사용자 5×12 Lv.8(P,U,Y · 유일 해답) 검증 ·
+ *    트레이 윗부분 잘림 — refitTrayIfNeeded 실패 시 fitLayout 으로 cs 축소(하한 20 · layoutBusy/layoutPending) · .tray safe center + overflow-y auto ·
+ *    트레이 슬롯 크기 = 회전 무관 정사각 dim=max(w,h) 고정(.tray-art) · ?v=16 · version 16
  */
 'use strict';
 
@@ -1758,13 +1763,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=15') >= 0, 'style.css ?v=15');
-ok(html.indexOf('solutions.js?v=15') >= 0, 'solutions.js ?v=15');
-ok(html.indexOf('solutions-5x12.js?v=15') >= 0, 'solutions-5x12.js ?v=15');
-ok(html.indexOf('solutions-8x8h.js?v=15') >= 0, 'solutions-8x8h.js ?v=15');
-ok(html.indexOf('engine.js?v=15') >= 0, 'engine.js ?v=15');
-ok(html.indexOf('sound.js?v=15') >= 0, 'sound.js ?v=15');
-ok(html.indexOf('script.js?v=15') >= 0, 'script.js ?v=15');
+ok(html.indexOf('style.css?v=16') >= 0, 'style.css ?v=16');
+ok(html.indexOf('solutions.js?v=16') >= 0, 'solutions.js ?v=16');
+ok(html.indexOf('solutions-5x12.js?v=16') >= 0, 'solutions-5x12.js ?v=16');
+ok(html.indexOf('solutions-8x8h.js?v=16') >= 0, 'solutions-8x8h.js ?v=16');
+ok(html.indexOf('engine.js?v=16') >= 0, 'engine.js ?v=16');
+ok(html.indexOf('sound.js?v=16') >= 0, 'sound.js ?v=16');
+ok(html.indexOf('script.js?v=16') >= 0, 'script.js ?v=16');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1787,8 +1792,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 15,') >= 0, 'getState version 15');
-ok(js.indexOf('version: 15,') >= 0 && /window\.PentominoGame = \{\s*version: 15,/.test(js), 'window.PentominoGame.version = 15');
+ok(js.indexOf('version: 16,') >= 0, 'getState version 16');
+ok(js.indexOf('version: 16,') >= 0 && /window\.PentominoGame = \{\s*version: 16,/.test(js), 'window.PentominoGame.version = 16');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1967,7 +1972,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 15,/.test(js), 'v15 버전 15');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 16,/.test(js), 'v16 버전 16');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2229,7 +2234,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 (3개 · 횟수 제한 없음)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v14 도움말 보조기능 3개 안내(후보 · 풀 수 있나? · 정답 1개)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=15') >= 0 && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v15 캐시 쿼리 ?v=15 (v10~v14 없음)');
+ok(html.indexOf('?v=16') >= 0 && !/\?v=15/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v16 캐시 쿼리 ?v=16 (v10~v15 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2261,6 +2266,154 @@ ok(html.indexOf('id="helpClose" class="btn primary" type="button">닫기</button
 ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('키보드: <b>R</b> 회전') >= 0, 'v15 도움말 첫·마지막 항목 그대로');
 ok(html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0, 'v15 보조 바 3버튼(후보 · 풀 수 있나? · 정답 1개) 변경 없음');
 ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v15 저장 키 변경 없음');
+
+/* ─────────────────────────────────────────── v16 정답 1개(현재 배치 기준) · 트레이 잘림 · 고정 슬롯 크기 ── */
+group('6d. v16 solveFromCurrent · 정답 1개 현재 배치 기준 · 트레이 잘림 · 고정 정사각 슬롯');
+(function () {
+  var B5 = E.getBoard('5x12');
+  function C5(x, y) { return y * 5 + x; }
+  function cc(list) { return list.map(function (p) { return C5(p[0], p[1]); }).sort(function (a, b) { return a - b; }); }
+  /* 사용자 스크린샷 그대로의 5×12 Lv.8: 고정 F,T,V,N + 놓은 L,Z,I,W,X + 남은 P,U,Y
+   *  빈칸 15칸: Row0·Row1 전체, Row2 (0..3), Row3 (2) — 해답은 딱 1개 */
+  var userPz = {
+    missing: ['L', 'Z', 'I', 'W', 'X', 'P', 'U', 'Y'],
+    locked: [
+      { piece: 'F', cells: cc([[0, 7], [0, 8], [1, 8], [2, 8], [1, 9]]) },
+      { piece: 'T', cells: cc([[4, 8], [2, 9], [3, 9], [4, 9], [4, 10]]) },
+      { piece: 'V', cells: cc([[0, 9], [0, 10], [0, 11], [1, 11], [2, 11]]) },
+      { piece: 'N', cells: cc([[1, 10], [2, 10], [3, 10], [3, 11], [4, 11]]) }
+    ]
+  };
+  var userPlaced = {};
+  [['L', [[0, 3], [1, 3], [0, 4], [0, 5], [0, 6]]],
+   ['Z', [[3, 3], [1, 4], [2, 4], [3, 4], [1, 5]]],
+   ['I', [[4, 2], [4, 3], [4, 4], [4, 5], [4, 6]]],
+   ['W', [[2, 5], [3, 5], [1, 6], [2, 6], [1, 7]]],
+   ['X', [[3, 6], [2, 7], [3, 7], [4, 7], [3, 8]]]].forEach(function (t) {
+    var pl = B5.placementForCells(t[0], cc(t[1]));
+    ok(!!pl, 'v16 사용자 배치 ' + t[0] + ' 는 실제 조각 방향');
+    userPlaced[t[0]] = { o: pl.o, x: pl.x, y: pl.y };
+  });
+  var r0 = B5.canSolve(userPz, userPlaced, { maxNodes: 80000 });
+  eq(r0.status, 'solvable', 'v16 사용자 상황: 풀 수 있나? solvable');
+  eq(r0.remainingCount, 3, 'v16 사용자 상황: 남은 조각 3개(P,U,Y)');
+  var res = B5.solveFromCurrent(userPz, userPlaced, { maxNodes: 80000 });
+  eq(res.status, 'solvable', 'v16 solveFromCurrent 사용자 상황 solvable');
+  ok(Object.keys(res.solution).sort().join(',') === 'P,U,Y', 'v16 solution 키는 남은 조각(P,U,Y)만');
+  var expP = cc([[3, 0], [4, 0], [3, 1], [4, 1], [3, 2]]);   /* UUYPP / UYYPP / UUYP. / ..Y.. */
+  var expU = cc([[0, 0], [1, 0], [0, 1], [0, 2], [1, 2]]);
+  var expY = cc([[2, 0], [1, 1], [2, 1], [2, 2], [2, 3]]);
+  eq(JSON.stringify(res.solution.P.cells), JSON.stringify(expP), 'v16 해답 P = (3,0)(4,0)(3,1)(4,1)(3,2)');
+  eq(JSON.stringify(res.solution.U.cells), JSON.stringify(expU), 'v16 해답 U = (0,0)(1,0)(0,1)(0,2)(1,2)');
+  eq(JSON.stringify(res.solution.Y.cells), JSON.stringify(expY), 'v16 해답 Y = (2,0)(1,1)(2,1)(2,2)(2,3)');
+  /* 해답 각 조각은 유효한 방향·위치이고 실제 배치로 클리어 가능 */
+  var applied = B5.clonePlacements(userPlaced);
+  ['P', 'U', 'Y'].forEach(function (p) {
+    var s = res.solution[p];
+    var back = B5.placementForCells(p, s.cells);
+    ok(!!back && back.o === s.o && back.x === s.x && back.y === s.y, 'v16 solution.' + p + ' (o,x,y) 가 cells 와 일치');
+    applied[p] = { o: s.o, x: s.x, y: s.y };
+  });
+  ok(B5.isComplete(userPz, applied), 'v16 해답대로 놓으면 60칸 완성(isComplete)');
+  ok(B5.isValidBoardState(userPz, applied), 'v16 해답 배치는 겹침 없는 유효 상태');
+  var r1 = B5.canSolve(userPz, applied, { maxNodes: 80000 });
+  eq(r1.status, 'solvable', 'v16 해답 배치 후 canSolve solvable');
+  eq(r1.remainingCount, 0, 'v16 해답 배치 후 남은 조각 0');
+  /* 고스트가 겹치지 않는다: P·U·Y 해답 15칸은 서로 겹침 0, 원래 놓인 L·Z·I·W·X·고정 4개와도 겹침 0 */
+  var seen = {}; var dup = 0;
+  ['P', 'U', 'Y'].forEach(function (p) {
+    res.solution[p].cells.forEach(function (c) {
+      if (seen[c]) dup++;
+      seen[c] = 1;
+    });
+  });
+  eq(dup, 0, 'v16 해답 15칸 서로 겹침 0');
+  var occAll = B5.occupancy(userPz, userPlaced);
+  var clash = 0;
+  Object.keys(seen).forEach(function (c) { if (occAll[c]) clash++; });
+  eq(clash, 0, 'v16 해답 15칸은 이미 놓인 조각·고정 조각과 겹침 0');
+  eq(Object.keys(seen).length, 15, 'v16 해답이 채우는 칸 = 15칸');
+  /* 해답은 유일: 빈칸 15칸에 P 를 놓는 모든 자리 중 solvable 은 1개뿐 */
+  var emptyCells = [];
+  for (var y0 = 0; y0 < 4; y0++) for (var x0 = 0; x0 < 5; x0++) { var c0 = C5(x0, y0); if (!occAll[c0]) emptyCells.push(c0); }
+  var solP = 0, unsP = 0, unsExample = null;
+  var ORI = E.orientationCount('P');
+  for (var o = 0; o < ORI; o++) {
+    for (var yy = 0; yy < 12; yy++) for (var xx = 0; xx < 5; xx++) {
+      var cs0 = B5.cellsToBoard('P', o, xx, yy);
+      if (!cs0) continue;
+      var inside = true;
+      for (var k = 0; k < 5; k++) if (emptyCells.indexOf(cs0[k]) < 0) { inside = false; break; }
+      if (!inside) continue;
+      var pzTest = B5.clonePlacements(userPlaced); pzTest.P = { o: o, x: xx, y: yy };
+      var rr = B5.solveFromCurrent(userPz, pzTest, { maxNodes: 80000 });
+      if (rr.status === 'solvable') solP++; else if (rr.status === 'unsolvable') { unsP++; if (!unsExample) unsExample = { o: o, x: xx, y: yy, res: rr }; }
+    }
+  }
+  eq(solP, 1, 'v16 빈칸 15칸에 P 를 놓는 자리 중 풀 수 있는 곳은 1개(해답 유일)');
+  ok(unsP > 0 && !!unsExample, 'v16 P 를 엉뚱한 자리에 놓으면 unsolvable (' + unsP + '곳)');
+  eq(unsExample.res.solution, null, 'v16 unsolvable 이면 solution null');
+  var keysU = Object.keys(unsExample.res).sort().join(',');
+  eq(keysU, 'maxNodes,nodes,remainingCount,solution,status', 'v16 solveFromCurrent 결과 키(status·nodes·maxNodes·remainingCount·solution)');
+  /* 원본 해답(puzzle.solution)이 틀려도 solveFromCurrent 는 현재 배치 기준으로 찾는다 */
+  var fakePz = { missing: ['P', 'U', 'Y'], locked: userPz.locked, solution: [
+    { piece: 'U', cells: cc([[3, 0], [4, 0], [4, 1], [3, 2], [4, 2]]) },
+    { piece: 'P', cells: cc([[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]]) },
+    { piece: 'Y', cells: cc([[0, 2], [1, 2], [2, 2], [3, 2], [2, 1]]) }
+  ] };
+  var resFake = B5.solveFromCurrent(fakePz, userPlaced, { maxNodes: 80000 });
+  ok(resFake.status === 'solvable' && JSON.stringify(resFake.solution.U.cells) === JSON.stringify(expU), 'v16 solveFromCurrent 는 puzzle.solution 을 무시하고 현재 배치 기준 해답(겹치지 않는 U)');
+  /* timeout: 노드 상한이 작으면 timeout · solution null · canSolve 와 동일 규칙 */
+  var tiny = B5.solveFromCurrent(userPz, userPlaced, { maxNodes: 1 });
+  eq(tiny.status, 'timeout', 'v16 maxNodes 1 → timeout (노드 36개 필요)');
+  eq(tiny.solution, null, 'v16 timeout 이면 solution null');
+  ok(tiny.nodes === 1 && tiny.maxNodes === 1, 'v16 solveFromCurrent 노드 상한 준수');
+  /* canSolve 반환 호환 — 기존 키 그대로, solution 없음 */
+  var csKey = Object.keys(B5.canSolve(userPz, userPlaced, { maxNodes: 80000 })).sort().join(',');
+  eq(csKey, 'maxNodes,nodes,remainingCount,status', 'v16 canSolve 결과 키 호환(solution 없음)');
+  /* floating 은 canSolve 와 동일하게 제외하고 남은 조각으로 계산 */
+  var pz8 = B5.generatePuzzle(8, 0, SOL5);
+  var fl = {};
+  var sp = B5.solutionPlacementOf(pz8, pz8.missing[0]);
+  fl[pz8.missing[0]] = { o: sp.o, x: sp.x, y: sp.y };
+  var sf = B5.solveFromCurrent(pz8, fl, { maxNodes: 80000 });
+  ok(['solvable', 'unsolvable', 'timeout'].indexOf(sf.status) >= 0, 'v16 solveFromCurrent 정상 퍼즐 안전');
+  if (sf.status === 'solvable') {
+    ok(!(pz8.missing[0] in sf.solution) && Object.keys(sf.solution).length === pz8.missing.length - 1, 'v16 solution 은 남은 조각만 포함');
+  }
+  /* 3보드 Lv.4 퍼즐에서도 solvable 해답은 반드시 완성으로 이어진다 */
+  [['6x10', E.getBoard('6x10'), SOL], ['5x12', B5, SOL5], ['8x8h', E.getBoard('8x8h'), SOL8]].forEach(function (t) {
+    var bid = t[0], B = t[1], bank = t[2];
+    var pz = B.generatePuzzle(4, 0, bank);
+    var r = B.solveFromCurrent(pz, {}, { maxNodes: 80000 });
+    ok(r.status === 'solvable' || r.status === 'timeout', 'v16 ' + bid + ' Lv.4 solveFromCurrent 정상 반환');
+    if (r.status === 'solvable') {
+      var pls = {};
+      var allOk = true;
+      Object.keys(r.solution).forEach(function (p) {
+        var s = r.solution[p]; pls[p] = { o: s.o, x: s.x, y: s.y };
+        var chk = B.cellsToBoard(p, s.o, s.x, s.y);
+        if (!chk || JSON.stringify(chk.slice().sort(function (a, b) { return a - b; })) !== JSON.stringify(s.cells)) allOk = false;
+      });
+      ok(allOk, 'v16 ' + bid + ' solution cells = cellsToBoard(o,x,y)');
+      ok(B.isComplete(pz, pls), 'v16 ' + bid + ' Lv.4 해답대로 놓으면 완성');
+    }
+  });
+})();
+ok(engSrc.indexOf('function solveFromCurrent') >= 0 && engSrc.indexOf('function solveCore') >= 0 && engSrc.indexOf("'canSolve', 'solveFromCurrent'") >= 0, 'v16 engine solveFromCurrent · solveCore · 활성 보드 위임 등록');
+ok(E.solveFromCurrent && E.getBoard('5x12').solveFromCurrent && E.getBoard('6x10').solveFromCurrent && E.getBoard('8x8h').solveFromCurrent, 'v16 solveFromCurrent 3보드 API');
+ok(js.indexOf('E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v16 script.js doHint 가 solveFromCurrent 호출');
+ok(js.indexOf("hintSolution = { sig: '', status: null, solution: null }") >= 0 && js.indexOf('hintSolution = { sig: sig, status: res.status, solution: res.solution || null }') >= 0 && js.indexOf('function hintCellsFor(piece)') >= 0, 'v16 hintSolution 캐시 { sig, status, solution } · hintCellsFor');
+ok(js.indexOf('function invalidateHintSolution()') >= 0 && js.indexOf('invalidateHintSolution();') >= 0, 'v16 hintSolution 캐시 무효화');
+ok(js.indexOf('지금 배치로는 풀 수 없어요 — 다른 조각을 빼 보세요') >= 0 && js.indexOf('판이 너무 비어 있어요 — 원본 해답 기준 표시') >= 0, 'v16 unsolvable · timeout 안내 문구');
+ok(js.indexOf('hintSolution.status === \'solvable\'') >= 0 && js.indexOf('hintSolution.status === \'timeout\'') >= 0 && js.indexOf('E.solutionCellsOf(puzzle, piece)') >= 0, 'v16 solvable 은 현재 배치 해답 · timeout 만 원본 해답 fallback');
+ok(js.indexOf('!trayFitsAt(tcs)) fitLayout();') >= 0 && js.indexOf('if (layoutBusy) { layoutPending = true; return; }') >= 0 && js.indexOf('if (cs <= 20) break;') >= 0, 'v16 트레이 최소 크기로도 안 들어가면 fitLayout 으로 보드 축소(cs 하한 20 · 재귀 가드)');
+ok(js.indexOf('if (tray.scrollTop) tray.scrollTop = 0;') >= 0, 'v16 trayFitsAt 스크롤 위치 초기화 후 판정');
+ok(/\.tray \{[^}]*align-items: center; justify-content: center;[^}]*align-items: safe center; justify-content: safe center;[^}]*overflow-x: hidden; overflow-y: auto;/.test(css), 'v16 .tray safe center + overflow-y auto 안전장치');
+ok(js.indexOf('var dim = Math.max(or.w, or.h);') >= 0 && js.indexOf('var boxPx = dim * tcs;') >= 0 && js.indexOf('<span class="tray-art" style="width:\' + boxPx + \'px;height:\' + boxPx + \'px;">') >= 0, 'v16 트레이 슬롯 크기 = 회전 무관 정사각 dim=max(w,h) 고정');
+ok(js.indexOf('data-dim="\' + dim + \'"') >= 0 && /\.tray-art \{[^}]*display: flex; align-items: center; justify-content: center;/.test(css), 'v16 .tray-art 정사각 중앙 배치');
+ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0 && html.indexOf('id="helpSheet"') >= 0, 'v16 보조 바 3버튼 · 도움말 시트 유지');
+ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v16 저장 키 유지');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 

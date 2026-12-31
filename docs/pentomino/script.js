@@ -1,4 +1,11 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v14)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v16)
+ *  · v16 정답 1개 = 현재 배치 기준 — doHint 가 E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES }) 로
+ *      지금 배치에서 실제로 완성되는 해답 1개를 구해 hintSolution = { sig, status, solution } 에 캐시하고,
+ *      solvable 이면 그 해답의 남은 조각 자리만 고스트로 표시한다. unsolvable 이면 고스트 없이 안내 토스트,
+ *      timeout 이면 기존처럼 puzzle.solution 원본 해답 기준으로 표시(+안내). 배치·리셋·레벨 변경 시 캐시 무효화.
+ *  · v16 트레이 윗부분 잘림 방지 — refitTrayIfNeeded 에서 fitTrayScale 로도 안 들어가면 fitLayout 으로 보드(cs)를 줄여
+ *      트레이 공간 확보(layoutBusy 재귀 가드 · fitLayout cs 하한 26→20 · 상태 줄 변화 시 layoutPending 으로 한 번 더 맞춤) ·
+ *      .tray safe center + overflow-y: auto 안전장치.
  *  · v14 보조기능 3버튼 — 자릿수 보조기능 삭제(트레이 자릿수 배지 · 자릿수 상태 값 · 도움말 문구) →
  *      보조 바는 후보 · 풀 수 있나?(무제한) · 정답 1개 한 줄 배치. 트레이 동적 확대(fitTrayScale)·슬롯 전체+18px 빈틈
  *      터치 인식·선택 테두리 여유 패딩(.tray 12px)은 v13 그대로.
@@ -229,6 +236,8 @@
   var undoStack = [];
   var hintPiece = null;
   var hintsUsed = 0;
+  /* v16: 정답 1개 캐시 — 현재 배치(helperSignature) 기준 해답 { sig, status, solution } */
+  var hintSolution = { sig: '', status: null, solution: null };
   var cleared = false;
   var sheetOpen = false;
   var popPiece = null;
@@ -249,6 +258,7 @@
   var helpState = { candidates: false };
   var solveState = { key: null, result: null };   // result: { sig, status, text }
   var helpCache = { sig: '', conn: null };
+  var layoutBusy = false, layoutPending = false;   // v16: fitLayout 재귀 가드 · 도중에 트레이 상태가 바뀌면 한 번 더 맞춤
 
   /* ── 타이머 ───────────────────────────────────────────── */
   var timerAccum = 0, timerSince = 0, timerOn = false, pageSuspended = false;
@@ -528,7 +538,7 @@
       });
     });
     if (hintPiece && !placements[hintPiece]) {
-      var hc = E.solutionCellsOf(puzzle, hintPiece);
+      var hc = hintCellsFor(hintPiece);
       if (hc) {
         var hb = bboxOfCells(hc);
         html += pieceMarkup(hintPiece, hb.rel, hb.w, hb.h, cs, {
@@ -551,9 +561,14 @@
       var cls = 'tray-slot' + (selected === p ? ' selected' : '') +
         ((tutorialActive() && tutorial.visible && p === tutorial.target) ? ' tut-target' : '') +
         ((drag && drag.moved && drag.source === 'tray' && drag.piece === p) ? ' dragging' : '');
-      html += '<button type="button" class="' + cls + '" data-piece="' + p + '" aria-label="' + p + ' 조각' +
+      /* v16: 슬롯 크기를 현재 방향 (w,h) 가 아니라 회전해도 안 바뀌는 정사각형 dim=max(w,h) 로 고정 —
+       * 조각을 돌려도 줄바꿈·위치가 튀지 않는다. 조각 SVG 는 그 정사각형 중앙에 놓인다. */
+      var dim = Math.max(or.w, or.h);
+      var boxPx = dim * tcs;
+      html += '<button type="button" class="' + cls + '" data-piece="' + p + '" data-dim="' + dim + '" aria-label="' + p + ' 조각' +
         (selected === p ? ' (선택됨)' : '') + '">' +
-        pieceMarkup(p, or.cells, or.w, or.h, tcs, { gloss: true }) + '</button>';
+        '<span class="tray-art" style="width:' + boxPx + 'px;height:' + boxPx + 'px;">' +
+        pieceMarkup(p, or.cells, or.w, or.h, tcs, { gloss: true }) + '</span></button>';
     });
     trayInner.innerHTML = html;
   }
@@ -583,6 +598,7 @@
     tcs = t;
     screenGame.style.setProperty('--tcs', tcs + 'px');
     renderTray();
+    if (tray.scrollTop) tray.scrollTop = 0;   // v16: overflow-y auto 스크롤 위치와 무관하게 판정
     var ts = window.getComputedStyle(tray);
     var padL = parseFloat(ts.paddingLeft) || 0, padR = parseFloat(ts.paddingRight) || 0;
     var padT = parseFloat(ts.paddingTop) || 0, padB = parseFloat(ts.paddingBottom) || 0;
@@ -590,8 +606,13 @@
     var l = tr.left + padL, r = tr.right - padR, tp = tr.top + padT, bt = tr.bottom - padB;
     var slots = trayInner.querySelectorAll('.tray-slot'), i, sr;
     if (!slots.length) return true;
+    /* v16: 선택된 슬롯의 translateY(-2px) 같은 transform 은 레이아웃을 바꾸지 않으므로
+     * offset 기반 레이아웃 사각형으로 판정 — 회전·선택 상태여도 트레이 크기가 바뀌지 않는다. */
+    var ir = trayInner.getBoundingClientRect();
     for (i = 0; i < slots.length; i++) {
-      sr = slots[i].getBoundingClientRect();
+      var slLeft = ir.left + (slots[i].offsetLeft - trayInner.offsetLeft);
+      var slTop = ir.top + (slots[i].offsetTop - trayInner.offsetTop);
+      sr = { left: slLeft, top: slTop, right: slLeft + slots[i].offsetWidth, bottom: slTop + slots[i].offsetHeight };
       if (sr.left < l + 0.5 || sr.right > r - 0.5 || sr.top < tp + 0.5 || sr.bottom > bt - 0.5) return false;
     }
     return true;
@@ -613,29 +634,44 @@
   /* 남은 조각·방향이 바뀔 때마다 트레이 조각 크기를 다시 맞춘다 (드래그 중에는 건드리지 않는다) */
   function refitTrayIfNeeded() {
     if (!puzzle || screen !== 'game' || drag || cleared) return;
+    if (layoutBusy) { layoutPending = true; return; }
     var prev = tcs;
     fitTrayScale();
     if (prev !== tcs) screenGame.style.setProperty('--tcs', tcs + 'px');
+    /* v16: 최소 크기(TRAY_MIN_TCS)로도 안 들어가면 보드(cs) 자체를 줄여 트레이 공간을 확보한다 */
+    if (!trayFitsAt(tcs)) fitLayout();
   }
   /* 화면에 맞게 보드 칸 크기(cs)와 트레이 칸 크기(tcs)를 정한다.
    * v12: 보드를 줄여서라도 트레이에 적어도 보드 칸의 34%(최소 TRAY_MIN_TCS) 크기 조각이 들어가게 하고,
-   *      그 다음 그 트레이 공간에 맞는 가장 큰 tcs 를 고른다(남은 조각이 적을수록·트레이가 넓을수록 커진다). */
+   *      그 다음 그 트레이 공간에 맞는 가장 큰 tcs 를 고른다(남은 조각이 적을수록·트레이가 넓을수록 커진다).
+   * v16: cs 하한 26→20 · 상태 줄 등으로 트레이 높이가 바뀌면(layoutPending) 한 번 더 줄여 맞춘다. */
   function fitLayout() {
     if (!puzzle || screen !== 'game') return;
-    var vw = appEl.clientWidth || window.innerWidth;
-    var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.COLS));
-    cs = Math.max(24, maxCs);
-    for (var iter = 0; iter < 46; iter++) {
-      applyBoardSize();
-      if (trayFitsAt(Math.max(TRAY_MIN_TCS, Math.round(cs * TRAY_MIN_RATIO)))) break;
-      if (cs <= 26) break;
-      cs -= 1;
+    if (layoutBusy) { layoutPending = true; return; }
+    layoutBusy = true;
+    try {
+      var vw = appEl.clientWidth || window.innerWidth;
+      var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.COLS));
+      cs = Math.max(24, maxCs);
+      for (var pass = 0; pass < 4; pass++) {
+        layoutPending = false;
+        for (var iter = 0; iter < 46; iter++) {
+          applyBoardSize();
+          if (trayFitsAt(Math.max(TRAY_MIN_TCS, Math.round(cs * TRAY_MIN_RATIO)))) break;
+          if (cs <= 20) break;
+          cs -= 1;
+        }
+        applyBoardSize();
+        fitTrayScale();
+        applyBoardSize();
+        renderBoardPieces(drag && drag.moved && drag.source === 'board' ? drag.piece : null);
+        refreshHelpers();
+        if ((!layoutPending && trayFitsAt(tcs)) || cs <= 20) break;
+        cs -= 1;
+      }
+    } finally {
+      layoutBusy = false;
     }
-    applyBoardSize();
-    fitTrayScale();
-    applyBoardSize();
-    renderBoardPieces(drag && drag.moved && drag.source === 'board' ? drag.piece : null);
-    refreshHelpers();
   }
 
   /* ── HUD ──────────────────────────────────────────────── */
@@ -684,7 +720,7 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 15,
+      version: 16,
       screen: screen,
       boardId: boardId,
       boardLabel: B ? B.label : '',
@@ -840,6 +876,7 @@
     save = loadSave();
     puzzle = null; level = 1; puzzleId = 0;
     placements = {}; trayO = {}; selected = null; undoStack = []; hintPiece = null; hintsUsed = 0; cleared = false;
+    invalidateHintSolution();
     solveState = { key: null, result: null };
     helpCache = { sig: '', conn: null };
     hideMenu(); hideHelp(); hideCollection(); hideClearOverlay();
@@ -972,6 +1009,7 @@
     cleared = false;
     popPiece = null;
     drag = null;
+    invalidateHintSolution();
     solveState = { key: puzzle.key, result: null };
     helpCache = { sig: '', conn: null };
     if (swipe) cancelSwipe();
@@ -996,6 +1034,7 @@
     hintsUsed = 0;
     cleared = false;
     popPiece = null;
+    invalidateHintSolution();
     solveState.key = puzzle.key;
     solveState.result = null;
     if (swipe) cancelSwipe();
@@ -1208,6 +1247,7 @@
     var snap = undoStack.pop();
     placements = snap.placements;
     trayO = snap.trayO;
+    invalidateHintSolution();
     selected = null;
     popPiece = null;
     if (hintPiece && placements[hintPiece]) hintPiece = null;
@@ -1218,12 +1258,61 @@
     emitState();
   }
 
+  function invalidateHintSolution() {
+    hintSolution = { sig: '', status: null, solution: null };
+  }
+  /* v16: 정답 1개 고스트가 쓸 칸 — 현재 sig 의 캐시만 믿는다.
+   *    solvable 이면 그 해답의 조각 칸 · timeout 이면 원본 해답(puzzle.solution) fallback · 그 외 null */
+  function hintCellsFor(piece) {
+    if (!puzzle || !piece) return null;
+    var sig = helperSignature();
+    if (!hintSolution || hintSolution.sig !== sig) return null;
+    if (hintSolution.status === 'solvable') {
+      var s = hintSolution.solution && hintSolution.solution[piece];
+      return s && s.cells ? s.cells : null;
+    }
+    if (hintSolution.status === 'timeout') return E.solutionCellsOf(puzzle, piece);
+    return null;
+  }
+
   function doHint() {
     if (cleared || !puzzle) return;
     var remaining = puzzle.missing.filter(function (p) { return !placements[p]; });
     if (!remaining.length) return;
-    var idx = remaining.indexOf(hintPiece);
-    var next = remaining[(idx + 1) % remaining.length];
+    var sig = helperSignature();
+    /* v16: 지금 배치에서 실제로 완성되는 해답 1개를 구해 캐시한다 (풀 수 있나? 와 같은 엔진·규칙) */
+    if (!hintSolution || hintSolution.sig !== sig) {
+      var res = E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES });
+      hintSolution = { sig: sig, status: res.status, solution: res.solution || null };
+    }
+    var hs = hintSolution;
+    if (hs.status === 'unsolvable') {
+      hintPiece = null;
+      Snd.play('invalid');
+      renderBoardPieces();
+      updateHud();
+      toast('지금 배치로는 풀 수 없어요 — 다른 조각을 빼 보세요');
+      emitState();
+      return;
+    }
+    if (hs.status === 'timeout' || !hs.solution) {
+      /* 판이 너무 빈 경우만: 기존처럼 원본 해답 기준으로 보여 준다 */
+      var idxT = remaining.indexOf(hintPiece);
+      var nextT = remaining[(idxT + 1) % remaining.length];
+      hintPiece = nextT;
+      hintsUsed++;
+      Snd.play('hint');
+      renderBoardPieces();
+      updateHud();
+      toast('판이 너무 비어 있어요 — 원본 해답 기준 표시');
+      emitState();
+      return;
+    }
+    /* solvable: 해답에 있는 남은 조각만 순환 */
+    var order = remaining.filter(function (p) { return !!hs.solution[p]; });
+    if (!order.length) { hintPiece = null; renderBoardPieces(); updateHud(); emitState(); return; }
+    var idx = order.indexOf(hintPiece);
+    var next = order[(idx + 1) % order.length];
     hintPiece = next;
     hintsUsed++;
     Snd.play('hint');
@@ -1235,6 +1324,7 @@
 
   /* ── 놓기 · 집기 · 완성 ──────────────────────────────── */
   function afterBoardChange(placedPiece, floating) {
+    invalidateHintSolution();
     if (hintPiece && placements[hintPiece]) hintPiece = null;
     popPiece = placedPiece || null;
     renderBoardPieces();
@@ -1260,6 +1350,7 @@
     pushUndo();
     placements = E.removeSettled(puzzle, placements, piece);
     trayO[piece] = pl.o;
+    invalidateHintSolution();
     selected = piece;
     popPiece = null;
     if (hintPiece && placements[hintPiece]) hintPiece = null;
@@ -2064,7 +2155,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 15,
+    version: 16,
     getState: getState,
     getBoardId: function () { return boardId; },
     switchBoard: switchBoard,

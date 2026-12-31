@@ -1275,8 +1275,9 @@
     /* 5. 아직 풀 수 있나? — 현재 점유(고정 + 바닥 조각)를 고정하고 남은 빈칸을 남은 조각으로
      *    정확히 덮는 해가 있는지만 판정한다(해답 위치는 돌려주지 않는다).
      *    첫 빈칸(행 우선) 백트래킹 · 노드 상한(maxNodes) 초과 시 timeout.
-     *    반환: { status: 'solvable' | 'unsolvable' | 'timeout', nodes, maxNodes, remainingCount } */
-    function canSolve(puzzle, placements, opts) {
+     *    반환: { status: 'solvable' | 'unsolvable' | 'timeout', nodes, maxNodes, remainingCount }
+     *    v16: 공통 탐색 solveCore(withSolution) — solveFromCurrent 는 찾은 해답 배치까지 돌려준다. */
+    function solveCore(puzzle, placements, opts, withSolution) {
       opts = opts || {};
       var maxNodes = opts.maxNodes > 0 ? Math.floor(opts.maxNodes) : 80000;
       var st = analysisOccupancy(puzzle, placements);
@@ -1299,10 +1300,13 @@
       var emptyCount = 0;
       for (i = 0; i < gridCells; i++) if (!st.occ[i]) emptyCount++;
       if (emptyCount !== remaining.length * 5) {
-        return { status: 'unsolvable', nodes: 0, maxNodes: maxNodes, remainingCount: remaining.length, inconsistent: true };
+        var inc = { status: 'unsolvable', nodes: 0, maxNodes: maxNodes, remainingCount: remaining.length, inconsistent: true };
+        if (withSolution) inc.solution = null;
+        return inc;
       }
       var byCell = solverTable();
       var nodes = 0, timedOut = false;
+      var chosen = {};
       function search(lo, hi, mask) {
         if (lo === FULL_LO && hi === FULL_HI) return true;
         if (nodes >= maxNodes) { timedOut = true; return false; }
@@ -1316,15 +1320,40 @@
           var r = list[j];
           if (!(mask & (1 << r.pi))) continue;
           if ((lo & r.lo) || (hi & r.hi)) continue;
+          chosen[r.piece] = r;
           if (search((lo | r.lo) >>> 0, (hi | r.hi) >>> 0, mask & ~(1 << r.pi))) return true;
+          delete chosen[r.piece];
           if (timedOut) return false;
         }
         return false;
       }
       var found = search(occLo, occHi, remMask);
-      if (found) return { status: 'solvable', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
-      if (timedOut) return { status: 'timeout', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
-      return { status: 'unsolvable', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
+      if (found) {
+        var res = { status: 'solvable', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
+        if (withSolution) {
+          var sol = {};
+          for (i = 0; i < remaining.length; i++) {
+            var rec = chosen[remaining[i]];
+            if (!rec) continue;
+            sol[rec.piece] = { o: rec.o, x: rec.x, y: rec.y, cells: rec.cells.slice().sort(function (a, b) { return a - b; }) };
+          }
+          res.solution = sol;
+        }
+        return res;
+      }
+      var out = { status: timedOut ? 'timeout' : 'unsolvable', nodes: nodes, maxNodes: maxNodes, remainingCount: remaining.length };
+      if (withSolution) out.solution = null;
+      return out;
+    }
+    function canSolve(puzzle, placements, opts) {
+      return solveCore(puzzle, placements, opts, false);
+    }
+    /* v16: 현재 배치에서 남은 조각을 전부 덮는 실제 해답 1개.
+     *    반환: { status, nodes, maxNodes, remainingCount, solution: { [piece]: {o,x,y,cells} } | null }
+     *    solvable 이면 solution 은 남은 조각 전부의 배치 — 그대로 놓으면 클리어된다.
+     *    unsolvable · timeout 이면 solution: null. canSolve 와 같은 점유·floating 규칙. */
+    function solveFromCurrent(puzzle, placements, opts) {
+      return solveCore(puzzle, placements, opts, true);
     }
 
     return {
@@ -1393,7 +1422,8 @@
       validPlacementList: validPlacementList,
       piecePlacementCounts: piecePlacementCounts,
       connectionCandidates: connectionCandidates,
-      canSolve: canSolve
+      canSolve: canSolve,
+      solveFromCurrent: solveFromCurrent
     };
   }
 
@@ -1469,7 +1499,7 @@
     'isValidBoardString', 'canonicalSolutionKey', 'boardStringFromPlacements', 'boardStringFromSolution',
     'canonicalKeyFromPlacements', 'canonicalKeyFromSolution', 'initialTrayOrients', 'solutionCellsOf',
     'solutionPlacementOf', 'solveAll', 'isBlockedCell',
-    'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve'
+    'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve', 'solveFromCurrent'
   ];
   DELEGATE_FNS.forEach(function (name) {
     api[name] = function () {
