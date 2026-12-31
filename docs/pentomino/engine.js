@@ -1,4 +1,8 @@
-/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍)
+/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍) · v22: 보드별 레벨 목록
+ *
+ *  · v22 보드별 레벨 목록: 6×10 · 5×12 는 Lv.1~8 + 마지막 컬렉션(화면 표시 Lv.9 = 실제 레벨 12, 12조각 전부 빠짐),
+ *      8×8h 는 Lv.1~12 그대로. 표시 번호는 levels() 목록의 1-based 순번(displayOf/actualOf), 옛 9·10·11 은 resolveLevel 이 8 로 폴백.
+ *      최대 별 = 레벨 수 × 3 → 6×10 27 · 5×12 27 · 8×8h 36 · 전체 90.
  *
  *  · v10 보드 3종: 같은 엔진이 보드 설정(BOARD_CONFIGS)으로 3가지 모양을 지원한다.
  *      - '6x10' : 가로 6열 × 세로 10행 = 60칸 (v1~v9 클래식 · 고유 해답 2,339개 · D2 4대칭)
@@ -79,9 +83,12 @@
    *   total: 대칭 정규화 고유 해답 수 (전수 탐색 검산값 — tests/pentomino-engine.test.js 가 다시 센다)
    *   sym  : D2 = 4대칭(직사각형), D4 = 8대칭(정사각형) */
   var BOARD_CONFIGS = [
-    { id: '6x10', label: '6×10 클래식', short: '6×10', cols: 6, rows: 10, blocked: [], sym: 'D2', total: 2339, bankVar: 'PENTOMINO_SOLUTIONS' },
-    { id: '5x12', label: '5×12 세로', short: '5×12', cols: 5, rows: 12, blocked: [], sym: 'D2', total: 1010, bankVar: 'PENTOMINO_SOLUTIONS_5X12' },
-    { id: '8x8h', label: '8×8 가운데 구멍', short: '8×8 구멍', cols: 8, rows: 8, blocked: [27, 28, 35, 36], sym: 'D4', total: 65, bankVar: 'PENTOMINO_SOLUTIONS_8X8H' }
+    /* v22 levels: 그 보드에서 실제로 노출하는 레벨(빠진 조각 수 = 실제 레벨). 6×10·5×12 는 Lv.9~11 제거,
+     *   대신 마지막 자리(화면 표시 Lv.9)가 실제 레벨 12(12조각 전부 빠진 컬렉션 챌린지)다.
+     *   8×8h 는 Lv.1~12 그대로(화면 표시 Lv.12 = 실제 12). */
+    { id: '6x10', label: '6×10 클래식', short: '6×10', cols: 6, rows: 10, blocked: [], sym: 'D2', total: 2339, bankVar: 'PENTOMINO_SOLUTIONS', levels: [1, 2, 3, 4, 5, 6, 7, 8, 12] },
+    { id: '5x12', label: '5×12 세로', short: '5×12', cols: 5, rows: 12, blocked: [], sym: 'D2', total: 1010, bankVar: 'PENTOMINO_SOLUTIONS_5X12', levels: [1, 2, 3, 4, 5, 6, 7, 8, 12] },
+    { id: '8x8h', label: '8×8 가운데 구멍', short: '8×8 구멍', cols: 8, rows: 8, blocked: [27, 28, 35, 36], sym: 'D4', total: 65, bankVar: 'PENTOMINO_SOLUTIONS_8X8H', levels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }
   ];
   var BOARD_IDS = BOARD_CONFIGS.map(function (c) { return c.id; });
 
@@ -291,6 +298,8 @@
     var bankVar = cfg.bankVar;
     var label = cfg.label;
     var short = cfg.short;
+    /* v22: 이 보드에서 노출하는 레벨 목록(실제 레벨 = 빠진 조각 수). 화면 표시 번호는 이 목록의 1-based 순번. */
+    var levelsList = cfg.levels.slice().sort(function (a, b) { return a - b; });
     var EMPTY_BOARD_LO = 0, EMPTY_BOARD_HI = 0;     // 구멍 칸을 미리 채워 둔 마스크
 
     /* 구멍 칸 마스크 (0..31 → lo, 32..63 → hi) */
@@ -1356,9 +1365,57 @@
       return solveCore(puzzle, placements, opts, true);
     }
 
+    /* ── v22 보드별 레벨 목록 · 표시 번호 매핑 ───────────────
+     *   levels()      : 이 보드의 실제 레벨 목록 (6×10·5×12 [1..8,12] · 8×8h [1..12])
+     *   displayOf(lv) : 실제 레벨 → 화면 표시 번호 (6×10·5×12 의 12 → 9, 8×8h 는 그대로). 없는 레벨이면 0
+     *   actualOf(n)   : 화면 표시 번호 → 실제 레벨 (6×10·5×12 의 9 → 12). 범위 밖이면 null
+     *   resolveLevel  : 6×10·5×12 에 옛 저장·URL 의 9/10/11 이 남아 있으면 안전하게 8 로 폴백(목록 밖은 이전 유효 레벨)
+     *   nextLevel     : 이 보드의 다음 레벨(실제). 6×10·5×12 8 → 12(표시 Lv.9) · 8×8h 8 → 9. 마지막이면 null
+     *   maxStars()    : 이 보드의 최대 별 = 레벨 수 × 3 (27 / 27 / 36) */
+    function levels() { return levelsList.slice(); }
+    function levelCount() { return levelsList.length; }
+    function maxStars() { return levelsList.length * 3; }
+    function displayOf(actual) {
+      var lv = Math.floor(Number(actual));
+      var idx = levelsList.indexOf(lv);
+      return idx >= 0 ? idx + 1 : 0;
+    }
+    function actualOf(display) {
+      var n = Math.floor(Number(display));
+      if (!isFinite(n) || n < 1 || n > levelsList.length) return null;
+      return levelsList[n - 1];
+    }
+    function resolveLevel(actual) {
+      var lv = Math.floor(Number(actual));
+      if (!isFinite(lv)) lv = 1;
+      lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
+      while (lv > MIN_LEVEL && levelsList.indexOf(lv) < 0) lv--;
+      return lv;
+    }
+    function nextLevel(actual) {
+      var lv = resolveLevel(actual);
+      var idx = levelsList.indexOf(lv);
+      if (idx < 0 || idx >= levelsList.length - 1) return null;
+      return levelsList[idx + 1];
+    }
+    function prevLevel(actual) {
+      var lv = resolveLevel(actual);
+      var idx = levelsList.indexOf(lv);
+      if (idx <= 0) return null;
+      return levelsList[idx - 1];
+    }
+
     return {
       id: boardId,
       boardId: boardId,
+      levels: levels,
+      levelCount: levelCount,
+      maxStars: maxStars,
+      displayOf: displayOf,
+      actualOf: actualOf,
+      resolveLevel: resolveLevel,
+      nextLevel: nextLevel,
+      prevLevel: prevLevel,
       label: label,
       short: short,
       cols: cols,
@@ -1459,8 +1516,9 @@
     SOLUTION_BLOCK: SOLUTION_BLOCK,
     BLOCKED_CHAR: BLOCKED_CHAR,
     BOARD_IDS: BOARD_IDS,
+    MAX_TOTAL_STARS: BOARD_CONFIGS.reduce(function (n, c) { return n + c.levels.length * 3; }, 0),
     BOARD_LIST: BOARD_CONFIGS.map(function (c) {
-      return { id: c.id, label: c.label, short: c.short, cols: c.cols, rows: c.rows, blocked: c.blocked.slice(), sym: c.sym, total: c.total };
+      return { id: c.id, label: c.label, short: c.short, cols: c.cols, rows: c.rows, blocked: c.blocked.slice(), sym: c.sym, total: c.total, levels: c.levels.slice(), levelCount: c.levels.length, maxStars: c.levels.length * 3 };
     }),
     getBoard: getBoard,
     setActiveBoard: setActiveBoard,
@@ -1499,7 +1557,8 @@
     'isValidBoardString', 'canonicalSolutionKey', 'boardStringFromPlacements', 'boardStringFromSolution',
     'canonicalKeyFromPlacements', 'canonicalKeyFromSolution', 'initialTrayOrients', 'solutionCellsOf',
     'solutionPlacementOf', 'solveAll', 'isBlockedCell',
-    'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve', 'solveFromCurrent'
+    'validPlacementList', 'piecePlacementCounts', 'connectionCandidates', 'canSolve', 'solveFromCurrent',
+    'levels', 'levelCount', 'maxStars', 'displayOf', 'actualOf', 'resolveLevel', 'nextLevel', 'prevLevel'
   ];
   DELEGATE_FNS.forEach(function (name) {
     api[name] = function () {

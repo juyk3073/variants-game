@@ -4,7 +4,7 @@
  *      보석이 단가보다 적으면 slider.disabled · value 1 · 구매 버튼 disabled). 슬라이더를 움직이면 `×N · N개 · 💎 합계`와
  *      버튼 `💎 합계 구매`가 실시간으로 갱신된다. 구매 시 qty 검증(1 <= qty · gems >= qty * unitPrice) → gems -= qty * price ·
  *      wallet[kind] += qty · 저장(writeQuestState) · 효과음 · 토스트 '후보 (30초) N개를 구매했어요!' · 각 행 max 재계산 · 수량 1로 초기화.
- *      getState·version 21.
+ *      getState·version 21.  v22: 보드별 레벨 목록(6×10·5×12 Lv.1~8 + 컬렉션 Lv.9 · 8×8h Lv.1~12) · 별 최대 90 · ach_stars_90.
  *  · v20 정답 1개는 클리어 전이면 트레이가 비어 있어도(모든 조각이 보드에 얹힘·겹침 · 미클리어) 항상 활성:
  *      updateHud 의 btnHint.disabled = cleared (이전 pc >= missing.length 로 비활성) · doHint 초입의 remaining.length 조기 return 제거.
  *      solvable 이면 solution 키(얹힘 등 아직 확정 안 된 조각)를 순환하고, unsolvable 이면 originalHintOrder 원본 기준 첫 조각을
@@ -149,19 +149,19 @@
     { id: 'daily_lv4', group: 'daily', title: 'Lv.4 이상 1회 클리어', target: 1, reward: 5 },
     { id: 'daily_lv7', group: 'daily', title: 'Lv.7 이상 1회 클리어', target: 1, reward: 10 },
     { id: 'monthly_lv7_5', group: 'monthly', title: 'Lv.7 이상 5회 클리어', target: 5, reward: 20 },
-    { id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어', target: 3, reward: 40 },
+    { id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어 (8×8 구멍)', target: 3, reward: 40 },
     { id: 'monthly_nohint_lv7_3', group: 'monthly', title: '노힌트 Lv.7 이상 3회 클리어', target: 3, reward: 40 },
     { id: 'ach_first_clear', group: 'ach', title: '첫 클리어', target: 1, reward: 10 },
     { id: 'ach_all_boards', group: 'ach', title: '3개 보드 모두 1회 이상 클리어', target: 3, reward: 20 },
-    { id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어', target: 1, reward: 40 },
-    { id: 'ach_lv12_1', group: 'ach', title: 'Lv.12 고유 해답 1개 수집', target: 1, reward: 40 },
-    { id: 'ach_lv12_10', group: 'ach', title: 'Lv.12 고유 해답 10개 수집', target: 10, reward: 40 },
-    { id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 },
+    { id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어 (8×8 구멍)', target: 1, reward: 40 },
+    { id: 'ach_lv12_1', group: 'ach', title: '컬렉션 고유 해답 1개 수집', target: 1, reward: 40 },
+    { id: 'ach_lv12_10', group: 'ach', title: '컬렉션 고유 해답 10개 수집', target: 10, reward: 40 },
+    { id: 'ach_lv12_50', group: 'ach', title: '컬렉션 고유 해답 50개 수집', target: 50, reward: 80 },
     { id: 'ach_stars_10', group: 'ach', title: '누적 별 10개 달성', target: 10, reward: 20 },
     { id: 'ach_stars_36', group: 'ach', title: '누적 별 36개 달성', target: 36, reward: 40 },
     { id: 'ach_stars_72', group: 'ach', title: '누적 별 72개 달성', target: 72, reward: 80 },
-    { id: 'ach_stars_108', group: 'ach', title: '전체 별 108개 완전 정복', target: 108, reward: 150 },
-    { id: 'ach_coll_100', group: 'ach', title: 'Lv.12 고유 해답 100개 수집', target: 100, reward: 80 },
+    { id: 'ach_stars_90', group: 'ach', title: '전체 별 90개 완전 정복', target: 90, reward: 150 },
+    { id: 'ach_coll_100', group: 'ach', title: '컬렉션 고유 해답 100개 수집', target: 100, reward: 80 },
     { id: 'ach_coll_65_8x8h', group: 'ach', title: '8×8 가운데 구멍 컬렉션 완전 정복', target: 65, reward: 100 },
     { id: 'ach_coll_1010_5x12', group: 'ach', title: '5×12 세로 컬렉션 완전 정복', target: 1010, reward: 200 },
     { id: 'ach_coll_2339_6x10', group: 'ach', title: '6×10 클래식 컬렉션 완전 정복', target: 2339, reward: 300 }
@@ -207,6 +207,7 @@
   var btnHelpCand = $('btnHelpCand'), btnHelpSolve = $('btnHelpSolve');
   /* v18 보석 · 상점 · 퀘스트 DOM */
   var levelsGemsNum = $('levelsGemsNum'), levelsQuests = $('levelsQuests'), levelsQuestBadge = $('levelsQuestBadge'), levelsStore = $('levelsStore');
+  var levelsStars = $('levelsStars'), levelsStarsNum = $('levelsStarsNum');
   var menuQuests = $('menuQuests'), menuQuestBadge = $('menuQuestBadge'), menuStore = $('menuStore');
   var storeSheet = $('storeSheet'), storeClose = $('storeClose'), storeCloseBtn = $('storeCloseBtn'), storeGems = $('storeGems'), storeWallet = $('storeWallet');
   var btnWatchAd = $('btnWatchAd'), adCount = $('adCount');
@@ -312,6 +313,36 @@
   function progressCountOf(lv) { return lv === 12 ? lv12Count() : clearedCountOf(lv); }
   function starsOf(lv) { return E.starsForLevel(lv, progressCountOf(lv)); }
 
+  /* ── v22 보드별 레벨 표시 매핑 ─────────────────────────────
+   *  level 변수는 지금까지처럼 '실제 레벨 = 빠진 조각 수'(1..12 · 저장 키도 실제 레벨 그대로).
+   *  화면에 보이는 번호만 보드별 목록의 순번이다 — 6×10·5×12: 실제 12 = 표시 Lv.9(컬렉션), 8×8h: 실제 12 = 표시 Lv.12. */
+  function displayLevelOf(lv) {
+    if (B && B.displayOf) { var d = B.displayOf(lv); if (d) return d; }
+    return lv;
+  }
+  function boardLevelList() {
+    if (B && B.levels) return B.levels();
+    var a = []; for (var i = 1; i <= E.MAX_LEVEL; i++) a.push(i); return a;
+  }
+  function boardMaxStars() {
+    if (B && B.maxStars) return B.maxStars();
+    return boardLevelList().length * 3;
+  }
+  function boardStarTotal() {
+    var sum = 0, list = boardLevelList();
+    for (var i = 0; i < list.length; i++) {
+      var lv = list[i];
+      sum += E.starsForLevel(lv, lv === 12 ? lv12Count() : clearedCountOf(lv));
+    }
+    return sum;
+  }
+  function updateBoardStarsLabel() {
+    if (!levelsStarsNum) return;
+    var total = boardStarTotal(), max = boardMaxStars();
+    levelsStarsNum.textContent = total + ' / ' + max;
+    if (levelsStars) levelsStars.setAttribute('aria-label', '이 보드 별 합계 ' + total + ' / ' + max);
+  }
+
   /* ── v18 보석 · 상점 · 퀘스트 저장 (3보드 공통 · pentomino.quests.v1) ────
    *  daily  : { day:'YYYY-MM-DD', progress:{daily_lv4,daily_lv7}, claimed:{} }  (매일 0시 초기화)
    *  monthly: { month:'YYYY-MM', progress:{monthly_lv7_5,monthly_lv10_3,monthly_nohint_lv7_3}, claimed:{} } (매월 1일 초기화)
@@ -366,6 +397,9 @@
       }
       if (o.ach && typeof o.ach === 'object' && o.ach.claimed && typeof o.ach.claimed === 'object') {
         questDefsIn('ach').forEach(function (q) { if (o.ach.claimed[q.id]) d.ach.claimed[q.id] = 1; });
+        /* v22: 별 업적이 108 → 90 이 되면서 id 가 ach_stars_108 → ach_stars_90 으로 바뀐다.
+         *      예전에 '전체 별 108개 완전 정복'을 이미 수령했으면 새 90개 업적 수령으로 이어 준다. */
+        if (o.ach.claimed.ach_stars_108 && !d.ach.claimed.ach_stars_90) d.ach.claimed.ach_stars_90 = 1;
       }
     } catch (e) {}
     return d;
@@ -424,27 +458,35 @@
     var ids = ['6x10', '5x12', '8x8h'], totalClears = 0, boardsCleared = 0, maxLevelCleared = 0, lv12Collected = 0, totalStars = 0;
     var lv12ByBoard = { '6x10': 0, '5x12': 0, '8x8h': 0 };
     ids.forEach(function (id) {
+      var Bd = E.getBoard(id);
+      var lvls = Bd.levels();             // v22: 그 보드에 실제로 있는 레벨만 집계(6×10·5×12 의 옛 9·10·11 기록 제외)
       var s = (id === boardId) ? save : loadSaveRawFor(id);
       var any = 0;
-      for (var lv in s.clearedCounts) {
-        if (!Object.prototype.hasOwnProperty.call(s.clearedCounts, lv)) continue;
+      lvls.forEach(function (lv) {
         var c = s.clearedCounts[lv] || 0;
-        totalClears += c; any += c;
-        var ln = parseInt(lv, 10);
-        if (ln > maxLevelCleared) maxLevelCleared = ln;
-      }
+        if (c > 0) {
+          totalClears += c; any += c;
+          var dn = Bd.displayOf(lv);      // 화면 표시 레벨 기준(6×10·5×12 의 실제 12 는 표시 Lv.9)
+          if (dn > maxLevelCleared) maxLevelCleared = dn;
+        }
+      });
       if (any > 0) boardsCleared++;
       var lv12n = s.lv12Solutions ? s.lv12Solutions.length : 0;
       lv12Collected += lv12n;
       lv12ByBoard[id] = lv12n;
-      for (var l = 1; l <= E.MAX_LEVEL; l++) {
-        totalStars += E.starsForLevel(l, l === 12 ? lv12n : (s.clearedCounts[l] || 0));
+      if (lv12n > 0) {
+        var d12 = Bd.displayOf(12);
+        if (d12 > maxLevelCleared) maxLevelCleared = d12;
       }
+      lvls.forEach(function (l) {
+        totalStars += E.starsForLevel(l, l === 12 ? lv12n : (s.clearedCounts[l] || 0));
+      });
     });
     achSummaryCache = { totalClears: totalClears, boardsCleared: boardsCleared, maxLevelCleared: maxLevelCleared, lv12Collected: lv12Collected, totalStars: totalStars, lv12ByBoard: lv12ByBoard };
     return achSummaryCache;
   }
-  /* 업적 14개 진행도 — 기존 6개 + 별 4개(10/36/72/108) + 컬렉션 4개(100 · 8×8h 65 · 5×12 1,010 · 6×10 2,339) */
+  /* 업적 14개 진행도 — 기존 6개 + 별 4개(10/36/72/90) + 컬렉션 4개(100 · 8×8h 65 · 5×12 1,010 · 6×10 2,339)
+   * v22: 보드마다 컬렉션 레벨 번호가 달라(6×10·5×12 Lv.9 · 8×8h Lv.12) 합산 업적은 '컬렉션 고유 해답'으로 표기. */
   function achProgressAll() {
     var s = boardSummaryAll();
     return {
@@ -457,7 +499,7 @@
       ach_stars_10: Math.min(10, s.totalStars),
       ach_stars_36: Math.min(36, s.totalStars),
       ach_stars_72: Math.min(72, s.totalStars),
-      ach_stars_108: Math.min(108, s.totalStars),
+      ach_stars_90: Math.min(90, s.totalStars),
       ach_coll_100: Math.min(100, s.lv12Collected),
       ach_coll_65_8x8h: Math.min(65, s.lv12ByBoard['8x8h']),
       ach_coll_1010_5x12: Math.min(1010, s.lv12ByBoard['5x12']),
@@ -497,11 +539,13 @@
   }
   function recordQuestClear(lv, noHint) {
     rolloverQuestState();
-    if (lv >= 4) quests.daily.progress.daily_lv4 = Math.min(1, (quests.daily.progress.daily_lv4 || 0) + 1);
-    if (lv >= 7) quests.daily.progress.daily_lv7 = Math.min(1, (quests.daily.progress.daily_lv7 || 0) + 1);
-    if (lv >= 7) quests.monthly.progress.monthly_lv7_5 = Math.min(5, (quests.monthly.progress.monthly_lv7_5 || 0) + 1);
-    if (lv >= 10) quests.monthly.progress.monthly_lv10_3 = Math.min(3, (quests.monthly.progress.monthly_lv10_3 || 0) + 1);
-    if (lv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3 = Math.min(3, (quests.monthly.progress.monthly_nohint_lv7_3 || 0) + 1);
+    /* v22: 퀘스트의 'Lv.N 이상' 은 화면 표시 레벨 기준 — 6×10·5×12 의 실제 12(컬렉션)는 표시 Lv.9 라 Lv.10 퀘스트에 들지 않는다 */
+    var dlv = displayLevelOf(lv);
+    if (dlv >= 4) quests.daily.progress.daily_lv4 = Math.min(1, (quests.daily.progress.daily_lv4 || 0) + 1);
+    if (dlv >= 7) quests.daily.progress.daily_lv7 = Math.min(1, (quests.daily.progress.daily_lv7 || 0) + 1);
+    if (dlv >= 7) quests.monthly.progress.monthly_lv7_5 = Math.min(5, (quests.monthly.progress.monthly_lv7_5 || 0) + 1);
+    if (dlv >= 10) quests.monthly.progress.monthly_lv10_3 = Math.min(3, (quests.monthly.progress.monthly_lv10_3 || 0) + 1);
+    if (dlv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3 = Math.min(3, (quests.monthly.progress.monthly_nohint_lv7_3 || 0) + 1);
     writeQuestState();
   }
   function claimQuest(id) {
@@ -1021,10 +1065,10 @@
     if (!puzzle) return;
     var pc = E.placedCount(placements);
     var floating = E.floatingPieces(puzzle, placements);
-    lvNum.textContent = puzzle.level;
+    lvNum.textContent = displayLevelOf(puzzle.level);
     tbPlaced.textContent = pc;
     tbTotal.textContent = puzzle.missing.length;
-    tbSub.title = '레벨 ' + puzzle.level + ' · ' + puzzle.missing.length + '조각 중 ' + pc + '개 놓음' + (floating.length ? ' · 위에 얹힘 ' + floating.length : '');
+    tbSub.title = '레벨 ' + displayLevelOf(puzzle.level) + ' · ' + puzzle.missing.length + '조각 중 ' + pc + '개 놓음' + (floating.length ? ' · 위에 얹힘 ' + floating.length : '');
     /* v5→v7: Lv.12 컬렉션 버튼 (모은 모양 수 배지) */
     var isLv12 = puzzle.level === 12;
     btnCollection.hidden = !isLv12;
@@ -1063,7 +1107,7 @@
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     var hintCellsNow = (hintPiece && hintCellsFor(hintPiece)) ? hintCellsFor(hintPiece).slice() : null;
     return {
-      version: 21,
+      version: 22,
       screen: screen,
       gems: quests.gems,
       wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
@@ -1078,6 +1122,12 @@
       boardBlocked: E.BLOCKED,
       boardTotal: LV12_TOTAL,
       level: level,
+      displayLevel: displayLevelOf(level),
+      boardLevels: boardLevelList(),
+      boardMaxStars: boardMaxStars(),
+      boardStars: boardStarTotal(),
+      nextLevel: (B && B.nextLevel) ? B.nextLevel(level) : null,
+      nextDisplayLevel: (B && B.nextLevel && B.nextLevel(level)) ? displayLevelOf(B.nextLevel(level)) : null,
       puzzleId: puzzleId,
       puzzleKey: puzzle ? puzzle.key : null,
       nextPuzzleId: save.nextPuzzleIds[level],
@@ -1162,18 +1212,20 @@
   var BOARD_UI = {
     '6x10': {
       hero: '빠진 조각 수가 레벨 · 6×10 클래식',
-      note: '12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 2,339개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
+      note: '12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~8 10회 클리어 ★★★<br>Lv.9 — 모양 컬렉션 2,339개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
       helpBoard: '12개의 펜토미노 조각을 <b>6×10</b> 보드에 빈칸 없이 채우면 완성입니다.',
-      helpColl: '<b>Lv.12 컬렉션</b> — 6×10 보드의 고유 모양은 모두 <b>2,339개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
-      collSub: '6×10 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록',
+      helpColl: '<b>Lv.9 컬렉션</b> — 6×10 보드의 고유 모양은 모두 <b>2,339개</b>. Lv.9(12조각 전부 빠진 빈 판)를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 2,339개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
+      collSub: '6×10 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.9를 완성하면 자동 등록',
+      emptyText: 'Lv.9를 완성하면 나만의 모양이 컬렉션에 등록돼요!',
       detailSub: '12조각이 6×10 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분'
     },
     '5x12': {
       hero: '빠진 조각 수가 레벨 · 5×12 세로',
-      note: '12조각 · 5×12 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 1,010개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
+      note: '12조각 · 5×12 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~8 10회 클리어 ★★★<br>Lv.9 — 모양 컬렉션 1,010개 (1개 ★ · 10개 ★★ · 50개 ★★★)',
       helpBoard: '12개의 펜토미노 조각을 <b>5×12</b> 보드에 빈칸 없이 채우면 완성입니다.',
-      helpColl: '<b>Lv.12 컬렉션</b> — 5×12 보드의 고유 모양은 모두 <b>1,010개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 1,010개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
-      collSub: '5×12 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록',
+      helpColl: '<b>Lv.9 컬렉션</b> — 5×12 보드의 고유 모양은 모두 <b>1,010개</b>. Lv.9(12조각 전부 빠진 빈 판)를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 1,010개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
+      collSub: '5×12 보드의 서로 다른 모양 (회전·반전 대칭은 같은 모양으로 셉니다) · Lv.9를 완성하면 자동 등록',
+      emptyText: 'Lv.9를 완성하면 나만의 모양이 컬렉션에 등록돼요!',
       detailSub: '12조각이 5×12 보드 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분'
     },
     '8x8h': {
@@ -1182,6 +1234,7 @@
       helpBoard: '12개의 펜토미노 조각을 <b>8×8 가운데 2×2 구멍</b> 보드에 빈칸 없이 채우면 완성입니다. 중앙 4칸은 막힌 구멍이라 조각을 놓을 수 없어요.',
       helpColl: '<b>Lv.12 컬렉션</b> — 8×8 가운데 2×2 구멍 보드의 고유 모양은 모두 <b>65개</b>. Lv.12를 완성해 <b>새 모양</b>을 찾을 때마다 발견 순서(#1, #2…)와 날짜가 <b>컬렉션</b>에 자동 등록되고, 처음 찾으면 축하가 울려요. 별은 1개 ★ · 10개 ★★ · 50개 ★★★, 65개를 다 모으면 <b>완전 정복</b>! 상단 <b>컬렉션</b> 버튼(레벨 선택 화면의 <b>컬렉션</b> 버튼에서도 열려요)에서 모은 모양을 썸네일로 보고, 썸네일을 탭하면 크게 확대해서 볼 수 있어요.',
       collSub: '8×8 가운데 2×2 구멍 보드의 서로 다른 모양 (회전·반전 8대칭은 같은 모양으로 셉니다) · Lv.12를 완성하면 자동 등록',
+      emptyText: 'Lv.12를 완성하면 나만의 모양이 컬렉션에 등록돼요!',
       detailSub: '12조각이 8×8 보드의 구멍 4칸을 뺀 60칸을 빈틈없이 채운 모양이에요 · 조각 글자와 색으로 구분'
     }
   };
@@ -1193,6 +1246,7 @@
     if (helpBoardLine) helpBoardLine.innerHTML = ui.helpBoard;
     if (helpCollLine) helpCollLine.innerHTML = ui.helpColl;
     if (collectionSub) collectionSub.textContent = ui.collSub;
+    if (collectionEmpty && ui.emptyText) collectionEmpty.textContent = ui.emptyText;
     if (collectionDetailSub) collectionDetailSub.textContent = ui.detailSub;
     if (boardTabs) {
       var tabs = boardTabs.querySelectorAll('.board-tab');
@@ -1273,6 +1327,7 @@
   }
   /* v5 레벨 카드: 레벨별 별 기준 (★★★까지 필요한 횟수/해답 수) 과 진행 표시 */
   function levelCardInfo(lv) {
+    var display = displayLevelOf(lv);      // v22: 카드에 보이는 번호(6×10·5×12 실제 12 → Lv.9)
     var stars = starsOf(lv);
     var count = progressCountOf(lv);
     var req = E.threeStarThreshold(lv);
@@ -1283,7 +1338,7 @@
         sub: count >= LV12_TOTAL ? '완전 정복' : '컬렉션 · ' + LV12_TOTAL.toLocaleString('en-US') + '개',
         prog: count.toLocaleString('en-US') + ' / ' + totalStr,
         reqText: '★★★ ' + req + '개',
-        aria: 'Lv.12 · 컬렉션 · 모은 모양 ' + count + ' / ' + LV12_TOTAL + ' · 별 ' + stars + '개 (★★★ ' + req + '개)',
+        aria: 'Lv.' + display + ' · 컬렉션 · 모은 모양 ' + count + ' / ' + LV12_TOTAL + ' · 별 ' + stars + '개 (★★★ ' + req + '개)',
         cls: ' challenge' + (count >= LV12_TOTAL ? ' perfect' : '')
       };
     }
@@ -1293,7 +1348,7 @@
         sub: '튜토리얼',
         prog: count > 0 ? '완료' : '0/1',
         reqText: '★★★ 1회',
-        aria: 'Lv.1 · 튜토리얼 · 1회 클리어하면 별 3개 · 완료 ' + count + '회 · 별 ' + stars + '개',
+        aria: 'Lv.' + display + ' · 튜토리얼 · 1회 클리어하면 별 3개 · 완료 ' + count + '회 · 별 ' + stars + '개',
         cls: ' tutorial'
       };
     }
@@ -1302,7 +1357,7 @@
       sub: lv + '조각',
       prog: count + '/' + req,
       reqText: '★★★ ' + req + '회',
-      aria: 'Lv.' + lv + ' · ' + lv + '조각 · ' + req + '회 클리어하면 별 3개 · 완료 ' + count + '회 · 별 ' + stars + '개',
+      aria: 'Lv.' + display + ' · ' + lv + '조각 · ' + req + '회 클리어하면 별 3개 · 완료 ' + count + '회 · 별 ' + stars + '개',
       cls: ''
     };
   }
@@ -1317,12 +1372,15 @@
   function renderLevelGrid() {
     updateLevelsCollectionLabel();
     var html = '';
-    for (var lv = 1; lv <= E.MAX_LEVEL; lv++) {
+    var levelsHere = boardLevelList();      // v22: 보드별 레벨 목록 — 6×10·5×12 9개(Lv.1~8 + 컬렉션 Lv.9) · 8×8h 12개
+    for (var li = 0; li < levelsHere.length; li++) {
+      var lv = levelsHere[li];
+      var display = displayLevelOf(lv);
       var info = levelCardInfo(lv);
       var done = info.stars > 0;
       var best = save.best[lv];
-      html += '<button type="button" class="level-tile' + (done ? ' cleared' : '') + (info.stars >= 3 ? ' star3' : '') + info.cls + '" data-level="' + lv + '" data-count="' + info.count + '" data-stars="' + info.stars + '" data-req="' + info.req + '" aria-label="' + info.aria + '">' +
-        '<span class="lt-head"><span class="lt-num">Lv.' + lv + '</span>' + (best ? '<span class="lt-best">' + fmtTime(best) + '</span>' : '') + '</span>' +
+      html += '<button type="button" class="level-tile' + (done ? ' cleared' : '') + (info.stars >= 3 ? ' star3' : '') + info.cls + '" data-level="' + lv + '" data-display="' + display + '" data-count="' + info.count + '" data-stars="' + info.stars + '" data-req="' + info.req + '" aria-label="' + info.aria + '">' +
+        '<span class="lt-head"><span class="lt-num">Lv.' + display + '</span>' + (best ? '<span class="lt-best">' + fmtTime(best) + '</span>' : '') + '</span>' +
         '<span class="lt-stars' + (info.stars >= 3 ? ' full' : '') + '" aria-hidden="true">' + starsMarkup(info.stars) + '</span>' +
         '<span class="lt-foot"><span class="lt-sub">' + info.sub + '</span><span class="lt-prog">' + info.prog + '</span></span>' +
         '<span class="lt-req">' + info.reqText + '</span>' +
@@ -1330,6 +1388,7 @@
         '</button>';
     }
     levelGrid.innerHTML = html;
+    updateBoardStarsLabel();
     updateQuestUi();
   }
 
@@ -1339,7 +1398,8 @@
    *   · 클리어하면 onClear 에서 nextPuzzleIds[lv] = 다음 번호(+1, 48개면 0으로 순환) → 다시 들어가면 새 퍼즐.
    *   · v7: 수동 '다른 퍼즐' 건너뛰기 제거 — 퍼즐을 풀어야만 다음 퍼즐 번호로 자동 전진한다(pid 는 외부/테스트 제어용 훅). */
   function startLevel(lv, pid) {
-    level = E.clampLevel(lv);
+    /* v22: 보드에 없는 옛 레벨(6×10·5×12 의 9·10·11)이 상태·URL 등에서 들어오면 안전하게 8 로 폴백 */
+    level = (B && B.resolveLevel) ? B.resolveLevel(lv) : E.clampLevel(lv);
     var bankLen = (SOL && SOL.length) ? SOL.length : 48;
     var nextSaved = save.nextPuzzleIds[level];
     var saved = save.puzzleIds[level];
@@ -1426,7 +1486,7 @@
   }
   function openMenu() {
     if (screen !== 'game' || !puzzle) return;
-    menuTitle.textContent = (B && B.short ? B.short + ' · ' : '') + 'Lv.' + level + ' · 퍼즐 ' + (puzzleId + 1);
+    menuTitle.textContent = (B && B.short ? B.short + ' · ' : '') + 'Lv.' + displayLevelOf(level) + ' · 퍼즐 ' + (puzzleId + 1);
     renderSoundLabels();
     menuSheet.hidden = false;
     updateSheetState();
@@ -1444,6 +1504,7 @@
   function updateQuestUi() {
     rolloverQuestState();
     if (levelsGemsNum) levelsGemsNum.textContent = fmtGems(quests.gems);
+    updateBoardStarsLabel();
     var total = claimableCount();
     if (levelsQuestBadge) levelsQuestBadge.hidden = total <= 0;
     if (menuQuestBadge) menuQuestBadge.hidden = total <= 0;
@@ -2055,8 +2116,9 @@
         clearBadge.hidden = !lv12New;
         clearCollection.hidden = false;
       } else {
-        clearTitle.textContent = level === 1 ? '튜토리얼 완료!' : 'Lv.' + level + ' 완성!';
-        clearSub.textContent = 'Lv.' + level + ' · ' + level + '조각 · ' + count + '번째 클리어' + (puzzleId > 0 ? ' · 퍼즐 ' + (puzzleId + 1) : '');
+        var clearDisplay = displayLevelOf(level);
+        clearTitle.textContent = level === 1 ? '튜토리얼 완료!' : 'Lv.' + clearDisplay + ' 완성!';
+        clearSub.textContent = 'Lv.' + clearDisplay + ' · ' + level + '조각 · ' + count + '번째 클리어' + (puzzleId > 0 ? ' · 퍼즐 ' + (puzzleId + 1) : '');
         clearSub.classList.remove('solution-new');
         /* 별 3칸 — 이번에 새로 얻은 별은 반짝 강조 */
         for (i = 0; i < 3; i++) {
@@ -2883,8 +2945,10 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 21,
+    version: 22,
     getState: getState,
+    getLevelList: function () { return boardLevelList(); },
+    displayLevelOf: displayLevelOf,
     getQuests: function () { return questsSnapshot(); },
     openStore: openStore,
     openQuests: openQuests,

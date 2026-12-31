@@ -737,6 +737,12 @@ html, body {
 }
 .gem-pill b { font-weight: 800; }
 .gem-pill.big { height: 34px; font-size: 15px; padding: 0 14px; }
+.star-pill { border-color: rgba(236, 185, 74, .34); background: rgba(236, 185, 74, .07); color: #f4cf7a; }
+@media (max-width: 360px) {
+  .levels-tools { gap: 4px; }
+  .levels-tools .gem-pill { padding: 0 8px; font-size: 12px; }
+  .levels-tools .ghost-chip { padding: 7px 9px; font-size: 11px; }
+}
 .dot-badge {
   position: absolute; top: -2px; right: -3px;
   width: 9px; height: 9px; border-radius: 50%;

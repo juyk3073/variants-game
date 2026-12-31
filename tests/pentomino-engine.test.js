@@ -1783,13 +1783,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=21') >= 0, 'style.css ?v=21');
-ok(html.indexOf('solutions.js?v=21') >= 0, 'solutions.js ?v=21');
-ok(html.indexOf('solutions-5x12.js?v=21') >= 0, 'solutions-5x12.js ?v=21');
-ok(html.indexOf('solutions-8x8h.js?v=21') >= 0, 'solutions-8x8h.js ?v=21');
-ok(html.indexOf('engine.js?v=21') >= 0, 'engine.js ?v=21');
-ok(html.indexOf('sound.js?v=21') >= 0, 'sound.js ?v=21');
-ok(html.indexOf('script.js?v=21') >= 0, 'script.js ?v=21');
+ok(html.indexOf('style.css?v=22') >= 0, 'style.css ?v=22');
+ok(html.indexOf('solutions.js?v=22') >= 0, 'solutions.js ?v=22');
+ok(html.indexOf('solutions-5x12.js?v=22') >= 0, 'solutions-5x12.js ?v=22');
+ok(html.indexOf('solutions-8x8h.js?v=22') >= 0, 'solutions-8x8h.js ?v=22');
+ok(html.indexOf('engine.js?v=22') >= 0, 'engine.js ?v=22');
+ok(html.indexOf('sound.js?v=22') >= 0, 'sound.js ?v=22');
+ok(html.indexOf('script.js?v=22') >= 0, 'script.js ?v=22');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1812,8 +1812,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 21,') >= 0, 'getState version 21');
-ok(js.indexOf('version: 21,') >= 0 && /window\.PentominoGame = \{\s*version: 21,/.test(js), 'window.PentominoGame.version = 21');
+ok(js.indexOf('version: 22,') >= 0, 'getState version 22');
+ok(js.indexOf('version: 22,') >= 0 && /window\.PentominoGame = \{\s*version: 22,/.test(js), 'window.PentominoGame.version = 22');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1957,7 +1957,7 @@ ok(js.indexOf("item.className = 'coll-item'") >= 0 && js.indexOf("idx.textConten
 ok(js.indexOf('function drawCollectionDetail') >= 0 && js.indexOf('function openCollectionDetail') >= 0 && js.indexOf('function hideCollectionDetail') >= 0, 'v7 썸네일 확대 보기 함수');
 ok(js.indexOf("collectionGrid.addEventListener('click', function (e) {") >= 0 && js.indexOf("collectionDetailClose.addEventListener('click', hideCollectionDetail)") >= 0, 'v7 확대 보기 열기/닫기 배선');
 ok(js.indexOf("if (screen === 'game' && !puzzle) return;") >= 0, 'v7 레벨 선택 화면에서도 컬렉션 열림');
-ok(html.indexOf('Lv.12를 완성하면 나만의 모양이 컬렉션에 등록돼요!') >= 0, 'v7 컬렉션 빈 상태 안내');
+ok(html.indexOf('Lv.9를 완성하면 나만의 모양이 컬렉션에 등록돼요!') >= 0 && js.indexOf("emptyText: 'Lv.9를 완성하면 나만의 모양이 컬렉션에 등록돼요!'") >= 0 && js.indexOf("emptyText: 'Lv.12를 완성하면 나만의 모양이 컬렉션에 등록돼요!'") >= 0, 'v22 컬렉션 빈 상태 안내 — 보드별 Lv.9(6×10·5×12) / Lv.12(8×8h)');
 ok(css.indexOf('.coll-progress') >= 0 && css.indexOf('.coll-progress-fill') >= 0 && css.indexOf('.coll-date') >= 0 && css.indexOf('.coll-detail-overlay') >= 0 && css.indexOf('.coll-detail-board') >= 0, 'v7 컬렉션 CSS(진행률·날짜·확대 보기)');
 ok(css.indexOf('.coll-item:active') >= 0 && css.indexOf('.ghost-chip.coll-chip-levels') >= 0, 'v7 컬렉션 썸네일 버튼 · 레벨 화면 컬렉션 버튼 CSS');
 ok(js.indexOf("clearNext.addEventListener('click', function () { startLevel(level); })") >= 0 && html.indexOf('>다음 퍼즐</button>') >= 0 && html.indexOf('다음 레벨') < 0, 'v7 클리어 화면: 다음 퍼즐(자동 전진된 새 퍼즐) — 다음 레벨 버튼 제거');
@@ -1992,7 +1992,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 21,/.test(js), 'v21 버전 21');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 22,/.test(js), 'v22 버전 22');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2254,7 +2254,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v18 도움말 보조기능 3개 안내(보석 · 상점 · 퀘스트 · 30초 제한)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=21') >= 0 && !/\?v=20/.test(html) && !/\?v=19/.test(html) && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v21 캐시 쿼리 ?v=21 (v10~v20 없음)');
+ok(html.indexOf('?v=22') >= 0 && !/\?v=21/.test(html) && !/\?v=20/.test(html) && !/\?v=19/.test(html) && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v22 캐시 쿼리 ?v=22 (v10~v21 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2463,12 +2463,12 @@ ok(js.indexOf('var HINT_PRICES = { candidates: 10, solve: 20, hint: 40 };') >= 0
 ok(js.indexOf('var QUEST_INITIAL_GEMS = 1000;') >= 0 && js.indexOf('var QUEST_INITIAL_WALLET = { candidates: 100, solve: 100, hint: 100 };') >= 0, 'v18 초기 gems 1000 · wallet 100/100/100');
 ok(js.indexOf('gems: QUEST_INITIAL_GEMS') >= 0 && js.indexOf('ad: { day: d, count: 0 }') >= 0 && js.indexOf('daily: { day: d, progress: { daily_lv4: 0, daily_lv7: 0 }, claimed: {} }') >= 0 && js.indexOf('monthly: { month: d.slice(0, 7), progress: { monthly_lv7_5: 0, monthly_lv10_3: 0, monthly_nohint_lv7_3: 0 }, claimed: {} }') >= 0 && js.indexOf('ach: { claimed: {} }') >= 0, 'v18 quests 저장 구조(gems · wallet · ad · daily · monthly · ach)');
 ok(js.indexOf("{ id: 'daily_lv4', group: 'daily', title: 'Lv.4 이상 1회 클리어', target: 1, reward: 5 }") >= 0 && js.indexOf("{ id: 'daily_lv7', group: 'daily', title: 'Lv.7 이상 1회 클리어', target: 1, reward: 10 }") >= 0, 'v18 일간 퀘스트 2개 (Lv.4 이상 💎+5 · Lv.7 이상 💎+10)');
-ok(js.indexOf("{ id: 'monthly_lv7_5', group: 'monthly', title: 'Lv.7 이상 5회 클리어', target: 5, reward: 20 }") >= 0 && js.indexOf("{ id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어', target: 3, reward: 40 }") >= 0 && js.indexOf("{ id: 'monthly_nohint_lv7_3', group: 'monthly', title: '노힌트 Lv.7 이상 3회 클리어', target: 3, reward: 40 }") >= 0, 'v18 월간 퀘스트 3개 (20/40/40)');
-ok(js.indexOf("{ id: 'ach_first_clear', group: 'ach', title: '첫 클리어', target: 1, reward: 10 }") >= 0 && js.indexOf("{ id: 'ach_all_boards', group: 'ach', title: '3개 보드 모두 1회 이상 클리어', target: 3, reward: 20 }") >= 0 && js.indexOf("{ id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어', target: 1, reward: 40 }") >= 0, 'v18 업적 3개 (첫 클리어 10 · 3보드 20 · Lv.10 40)');
-ok(js.indexOf("{ id: 'ach_lv12_1', group: 'ach', title: 'Lv.12 고유 해답 1개 수집', target: 1, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_10', group: 'ach', title: 'Lv.12 고유 해답 10개 수집', target: 10, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_50', group: 'ach', title: 'Lv.12 고유 해답 50개 수집', target: 50, reward: 80 }") >= 0, 'v18 업적 Lv.12 수집 1/10/50 → 40/40/80');
+ok(js.indexOf("{ id: 'monthly_lv7_5', group: 'monthly', title: 'Lv.7 이상 5회 클리어', target: 5, reward: 20 }") >= 0 && js.indexOf("{ id: 'monthly_lv10_3', group: 'monthly', title: 'Lv.10 이상 3회 클리어 (8×8 구멍)', target: 3, reward: 40 }") >= 0 && js.indexOf("{ id: 'monthly_nohint_lv7_3', group: 'monthly', title: '노힌트 Lv.7 이상 3회 클리어', target: 3, reward: 40 }") >= 0, 'v18 월간 퀘스트 3개 (20/40/40)');
+ok(js.indexOf("{ id: 'ach_first_clear', group: 'ach', title: '첫 클리어', target: 1, reward: 10 }") >= 0 && js.indexOf("{ id: 'ach_all_boards', group: 'ach', title: '3개 보드 모두 1회 이상 클리어', target: 3, reward: 20 }") >= 0 && js.indexOf("{ id: 'ach_lv10_clear', group: 'ach', title: 'Lv.10 이상 첫 클리어 (8×8 구멍)', target: 1, reward: 40 }") >= 0, 'v18 업적 3개 (첫 클리어 10 · 3보드 20 · Lv.10 40)');
+ok(js.indexOf("{ id: 'ach_lv12_1', group: 'ach', title: '컬렉션 고유 해답 1개 수집', target: 1, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_10', group: 'ach', title: '컬렉션 고유 해답 10개 수집', target: 10, reward: 40 }") >= 0 && js.indexOf("{ id: 'ach_lv12_50', group: 'ach', title: '컬렉션 고유 해답 50개 수집', target: 50, reward: 80 }") >= 0, 'v22 업적 컬렉션 수집 1/10/50 → 40/40/80 (보드별 Lv.9/Lv.12 표기 대신 컬렉션)');
 ok(js.indexOf('function boardSummaryAll()') >= 0 && js.indexOf('function achAchieved()') >= 0 && js.indexOf('function achProgressAll()') >= 0 && js.indexOf('ach_first_clear: Math.min(1, s.totalClears)') >= 0 && js.indexOf('ach_lv12_10: Math.min(10, s.lv12Collected)') >= 0 && js.indexOf('if (q.group === \'ach\') return achProgressAll()[q.id] || 0;') >= 0, 'v19 업적은 기존 보드별 저장 진행(별 · 컬렉션 포함)으로 자동 인식');
 ok(js.indexOf('function rolloverQuestState()') >= 0 && js.indexOf('if (quests.daily.day !== d)') >= 0 && js.indexOf('if (quests.monthly.month !== m)') >= 0 && js.indexOf("if (quests.ad.day !== d) { quests.ad = { day: d, count: 0 }; changed = true; }") >= 0, 'v18 날짜 · 월 바뀜 → 일간 · 월간 · 광고 초기화');
-ok(js.indexOf('function recordQuestClear(lv, noHint)') >= 0 && js.indexOf("if (lv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3") >= 0 && js.indexOf('recordQuestClear(level, noHintClear);') >= 0, 'v18 클리어 → 일간 · 월간 · 노힌트 진행 기록');
+ok(js.indexOf('function recordQuestClear(lv, noHint)') >= 0 && js.indexOf('var dlv = displayLevelOf(lv);') >= 0 && js.indexOf("if (dlv >= 7 && noHint) quests.monthly.progress.monthly_nohint_lv7_3") >= 0 && js.indexOf('recordQuestClear(level, noHintClear);') >= 0, 'v22 클리어 → 표시 레벨 기준 일간 · 월간 · 노힌트 진행 기록');
 ok(js.indexOf('function claimQuest(id)') >= 0 && js.indexOf('quests.gems = questCount(quests.gems + q.reward, 999999999);') >= 0 && js.indexOf('toast(\'💎 +\' + q.reward + \' 받았어요\');') >= 0, 'v18 받기 → gems += reward · 저장 · 토스트');
 ok(js.indexOf('function startCandidateHint()') >= 0 && js.indexOf('function tickCandidateTimer()') >= 0 && js.indexOf('function stopCandidateHint(manual, silent)') >= 0 && js.indexOf('function onCandidatesClick()') >= 0, 'v18 후보 30초 타이머 · 자동/수동 OFF');
 ok(js.indexOf("btnHelpCand.textContent = helpState.candidates ? ('후보 ' + candRemaining() + 's') : ('후보 ' + quests.wallet.candidates);") >= 0, 'v18 후보 버튼 라벨 = 30s 카운트다운 / 보유량');
@@ -2523,21 +2523,25 @@ ok((js.match(/group: 'ach'/g) || []).length === 14, 'v19 업적 14개 (기존 6 
 ok(js.indexOf("{ id: 'ach_stars_10', group: 'ach', title: '누적 별 10개 달성', target: 10, reward: 20 }") >= 0 &&
   js.indexOf("{ id: 'ach_stars_36', group: 'ach', title: '누적 별 36개 달성', target: 36, reward: 40 }") >= 0 &&
   js.indexOf("{ id: 'ach_stars_72', group: 'ach', title: '누적 별 72개 달성', target: 72, reward: 80 }") >= 0 &&
-  js.indexOf("{ id: 'ach_stars_108', group: 'ach', title: '전체 별 108개 완전 정복', target: 108, reward: 150 }") >= 0, 'v19 별 업적 4개 (10/36/72/108 → 💎 +20/+40/+80/+150)');
-ok(js.indexOf("{ id: 'ach_coll_100', group: 'ach', title: 'Lv.12 고유 해답 100개 수집', target: 100, reward: 80 }") >= 0 &&
+  js.indexOf("{ id: 'ach_stars_90', group: 'ach', title: '전체 별 90개 완전 정복', target: 90, reward: 150 }") >= 0 && js.indexOf("{ id: 'ach_stars_108'") < 0, 'v22 별 업적 4개 (10/36/72/90 → 💎 +20/+40/+80/+150)');
+ok(js.indexOf("{ id: 'ach_coll_100', group: 'ach', title: '컬렉션 고유 해답 100개 수집', target: 100, reward: 80 }") >= 0 &&
   js.indexOf("{ id: 'ach_coll_65_8x8h', group: 'ach', title: '8×8 가운데 구멍 컬렉션 완전 정복', target: 65, reward: 100 }") >= 0 &&
   js.indexOf("{ id: 'ach_coll_1010_5x12', group: 'ach', title: '5×12 세로 컬렉션 완전 정복', target: 1010, reward: 200 }") >= 0 &&
   js.indexOf("{ id: 'ach_coll_2339_6x10', group: 'ach', title: '6×10 클래식 컬렉션 완전 정복', target: 2339, reward: 300 }") >= 0, 'v19 컬렉션 업적 4개 (100 → +80 · 65 → +100 · 1,010 → +200 · 2,339 → +300)');
-ok(js.indexOf('var lv12ByBoard = { \'6x10\': 0, \'5x12\': 0, \'8x8h\': 0 };') >= 0 && js.indexOf('for (var l = 1; l <= E.MAX_LEVEL; l++) {') >= 0 && js.indexOf('totalStars += E.starsForLevel(l, l === 12 ? lv12n : (s.clearedCounts[l] || 0));') >= 0, 'v19 boardSummaryAll — 3보드 × Lv.1~12 별 합(totalStars) · 보드별 Lv.12 수(lv12ByBoard) 계산');
-ok(js.indexOf('ach_stars_10: Math.min(10, s.totalStars)') >= 0 && js.indexOf('ach_stars_36: Math.min(36, s.totalStars)') >= 0 && js.indexOf('ach_stars_72: Math.min(72, s.totalStars)') >= 0 && js.indexOf('ach_stars_108: Math.min(108, s.totalStars)') >= 0, 'v19 별 업적 진행도 = 3보드 합산 별 개수');
+ok(js.indexOf('var lv12ByBoard = { \'6x10\': 0, \'5x12\': 0, \'8x8h\': 0 };') >= 0 && js.indexOf('var lvls = Bd.levels();') >= 0 && js.indexOf('totalStars += E.starsForLevel(l, l === 12 ? lv12n : (s.clearedCounts[l] || 0));') >= 0 && js.indexOf('lvls.forEach(function (l) {') >= 0, 'v22 boardSummaryAll — 보드별 levels() 기준 별 합(totalStars) · 보드별 Lv.12 수(lv12ByBoard) 계산');
+ok(js.indexOf('ach_stars_10: Math.min(10, s.totalStars)') >= 0 && js.indexOf('ach_stars_36: Math.min(36, s.totalStars)') >= 0 && js.indexOf('ach_stars_72: Math.min(72, s.totalStars)') >= 0 && js.indexOf('ach_stars_90: Math.min(90, s.totalStars)') >= 0 && js.indexOf('Math.min(108, s.totalStars)') < 0, 'v22 별 업적 진행도 = 3보드 합산 별 개수(최대 90)');
 ok(js.indexOf('ach_coll_100: Math.min(100, s.lv12Collected)') >= 0 && js.indexOf("ach_coll_65_8x8h: Math.min(65, s.lv12ByBoard['8x8h'])") >= 0 && js.indexOf("ach_coll_1010_5x12: Math.min(1010, s.lv12ByBoard['5x12'])") >= 0 && js.indexOf("ach_coll_2339_6x10: Math.min(2339, s.lv12ByBoard['6x10'])") >= 0, 'v19 컬렉션 업적 진행도 = 3보드 합산 100 · 보드별 65 / 1,010 / 2,339');
 ok(js.indexOf('achSummaryCache = null;') >= 0 && (js.match(/achSummaryCache = null;/g) || []).length >= 3, 'v19 업적 요약 캐시 — 초기 · writeSave · 보드 전환 때 비움');
 ok(js.indexOf('function loadSaveRawFor(id)') >= 0 && js.indexOf('var s = (id === boardId) ? save : loadSaveRawFor(id);') >= 0 && js.indexOf('if (Bd.canonicalSolutionKey(key) !== key) continue;') >= 0, 'v19 다른 보드 업적 계산은 그 보드 인스턴스 규칙(Bd)으로 저장을 읽는다 — 활성 보드 검증과 무관');
 (function () {
-  var maxStars = 0;
-  for (var l = 1; l <= 12; l++) maxStars += E.starsForLevel(l, l === 12 ? 2339 : 99999);
-  eq(maxStars, 36, 'v19 보드 1개 최대 별 = 12레벨 × 3 = 36');
-  eq(maxStars * 3, 108, 'v19 3보드 × Lv.1~12 최대 별 합 = 108');
+  var max6 = 0, max5 = 0, max8 = 0;
+  E.getBoard('6x10').levels().forEach(function (l) { max6 += E.starsForLevel(l, l === 12 ? 2339 : 99999); });
+  E.getBoard('5x12').levels().forEach(function (l) { max5 += E.starsForLevel(l, l === 12 ? 1010 : 99999); });
+  E.getBoard('8x8h').levels().forEach(function (l) { max8 += E.starsForLevel(l, l === 12 ? 65 : 99999); });
+  eq(max6, 27, 'v22 6×10 최대 별 = 9레벨 × 3 = 27');
+  eq(max5, 27, 'v22 5×12 최대 별 = 9레벨 × 3 = 27');
+  eq(max8, 36, 'v22 8×8h 최대 별 = 12레벨 × 3 = 36');
+  eq(max6 + max5 + max8, 90, 'v22 3보드 최대 별 합 = 90');
   ok(E.getBoard('8x8h').total === 65 && E.getBoard('5x12').total === 1010 && E.getBoard('6x10').total === 2339, 'v19 컬렉션 목표 65 / 1,010 / 2,339 (engine.total)');
 })();
 
@@ -2564,7 +2568,7 @@ ok(js.indexOf('if (!order.length) order = Object.keys(hs.solution).filter(functi
 ok(js.indexOf('var orderT = remaining.length ? remaining : originalHintOrder();') >= 0, 'v20 timeout — 트레이가 비어 있으면 originalHintOrder 순환');
 ok(js.indexOf("if (hs.status === 'unsolvable') {", js.indexOf('function doHint()')) > js.indexOf('if (quests.wallet.hint <= 0) {', js.indexOf('function doHint()')), 'v20 unsolvable 분기는 보유량 확인 뒤 · remaining 와 무관하게 원본 기준 1조각');
 ok(css.indexOf('.piece.ghost.hint {') >= 0 && /\.piece\.ghost\.hint \{[^}]*pointer-events: none; z-index: 40;/.test(css), 'v20 고스트 최상단 z-index 40 유지 (모든 조각 위)');
-ok(html.indexOf('?v=21') >= 0 && js.indexOf('version: 21,') >= 0, 'v21 캐시 ?v=21 · version 21');
+ok(html.indexOf('?v=22') >= 0 && js.indexOf('version: 22,') >= 0, 'v22 캐시 ?v=22 · version 22');
 
 /* v21 상점 볼륨 바(슬라이더) 다중 구매 */
 group('6i. v21 상점 힌트 볼륨 바 다중 구매');
@@ -2587,6 +2591,97 @@ ok(css.indexOf('.qty-slider {') >= 0 && css.indexOf('.qty-slider::-webkit-slider
 ok(/\.qty-slider::-webkit-slider-thumb \{[^}]*width: 26px; height: 26px;[^}]*border-radius: 50%;/.test(css) && /\.qty-slider::-webkit-slider-runnable-track \{[^}]*background: linear-gradient\(to right, #e8a52e 0%, #ffd25e var\(--fill\)/.test(css), 'v21 큼직한 둥근 thumb · 골드/앰버 채움 트랙');
 ok(css.indexOf('.si-head {') >= 0 && css.indexOf('.si-foot {') >= 0 && css.indexOf('.si-summary {') >= 0, 'v21 상점 행 레이아웃(머리 · 볼륨 바 · 합계/버튼)');
 ok(html.indexOf('볼륨 바') >= 0 && html.indexOf('여러 개를 살 수 있어요') >= 0, 'v21 도움말에 볼륨 바 다중 구매 안내');
+
+
+/* v22 보드별 레벨 구성 — 6×10·5×12 Lv.1~8 + 컬렉션 Lv.9(실제 12) · 8×8h Lv.1~12 · 별 최대 90 · ach_stars_90 */
+group('6j. v22 보드별 레벨 구성 · Lv.9(실제 12) 매핑 · 별 최대 90');
+(function () {
+  var B6 = E.getBoard('6x10'), B5 = E.getBoard('5x12'), B8 = E.getBoard('8x8h');
+  jeq(B6.levels(), [1, 2, 3, 4, 5, 6, 7, 8, 12], 'v22 6×10 레벨 목록 = [1..8, 12] (9개)');
+  jeq(B5.levels(), [1, 2, 3, 4, 5, 6, 7, 8, 12], 'v22 5×12 레벨 목록 = [1..8, 12] (9개)');
+  jeq(B8.levels(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 'v22 8×8h 레벨 목록 = [1..12] (12개)');
+  eq(B6.levelCount(), 9, 'v22 6×10 레벨 9개'); eq(B5.levelCount(), 9, 'v22 5×12 레벨 9개'); eq(B8.levelCount(), 12, 'v22 8×8h 레벨 12개');
+  eq(B6.maxStars(), 27, 'v22 6×10 최대 별 27'); eq(B5.maxStars(), 27, 'v22 5×12 최대 별 27'); eq(B8.maxStars(), 36, 'v22 8×8h 최대 별 36');
+  eq(E.MAX_TOTAL_STARS, 90, 'v22 전체 최대 별 90 (27+27+36)');
+  jeq(E.BOARD_LIST.map(function (b) { return b.levels.length; }), [9, 9, 12], 'v22 BOARD_LIST 보드별 레벨 수 9/9/12');
+  jeq(E.BOARD_LIST.map(function (b) { return b.maxStars; }), [27, 27, 36], 'v22 BOARD_LIST 보드별 최대 별 27/27/36');
+
+  /* 표시 번호 ↔ 실제 레벨 */
+  eq(B6.displayOf(12), 9, 'v22 6×10 실제 12 → 표시 Lv.9 (컬렉션)');
+  eq(B5.displayOf(12), 9, 'v22 5×12 실제 12 → 표시 Lv.9 (컬렉션)');
+  eq(B8.displayOf(12), 12, 'v22 8×8h 실제 12 → 표시 Lv.12');
+  for (var d = 1; d <= 9; d++) {
+    var exp = d <= 8 ? d : 12;
+    eq(B6.actualOf(d), exp, 'v22 6×10 표시 Lv.' + d + ' → 실제 ' + exp);
+    eq(B5.actualOf(d), exp, 'v22 5×12 표시 Lv.' + d + ' → 실제 ' + exp);
+  }
+  for (var d8 = 1; d8 <= 12; d8++) eq(B8.actualOf(d8), d8, 'v22 8×8h 표시 Lv.' + d8 + ' → 실제 ' + d8);
+  eq(B6.actualOf(10), null, 'v22 6×10 표시 Lv.10 없음'); eq(B6.displayOf(9), 0, 'v22 6×10 실제 9 는 목록 밖(표시 0)');
+  eq(B6.displayOf(10), 0, 'v22 6×10 실제 10 목록 밖'); eq(B6.displayOf(11), 0, 'v22 6×10 실제 11 목록 밖');
+
+  /* 옛 9·10·11 폴백 */
+  eq(B6.resolveLevel(9), 8, 'v22 6×10 옛 Lv.9 상태 → 8 로 폴백'); eq(B6.resolveLevel(10), 8, 'v22 6×10 옛 Lv.10 → 8');
+  eq(B6.resolveLevel(11), 8, 'v22 6×10 옛 Lv.11 → 8'); eq(B6.resolveLevel(12), 12, 'v22 6×10 실제 12 는 유효'); eq(B6.resolveLevel(5), 5, 'v22 6×10 Lv.5 유효');
+  eq(B5.resolveLevel(9), 8, 'v22 5×12 옛 Lv.9 → 8'); eq(B5.resolveLevel(11), 8, 'v22 5×12 옛 Lv.11 → 8');
+  eq(B8.resolveLevel(9), 9, 'v22 8×8h Lv.9 유효'); eq(B8.resolveLevel(11), 11, 'v22 8×8h Lv.11 유효');
+
+  /* 다음 레벨: 6×10·5×12 Lv.8 → Lv.9(실제 12), 8×8h Lv.8 → Lv.9 → 10 → 11 → 12 */
+  eq(B6.nextLevel(8), 12, 'v22 6×10 실제 8 다음 → 실제 12(표시 Lv.9)');
+  eq(B6.displayOf(B6.nextLevel(8)), 9, 'v22 6×10 표시 Lv.8 다음 → 표시 Lv.9');
+  eq(B5.nextLevel(8), 12, 'v22 5×12 실제 8 다음 → 실제 12(표시 Lv.9)');
+  eq(B5.displayOf(B5.nextLevel(8)), 9, 'v22 5×12 표시 Lv.8 다음 → 표시 Lv.9');
+  eq(B6.nextLevel(12), null, 'v22 6×10 컬렉션 다음 없음'); eq(B5.nextLevel(12), null, 'v22 5×12 컬렉션 다음 없음');
+  jeq([8, 9, 10, 11, 12].map(function (l) { return B8.nextLevel(l); }), [9, 10, 11, 12, null], 'v22 8×8h Lv.8→9→10→11→12→null');
+  eq(B6.prevLevel(12), 8, 'v22 6×10 컬렉션 이전 → 8'); eq(B8.prevLevel(12), 11, 'v22 8×8h Lv.12 이전 → 11');
+
+  /* 실제 Lv.12 퍼즐은 12조각 전부 빠진 빈 판 + 컬렉션 규칙 */
+  var p12 = B6.generatePuzzle(12, 0, SOL);
+  eq(p12.missing.length, 12, 'v22 6×10 표시 Lv.9(실제 12) → 12조각 전부 빠짐');
+  eq(p12.locked.length, 0, 'v22 6×10 표시 Lv.9(실제 12) → 고정 조각 0개(빈 판)');
+  eq(p12.holes.length, 60, 'v22 6×10 표시 Lv.9(실제 12) → 빈칸 60칸');
+  var p12_5 = B5.generatePuzzle(12, 0, SOL5);
+  eq(p12_5.missing.length, 12, 'v22 5×12 표시 Lv.9(실제 12) → 12조각 전부 빠짐');
+  var p12_8 = B8.generatePuzzle(12, 0, SOL8);
+  eq(p12_8.missing.length, 12, 'v22 8×8h Lv.12 → 12조각 전부 빠짐');
+  /* 컬렉션 별 기준 [1,10,50] 그대로 */
+  jeq(E.starThresholdsForLevel(12), [1, 10, 50], 'v22 실제 12 컬렉션 별 기준 [1,10,50] 유지');
+  eq(E.starsForLevel(12, 50), 3, 'v22 실제 12 50개 → 별 3');
+
+  /* 엔진 위임 API (활성 보드) */
+  E.setActiveBoard('6x10');
+  jeq(E.levels(), [1, 2, 3, 4, 5, 6, 7, 8, 12], 'v22 활성 6×10 위임 levels()');
+  eq(E.displayOf(12), 9, 'v22 활성 6×10 위임 displayOf(12) = 9');
+  eq(E.actualOf(9), 12, 'v22 활성 6×10 위임 actualOf(9) = 12');
+  eq(E.nextLevel(8), 12, 'v22 활성 6×10 위임 nextLevel(8) = 12');
+  eq(E.maxStars(), 27, 'v22 활성 6×10 위임 maxStars() = 27');
+  E.setActiveBoard('5x12'); eq(E.displayOf(12), 9, 'v22 활성 5×12 displayOf(12) = 9');
+  E.setActiveBoard('8x8h'); jeq(E.levels(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 'v22 활성 8×8h 위임 levels()'); eq(E.maxStars(), 36, 'v22 활성 8×8h maxStars() = 36');
+  E.setActiveBoard('6x10');
+})();
+
+/* v22 정적 배선 */
+ok(js.indexOf('function displayLevelOf(lv)') >= 0 && js.indexOf('function boardLevelList()') >= 0 && js.indexOf('function boardStarTotal()') >= 0 && js.indexOf('function updateBoardStarsLabel()') >= 0, 'v22 표시 레벨 · 보드 레벨 목록 · 별 합계 헬퍼');
+ok(js.indexOf('lvNum.textContent = displayLevelOf(puzzle.level);') >= 0 && js.indexOf("menuTitle.textContent = (B && B.short ? B.short + ' · ' : '') + 'Lv.' + displayLevelOf(level)") >= 0, 'v22 HUD · 메뉴 레벨 표시 = displayLevelOf(실제 레벨)');
+ok(js.indexOf("var levelsHere = boardLevelList();") >= 0 && js.indexOf('for (var li = 0; li < levelsHere.length; li++)') >= 0 && js.indexOf('E.MAX_LEVEL; lv++') < 0, 'v22 레벨 카드 = boardLevelList() 만 렌더(6×10·5×12 9장 · 8×8h 12장 · 옛 12장 루프 제거)');
+ok(js.indexOf("data-level=\"' + lv + '\" data-display=\"' + display + '\" data-count=\"") >= 0 && js.indexOf("<span class=\"lt-head\"><span class=\"lt-num\">Lv.' + display + '</span>") >= 0, 'v22 레벨 카드 data-level=실제 · data-display=표시 · 제목 Lv.표시');
+ok(js.indexOf("level = (B && B.resolveLevel) ? B.resolveLevel(lv) : E.clampLevel(lv);") >= 0, 'v22 startLevel — 보드에 없는 옛 9·10·11 은 resolveLevel 로 폴백');
+ok(js.indexOf("var clearDisplay = displayLevelOf(level);") >= 0 && js.indexOf("clearTitle.textContent = level === 1 ? '튜토리얼 완료!' : 'Lv.' + clearDisplay + ' 완성!';") >= 0, 'v22 클리어 화면 레벨 표시 = displayLevelOf');
+ok(js.indexOf("if (lv === 12) {") >= 0 && js.indexOf("var display = displayLevelOf(lv);") >= 0 && js.indexOf("aria: 'Lv.' + display + ' · 컬렉션") >= 0, 'v22 컬렉션 카드 — 실제 12 기준 · 표시 번호는 display');
+ok(js.indexOf("var dlv = displayLevelOf(lv);") >= 0 && js.indexOf('if (dlv >= 10) quests.monthly.progress.monthly_lv10_3') >= 0, 'v22 퀘스트 클리어 판정은 표시 레벨 기준(6×10·5×12 컬렉션 Lv.9 는 Lv.10 퀘스트 아님)');
+ok(js.indexOf('if (dn > maxLevelCleared) maxLevelCleared = dn;') >= 0 && js.indexOf("var d12 = Bd.displayOf(12);") >= 0 && js.indexOf('if (d12 > maxLevelCleared) maxLevelCleared = d12;') >= 0, 'v22 업적 maxLevelCleared 도 표시 레벨 기준 · 유효 레벨만 순회');
+ok(js.indexOf("if (o.ach.claimed.ach_stars_108 && !d.ach.claimed.ach_stars_90) d.ach.claimed.ach_stars_90 = 1;") >= 0, 'v22 ach_stars_108 수령 기록 → ach_stars_90 이어 받기 마이그레이션');
+ok(js.indexOf("var QUEST_KEY = 'pentomino.quests.v1';") >= 0 && js.indexOf("function saveKeyFor(id) { return id === '6x10' ? SAVE_KEY : SAVE_KEY + '.' + id; }") >= 0 && js.indexOf('lv12Solutions') >= 0 && js.indexOf('lv0 >= 1 && lv0 <= E.MAX_LEVEL') >= 0, 'v22 저장 키·실제 레벨 12 키·lv12Solutions 호환 유지(옛 9·10·11 기록도 지우지 않음)');
+ok(js.indexOf("lv12Solutions: save.lv12Solutions.slice(),") >= 0 && js.indexOf("lv12ByBoard[id] = lv12n;") >= 0 && js.indexOf("lv12n > 0") >= 0, 'v22 기존 Lv.12 컬렉션 데이터(lv12Solutions) 가 실제 12 키 그대로 Lv.9 카드 별·컬렉션에 이어짐');
+ok(js.indexOf('boardLevels: boardLevelList(),') >= 0 && js.indexOf('displayLevel: displayLevelOf(level),') >= 0 && js.indexOf('boardMaxStars: boardMaxStars(),') >= 0 && js.indexOf('nextDisplayLevel:') >= 0, 'v22 getState — displayLevel · boardLevels · boardMaxStars · nextDisplayLevel 노출');
+ok(html.indexOf('id="levelsStars"') >= 0 && html.indexOf('id="levelsStarsNum"') >= 0 && js.indexOf("levelsStarsNum.textContent = total + ' / ' + max;") >= 0, 'v22 레벨 화면 총 별 표시 ★ N / 27(36)');
+ok(css.indexOf('.star-pill {') >= 0, 'v22 별 합계 pill CSS');
+ok(js.indexOf("note: '12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~8 10회 클리어 ★★★<br>Lv.9 — 모양 컬렉션 2,339개") >= 0 &&
+  js.indexOf("note: '12조각 · 5×12 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~8 10회 클리어 ★★★<br>Lv.9 — 모양 컬렉션 1,010개") >= 0 &&
+  js.indexOf("12조각 · 8×8 가운데 2×2 구멍 · 60칸 · Lv.1 튜토리얼 (1회 ★★★)<br>Lv.2~3 3회 · 4~6 5회 · 7~9 10회 · 10~11 20회 클리어 ★★★<br>Lv.12 — 모양 컬렉션 65개") >= 0, 'v22 보드별 레벨 안내 문구(6×10·5×12 Lv.9 컬렉션 · 8×8h Lv.12 컬렉션)');
+ok(js.indexOf('<b>Lv.9 컬렉션</b> — 6×10') >= 0 && js.indexOf('<b>Lv.9 컬렉션</b> — 5×12') >= 0 && js.indexOf('<b>Lv.12 컬렉션</b> — 8×8') >= 0, 'v22 보드별 컬렉션 도움말(Lv.9 / Lv.9 / Lv.12)');
+ok(html.indexOf('6×10·5×12의 Lv.9</b>') >= 0 && html.indexOf('8×8 구멍의 Lv.12</b>') >= 0 && html.indexOf('Lv.9 컬렉션') >= 0, 'v22 index.html 도움말 — 보드별 컬렉션 레벨 안내');
+ok(html.indexOf('Lv.7~8(8×8 구멍은 Lv.9까지)은 1·5·10회') >= 0, 'v22 도움말 별 기준 — 6×10·5×12 Lv.7~8 / 8×8h Lv.7~9');
+ok(html.indexOf('?v=22') >= 0 && js.indexOf('version: 22,') >= 0 && js.indexOf('version: 22,\n    getState: getState,') >= 0, 'v22 캐시 ?v=22 · version 22');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 
