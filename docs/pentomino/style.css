@@ -1,4 +1,6 @@
-/* 펜토미노 — style.css v20
+/* 펜토미노 — style.css v21
+ * v21: 상점 힌트 3종 볼륨 바(수량 슬라이더 .qty-slider — 골드/앰버 채움 트랙 · 둥근 thumb 26px · Firefox 규칙) ·
+ *      각 행 머리(.si-head: 이름/보유 + 단가) · 합계/구매(.si-foot: .si-summary + .buy-btn) · 760px 이하 높이 압축
  * v20: 트레이가 비어 있어도 정답 1개 항상 활성(스타일 변경 없음 — v19 고스트 z-index 40 그대로)
  * v19: 모의 광고 1초 → 보석 지급 완료 창(.ad-watch → .ad-reward: 💎 +20 보석 지급 완료! · 보유 💎 N · 확인 버튼) · 업적 14개(별 4 · 컬렉션 4 추가) 스크롤 ·
  *      정답 1개 고스트(.piece.ghost.hint z-index 40 — 모든 조각 위 · 반투명 채움 + 뚜렷한 점선 테두리)
@@ -774,20 +776,61 @@ html, body {
 .store-btn.is-off { opacity: .42; border-color: rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .04); color: var(--muted); }
 .store-sub { text-align: center; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .store-item {
-  display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 13px;
+  display: flex; flex-direction: column; gap: 6px; padding: 9px 12px 10px; border-radius: 14px;
   background: rgba(0, 0, 0, .22); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .3), inset 0 0 0 1px rgba(255, 255, 255, .04);
 }
+.si-head { display: flex; align-items: center; gap: 8px; }
 .si-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .si-name { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .si-own { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.si-price { flex: none; font-size: 13px; font-weight: 800; color: #ffd25e; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.si-price { flex: none; font-size: 12px; font-weight: 800; color: #ffd25e; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.si-foot { display: flex; align-items: center; gap: 8px; }
+.si-summary { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* v21 볼륨 바(수량 슬라이더) — 골드/앰버로 채워지는 둥근 트랙 · 큼직한 둥근 thumb */
+.qty-slider {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 34px; margin: 0; padding: 0; background: transparent;
+  cursor: pointer; touch-action: pan-y; --fill: 0%;
+}
+.qty-slider::-webkit-slider-runnable-track {
+  height: 10px; border-radius: 999px;
+  background: linear-gradient(to right, #e8a52e 0%, #ffd25e var(--fill), rgba(255, 255, 255, .13) var(--fill), rgba(255, 255, 255, .13) 100%);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .04);
+}
+.qty-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 26px; height: 26px; margin-top: -8px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff3c4 0%, #ffd25e 48%, #d8931c 100%);
+  border: 2px solid #fff3c4;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5), 0 0 0 4px rgba(236, 185, 74, .16);
+}
+.qty-slider::-moz-range-track { height: 10px; border-radius: 999px; background: rgba(255, 255, 255, .13); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .5); }
+.qty-slider::-moz-range-progress { height: 10px; border-radius: 999px; background: linear-gradient(90deg, #e8a52e, #ffd25e); }
+.qty-slider::-moz-range-thumb {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff3c4;
+  background: radial-gradient(circle at 35% 30%, #fff3c4 0%, #ffd25e 48%, #d8931c 100%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5), 0 0 0 4px rgba(236, 185, 74, .16);
+}
+.qty-slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 999px; }
+.qty-slider:disabled { opacity: .32; cursor: not-allowed; }
 .buy-btn {
   flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--accent);
   background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 13px; font-weight: 800;
   cursor: pointer; touch-action: manipulation; transition: transform .08s, opacity .15s;
+  white-space: nowrap;
 }
 .buy-btn:active { transform: scale(.95); }
-.buy-btn.is-off { opacity: .4; background: rgba(255, 255, 255, .05); color: var(--muted); border-color: rgba(255, 255, 255, .16); }
+.buy-btn.is-off, .buy-btn:disabled { opacity: .4; background: rgba(255, 255, 255, .05); color: var(--muted); border-color: rgba(255, 255, 255, .16); cursor: not-allowed; }
+@media (max-height: 760px) {
+  .sheet.store { padding-top: 6px; }
+  .sheet.store .sheet-grip { margin-bottom: 4px; }
+  .store-top { padding-bottom: 4px; }
+  .store-body { gap: 8px; padding-bottom: 6px; }
+  .store-sec { gap: 5px; }
+  .store-item { gap: 4px; padding: 7px 12px 8px; }
+  .qty-slider { height: 30px; }
+  .si-own { font-size: 10.5px; }
+}
 .sheet.store .btn, .sheet.quest .btn { flex-shrink: 0; }
 .sheet.store .btn.primary, .sheet.quest .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .quest-tabs { flex-shrink: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 3px; border-radius: 13px; background: rgba(0, 0, 0, .26); margin-bottom: 8px; }

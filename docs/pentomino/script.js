@@ -1,4 +1,10 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v20)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v21)
+ *  · v21 상점 힌트 3종을 볼륨 바(슬라이더)로 수량 조절해 한 번에 여러 개 구매:
+ *      각 행에 <input type="range" class="qty-slider"> (min 1 · max Math.max(1, Math.min(99, Math.floor(gems / unitPrice))),
+ *      보석이 단가보다 적으면 slider.disabled · value 1 · 구매 버튼 disabled). 슬라이더를 움직이면 `×N · N개 · 💎 합계`와
+ *      버튼 `💎 합계 구매`가 실시간으로 갱신된다. 구매 시 qty 검증(1 <= qty · gems >= qty * unitPrice) → gems -= qty * price ·
+ *      wallet[kind] += qty · 저장(writeQuestState) · 효과음 · 토스트 '후보 (30초) N개를 구매했어요!' · 각 행 max 재계산 · 수량 1로 초기화.
+ *      getState·version 21.
  *  · v20 정답 1개는 클리어 전이면 트레이가 비어 있어도(모든 조각이 보드에 얹힘·겹침 · 미클리어) 항상 활성:
  *      updateHud 의 btnHint.disabled = cleared (이전 pc >= missing.length 로 비활성) · doHint 초입의 remaining.length 조기 return 제거.
  *      solvable 이면 solution 키(얹힘 등 아직 확정 안 된 조각)를 순환하고, unsolvable 이면 originalHintOrder 원본 기준 첫 조각을
@@ -136,7 +142,7 @@
   var HINT_PRICES = { candidates: 10, solve: 20, hint: 40 };   // 힌트 1개당 가격(💎)
   var CANDIDATE_SECONDS = 30;                 // 후보 힌트 유지 시간(초)
   var HINT_KINDS = ['candidates', 'solve', 'hint'];
-  var HINT_LABELS = { candidates: '후보', solve: '풀 수 있나?', hint: '정답 1개' };
+  var HINT_LABELS = { candidates: '후보 (30초)', solve: '풀 수 있나?', hint: '정답 1개' };
   var QUEST_INITIAL_GEMS = 1000;              // 테스트용 초기 보석
   var QUEST_INITIAL_WALLET = { candidates: 100, solve: 100, hint: 100 };   // 테스트용 초기 보유량
   var QUEST_DEFS = [
@@ -205,6 +211,13 @@
   var storeSheet = $('storeSheet'), storeClose = $('storeClose'), storeCloseBtn = $('storeCloseBtn'), storeGems = $('storeGems'), storeWallet = $('storeWallet');
   var btnWatchAd = $('btnWatchAd'), adCount = $('adCount');
   var buyBtns = Array.prototype.slice.call(document.querySelectorAll('.buy-btn'));
+  /* v21 볼륨 바(수량 슬라이더) · 실시간 합계 · 구매 버튼을 종류별로 모아 둔다 */
+  var qtySliders = {}, qtySums = {}, buyBtnsByKind = {};
+  HINT_KINDS.forEach(function (k) {
+    qtySliders[k] = $('qty-' + k);
+    qtySums[k] = $('sum-' + k);
+  });
+  buyBtns.forEach(function (btn) { buyBtnsByKind[btn.getAttribute('data-kind')] = btn; });
   var questSheet = $('questSheet'), questClose = $('questClose'), questCloseBtn = $('questCloseBtn'), questList = $('questList'), questTabs = $('questTabs'), questGems = $('questGems');
   var qtabBadges = { daily: $('qtabDailyBadge'), monthly: $('qtabMonthlyBadge'), ach: $('qtabAchBadge') };
   var adModal = $('adModal'), adLine = $('adLine'), adCountdown = $('adCountdown');
@@ -1050,7 +1063,7 @@
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     var hintCellsNow = (hintPiece && hintCellsFor(hintPiece)) ? hintCellsFor(hintPiece).slice() : null;
     return {
-      version: 20,
+      version: 21,
       screen: screen,
       gems: quests.gems,
       wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
@@ -1461,15 +1474,50 @@
     }
     buyBtns.forEach(function (btn) {
       var kind = btn.getAttribute('data-kind');
-      var price = HINT_PRICES[kind];
-      var can = quests.gems >= price;
+      renderStoreRow(kind);
+    });
+  }
+  /* v21 행 하나(수량 슬라이더 · 합계 · 버튼)를 현재 보석 기준으로 갱신.
+   * resetQty=true 이면 수량을 1로 되돌린다(구매 직후 · 보석 부족). */
+  function renderStoreRow(kind, resetQty) {
+    var price = HINT_PRICES[kind];
+    if (price === undefined) return;
+    var slider = qtySliders[kind], sum = qtySums[kind], btn = buyBtnsByKind[kind];
+    var max = Math.max(1, Math.min(99, Math.floor(quests.gems / price)));
+    var can = quests.gems >= price;
+    var qty = 1;
+    if (slider) {
+      slider.min = '1';
+      slider.max = String(max);
+      if (resetQty || !can) {
+        slider.value = '1';
+      } else {
+        qty = parseInt(slider.value, 10);
+        if (!(qty >= 1)) qty = 1;
+        if (qty > max) qty = max;
+        slider.value = String(qty);
+      }
+      slider.disabled = !can;
+      syncSliderFill(slider);
+    }
+    var total = qty * price;
+    if (sum) sum.textContent = '×' + qty + ' · ' + qty + '개 · 💎 ' + total;
+    if (btn) {
+      btn.textContent = '💎 ' + total + ' 구매';
+      btn.disabled = !can;
       btn.setAttribute('aria-disabled', can ? 'false' : 'true');
       btn.classList.toggle('is-off', !can);
-      var priceEl = document.getElementById('price-' + kind);
-      if (priceEl) priceEl.textContent = '💎 ' + price;
-      var ownEl = document.getElementById('own-' + kind);
-      if (ownEl) ownEl.textContent = '보유 ' + quests.wallet[kind];
-    });
+    }
+    var priceEl = document.getElementById('price-' + kind);
+    if (priceEl) priceEl.textContent = '💎 ' + price;
+    var ownEl = document.getElementById('own-' + kind);
+    if (ownEl) ownEl.textContent = '보유 ' + quests.wallet[kind];
+  }
+  /* 슬라이더 채워진 부분(--fill)을 thumb 위치에 맞춰 갱신 — 골드/앰버 볼륨 바 */
+  function syncSliderFill(slider) {
+    var min = Number(slider.min) || 1, max = Number(slider.max) || 1, val = Number(slider.value) || 1;
+    var pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    slider.style.setProperty('--fill', pct + '%');
   }
   function openStore() {
     rolloverQuestState();
@@ -1483,21 +1531,25 @@
     storeSheet.hidden = true;
     updateSheetState();
   }
-  /* 힌트 1개 구매 — 보석 부족 시 토스트만 */
+  /* v21 힌트 여러 개 한 번에 구매 — 슬라이더 수량(qty) 검증 후 한꺼번에 차감 · 지급 */
   function buyHint(kind) {
     var price = HINT_PRICES[kind];
     if (price === undefined) return;
     rolloverQuestState();
-    if (quests.gems < price) {
+    var slider = qtySliders[kind];
+    var qty = slider ? parseInt(slider.value, 10) : 1;
+    if (!(qty >= 1) || quests.gems < qty * price) {
       Snd.play('invalid');
       toast('보석이 부족해요');
       return;
     }
-    quests.gems -= price;
-    quests.wallet[kind] = questCount((quests.wallet[kind] || 0) + 1, 999999);
+    var total = qty * price;
+    quests.gems -= total;
+    quests.wallet[kind] = questCount((quests.wallet[kind] || 0) + qty, 999999);
     writeQuestState();
     Snd.play('select');
-    toast(HINT_LABELS[kind] + ' 1개를 샀어요');
+    toast(HINT_LABELS[kind] + ' ' + qty + '개를 구매했어요!');
+    HINT_KINDS.forEach(function (k) { renderStoreRow(k, k === kind); });
     updateQuestUi();
     renderStore();
     emitState();
@@ -2756,6 +2808,12 @@
   buyBtns.forEach(function (btn) {
     btn.addEventListener('click', function () { buyHint(btn.getAttribute('data-kind')); });
   });
+  /* v21 볼륨 바를 움직이면 그 행의 수량 · 합계 · 버튼 금액을 실시간 갱신 */
+  HINT_KINDS.forEach(function (kind) {
+    var slider = qtySliders[kind];
+    if (!slider) return;
+    slider.addEventListener('input', function () { renderStoreRow(kind); });
+  });
   questClose.addEventListener('click', hideQuests);
   questCloseBtn.addEventListener('click', hideQuests);
   questSheet.addEventListener('click', function (e) { if (e.target === questSheet) hideQuests(); });
@@ -2825,7 +2883,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 20,
+    version: 21,
     getState: getState,
     getQuests: function () { return questsSnapshot(); },
     openStore: openStore,
