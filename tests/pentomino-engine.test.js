@@ -51,6 +51,8 @@
  *  · v15: 도움말 바텀 시트 상단 잘림 수정 — .sheet max-height 85vh → min(85dvh, 85vh) · display: flex · flex-direction: column ·
  *    .sheet.help .help-list 만 스크롤(flex: 1 1 auto · min-height: 0 · overflow-y: auto · -webkit-overflow-scrolling: touch · overscroll-behavior: contain) ·
  *    .sheet-grip · .sheet-title · .sheet.help .btn 닫기 flex-shrink: 0 · .sheet-backdrop 상단 최소 여백 · ?v=15 · version 15
+ *  · v17: Lv.1 튜토리얼 배너 이전·다음 버튼(tutPrev · tutNext) — 1단계 이전 비활성 · 4단계 다음 비활성(× 로만 닫힘) ·
+ *    단계 이동 시 문구·도트 즉시 갱신 · 튕김 힌트 숨김 · 실제 조작 자동 진행 유지 · ?v=17 · version 17
  *  · v16: 정답 1개 = 현재 배치 기준 — engine.solveFromCurrent (solveCore 공유 · canSolve 반환 형태 유지) ·
  *    script doHint 가 E.solveFromCurrent 로 해답 1개를 hintSolution={sig,status,solution} 에 캐시 · solvable 이면 그 해답 자리만 고스트 ·
  *    unsolvable 이면 고스트 없이 안내 · timeout 만 puzzle.solution 원본 해답 fallback · 사용자 5×12 Lv.8(P,U,Y · 유일 해답) 검증 ·
@@ -1763,20 +1765,20 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=16') >= 0, 'style.css ?v=16');
-ok(html.indexOf('solutions.js?v=16') >= 0, 'solutions.js ?v=16');
-ok(html.indexOf('solutions-5x12.js?v=16') >= 0, 'solutions-5x12.js ?v=16');
-ok(html.indexOf('solutions-8x8h.js?v=16') >= 0, 'solutions-8x8h.js ?v=16');
-ok(html.indexOf('engine.js?v=16') >= 0, 'engine.js ?v=16');
-ok(html.indexOf('sound.js?v=16') >= 0, 'sound.js ?v=16');
-ok(html.indexOf('script.js?v=16') >= 0, 'script.js ?v=16');
+ok(html.indexOf('style.css?v=17') >= 0, 'style.css ?v=17');
+ok(html.indexOf('solutions.js?v=17') >= 0, 'solutions.js ?v=17');
+ok(html.indexOf('solutions-5x12.js?v=17') >= 0, 'solutions-5x12.js ?v=17');
+ok(html.indexOf('solutions-8x8h.js?v=17') >= 0, 'solutions-8x8h.js ?v=17');
+ok(html.indexOf('engine.js?v=17') >= 0, 'engine.js ?v=17');
+ok(html.indexOf('sound.js?v=17') >= 0, 'sound.js ?v=17');
+ok(html.indexOf('script.js?v=17') >= 0, 'script.js ?v=17');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
   'clearStars', 'clearStarMsg', 'clearNext', 'clearLevels', 'menuSheet', 'menuReset',
   'menuSfx', 'menuBgm', 'menuLevels', 'levelsSfx', 'levelsBgm', 'helpSheet', 'helpClose', 'timer', 'toast',
   'btnCollection', 'collBadge', 'clearCollection', 'collectionSheet', 'collectionGrid', 'collectionCount', 'collectionEmpty', 'collectionClose',
-  'btnTopHelp', 'levelsCollection', 'tutBanner', 'tutDots', 'tutCount', 'tutGoal', 'tutText', 'tutHint', 'tutNext', 'tutClose',
+  'btnTopHelp', 'levelsCollection', 'tutBanner', 'tutDots', 'tutCount', 'tutGoal', 'tutText', 'tutHint', 'tutPrev', 'tutNext', 'tutClose',
   'collectionProgress', 'collectionProgressFill', 'collectionDetail', 'collectionDetailTitle', 'collectionDetailDate', 'collectionDetailBoard', 'collectionDetailClose'].forEach(function (id) {
   ok(html.indexOf('id="' + id + '"') >= 0, 'index.html #' + id);
 });
@@ -1792,8 +1794,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 16,') >= 0, 'getState version 16');
-ok(js.indexOf('version: 16,') >= 0 && /window\.PentominoGame = \{\s*version: 16,/.test(js), 'window.PentominoGame.version = 16');
+ok(js.indexOf('version: 17,') >= 0, 'getState version 17');
+ok(js.indexOf('version: 17,') >= 0 && /window\.PentominoGame = \{\s*version: 17,/.test(js), 'window.PentominoGame.version = 17');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1918,7 +1920,7 @@ ok(js.indexOf('function tutorialAfterTransform') >= 0 && js.indexOf("if (animKin
 ok(js.indexOf('tutorialAfterTransform(animKind);') >= 0, 'v7 applyOrientationChange 회전·뒤집기 감지 후크');
 ok(js.indexOf('function tutorialOnClear') >= 0 && js.indexOf('tutorialOnClear();   // v7: Lv.1 클리어 → 튜토리얼 완료(배너 숨김)') >= 0, 'v7 Lv.1 클리어 → 튜토리얼 완료');
 ok(js.indexOf('function tutShowFloatingHint') >= 0 && js.indexOf('tutShowFloatingHint();   // v7: Lv.1 고정 조각 위에 얹힘 → 짧은 힌트') >= 0, 'v7 고정 조각 위 얹힘 힌트');
-ok(js.indexOf("tutNext.addEventListener('click', tutorialStepNext)") >= 0 && js.indexOf("tutClose.addEventListener('click'") >= 0, 'v7 다음·× 버튼 배선');
+ok(js.indexOf("tutPrev.addEventListener('click', tutorialStepPrev)") >= 0 && js.indexOf("tutNext.addEventListener('click', tutorialStepNext)") >= 0 && js.indexOf("tutClose.addEventListener('click'") >= 0, 'v7/v17 이전·다음·× 버튼 배선');
 ok(js.indexOf('function onTopHelp') >= 0 && js.indexOf("btnTopHelp.addEventListener('click', onTopHelp)") >= 0, 'v7 상단 ? 버튼 — 튜토리얼 다시 보기/도움말');
 ok(js.indexOf('tut-target') >= 0 && css.indexOf('.tray-slot.tut-target') >= 0 && css.indexOf('@keyframes tutGlowSlot') >= 0 && css.indexOf('@keyframes tutGlowPiece') >= 0, 'v7 대상 조각 하이라이트 펄스 CSS');
 ok(js.indexOf('function tutorialReset') >= 0 && (js.match(/tutorialReset\(\);/g) || []).length >= 2, 'v7 퍼즐 로드·되돌리기 때 튜토리얼 초기화');
@@ -1972,7 +1974,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 16,/.test(js), 'v16 버전 16');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 17,/.test(js), 'v17 버전 17');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2234,7 +2236,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 (3개 · 횟수 제한 없음)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v14 도움말 보조기능 3개 안내(후보 · 풀 수 있나? · 정답 1개)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=16') >= 0 && !/\?v=15/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v16 캐시 쿼리 ?v=16 (v10~v15 없음)');
+ok(html.indexOf('?v=17') >= 0 && !/\?v=16/.test(html) && !/\?v=15/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v17 캐시 쿼리 ?v=17 (v10~v16 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2414,6 +2416,25 @@ ok(js.indexOf('var dim = Math.max(or.w, or.h);') >= 0 && js.indexOf('var boxPx =
 ok(js.indexOf('data-dim="\' + dim + \'"') >= 0 && /\.tray-art \{[^}]*display: flex; align-items: center; justify-content: center;/.test(css), 'v16 .tray-art 정사각 중앙 배치');
 ok(html.indexOf('12개의 펜토미노 조각을') >= 0 && html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0 && html.indexOf('id="helpSheet"') >= 0, 'v16 보조 바 3버튼 · 도움말 시트 유지');
 ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v16 저장 키 유지');
+
+/* ─────────────────────────────────────────── v17 튜토리얼 이전·다음 버튼 ── */
+group('6e. v17 튜토리얼 배너 이전·다음 버튼');
+ok(html.indexOf('<button type="button" class="tut-prev" id="tutPrev" aria-label="이전 단계">이전</button>') >= 0, 'v17 이전 버튼 마크업 (id=tutPrev · 라벨 이전)');
+ok(html.indexOf('<button type="button" class="tut-next" id="tutNext" aria-label="다음 단계">다음</button>') >= 0, 'v17 다음 버튼 마크업 (id=tutNext · 라벨 다음)');
+ok(/id="tutPrev"[^>]*>이전<\/button>\s*<button[^>]*id="tutNext"/.test(html), 'v17 버튼 순서 이전 → 다음');
+ok(/id="tutDots"[^>]*><\/span>[\s\S]*?id="tutPrev"[\s\S]*?id="tutNext"[\s\S]*?id="tutClose"/.test(html), 'v17 배너 한 줄 [도트·카운트·목표] [이전] [다음] [×]');
+ok(js.indexOf("tutPrev = $('tutPrev')") >= 0 && js.indexOf("tutPrev.addEventListener('click', tutorialStepPrev)") >= 0, 'v17 tutPrev 조회 · 클릭 배선');
+ok(js.indexOf('function tutorialStepPrev() { tutorialSetStep(tutorial.step - 1); }') >= 0, 'v17 tutorialStepPrev = step - 1');
+ok(js.indexOf('tutPrev.disabled = step <= 0;') >= 0 && js.indexOf('tutNext.disabled = step >= TUT_STEPS.length - 1;') >= 0, 'v17 1단계 이전 비활성 · 4단계 다음 비활성');
+ok(js.indexOf('if (toStep === tutorial.step) return;\n    tutorial.step = toStep;\n    hideTutHint();\n    renderTutorial();') >= 0, 'v17 단계 이동 시 튕김 힌트 숨김 · 문구·도트 즉시 갱신');
+ok(js.indexOf('function tutorialStepNext() { tutorialAdvance(tutorial.step + 1); }') >= 0 && js.indexOf('if (toStep > TUT_DONE_STEP - 1) toStep = TUT_DONE_STEP - 1;') >= 0, 'v17 다음은 4단계에서 닫히지 않음(상한 고정 유지)');
+ok(/\.tut-prev, \.tut-next \{[^}]*flex: none;[^}]*white-space: nowrap;/.test(css), 'v17 이전·다음 버튼 한 줄 고정(flex none · nowrap)');
+ok(js.indexOf('tutPrev.disabled = step <= 0;') >= 0 && /\.tut-prev:disabled, \.tut-next:disabled \{[^}]*opacity: \.3;/.test(css), 'v17 비활성 버튼 흐림 스타일');
+ok(js.indexOf('function tutorialOnSelect') >= 0 && js.indexOf('function tutorialAfterTransform') >= 0 && js.indexOf('function onTopHelp') >= 0 && js.indexOf('function onTopHelp') >= 0, 'v17 자동 진행 · ? 다시 열기 유지');
+ok(html.indexOf('>후보</button>') >= 0 && html.indexOf('>풀 수 있나?</button>') >= 0 && html.indexOf('>정답 1개</button>') >= 0 && js.indexOf('E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES })') >= 0, 'v17 보조 3버튼 · solveFromCurrent 유지');
+ok(js.indexOf("'pentomino.save.v1'") >= 0 && js.indexOf('function saveKeyFor(id) { return id === \'6x10\' ? SAVE_KEY : SAVE_KEY + \'.\' + id; }') >= 0, 'v17 저장 키 유지');
+ok(html.indexOf('보드 3종') >= 0 && html.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v17 3보드 유지');
+ok(html.indexOf('Lv.1 튜토리얼 배너</b>') >= 0 && html.indexOf('<b>이전</b>·<b>다음</b> 버튼으로 단계를 오갈 수 있어요') >= 0 && html.indexOf('<b>×</b>로만 닫아요') >= 0, 'v17 도움말 튜토리얼 설명 갱신');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 

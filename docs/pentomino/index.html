@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1e1c18">
 <title>펜토미노 — 클래식 퍼즐</title>
 <meta name="description" content="펜토미노 클래식 퍼즐 — 12조각(F I L N P T U V W X Y Z)으로 3가지 보드(6×10 클래식 · 5×12 세로 · 8×8 가운데 2×2 구멍)를 빈칸 없이 채운다. 빠진 조각 수가 레벨(Lv.1 인터랙티브 튜토리얼~Lv.12 빈 보드 모양 컬렉션 2,339 / 1,010 / 65개), 레벨별 누적 클리어로 별 3개까지.">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 
@@ -83,7 +83,8 @@
         <span class="tut-dots" id="tutDots" aria-hidden="true"></span>
         <span class="tut-count" id="tutCount">1/4</span>
         <span class="tut-goal" id="tutGoal">목표: 조각으로 빈칸 5칸을 채우세요!</span>
-        <button type="button" class="tut-next" id="tutNext">다음</button>
+        <button type="button" class="tut-prev" id="tutPrev" aria-label="이전 단계">이전</button>
+        <button type="button" class="tut-next" id="tutNext" aria-label="다음 단계">다음</button>
         <button type="button" class="tut-close" id="tutClose" aria-label="튜토리얼 닫기">×</button>
       </div>
       <p class="tut-text" id="tutText" aria-live="polite">① 조각을 한 번 탭해서 선택하세요</p>
@@ -211,7 +212,7 @@
         <li><b>보드 3종</b> — 레벨 화면 위쪽 탭에서 <b>6×10 클래식</b> · <b>5×12 세로</b> · <b>8×8 가운데 구멍</b>(중앙 2×2 4칸은 막힌 구멍)을 한 번에 골라요. 보드마다 별 · 클리어 횟수 · 컬렉션이 따로 저장됩니다.</li>
         <li><b>레벨 = 빠진 조각 수</b> — Lv.1은 <b>튜토리얼</b>(1조각), Lv.12는 조각이 하나도 없는 빈 보드의 <b>컬렉션 챌린지</b>입니다.</li>
         <li><b>퍼즐 진행</b> — 퍼즐을 완성해야만 그 레벨의 <b>다음 퍼즐</b>이 자동으로 열려요(건너뛰기 없음). 클리어 화면의 <b>다음 퍼즐</b> 버튼을 누르면 새 퍼즐이 바로 시작됩니다.</li>
-        <li><b>Lv.1 튜토리얼 배너</b> — ① 선택 → ② 회전 → ③ 뒤집기 → ④ 이동·완성 순서로 한 줄씩 알려 줘요. 실제로 해 보면 자동으로 다음 단계로 넘어가고, 작게 있는 <b>다음</b> 버튼으로도 넘길 수 있어요. <b>×</b>로 닫아도 상단 <b>?</b> 버튼(또는 Lv.1에 다시 들어오기)으로 다시 볼 수 있고, <b>?</b> 버튼은 규칙 도움말도 열어요.</li>
+        <li><b>Lv.1 튜토리얼 배너</b> — ① 선택 → ② 회전 → ③ 뒤집기 → ④ 이동·완성 순서로 한 줄씩 알려 줘요. 실제로 해 보면 자동으로 다음 단계로 넘어가고, 작게 있는 <b>이전</b>·<b>다음</b> 버튼으로 단계를 오갈 수 있어요. 마지막 ④ 단계는 <b>다음</b>으로 닫히지 않고 <b>×</b>로만 닫아요. <b>×</b>로 닫아도 상단 <b>?</b> 버튼(또는 Lv.1에 다시 들어오기)으로 다시 볼 수 있고, <b>?</b> 버튼은 규칙 도움말도 열어요.</li>
         <li><b>먼저 탭해서 선택</b> — 조각을 한 번 탭하면 <b>선택</b>만 됩니다(아직 안 돌아가요). <b>선택된 조각을 한 번 더 탭</b>하면 시계 방향 <b>90° 회전</b> — 트레이·보드 조각 모두.</li>
         <li><b>이동(드래그)은 선택된 조각에서만</b> — 조각을 끌어 옮기려면 먼저 탭해 선택한 뒤 그 조각을 끌어야 합니다. 선택되지 않은 조각 위를 끌어도 집히지 않고, 짧게 탭하면 그 조각으로 선택만 바뀝니다.</li>
         <li>조각이 <b>선택된 상태</b>에서 <b>화면 어디서든(빈 곳·다른 조각 위 포함) 왼쪽 ↔ 오른쪽으로 스와이프</b>하면(짧게 쓱, 48px 이상 가로로 — 좌→우·우→좌 둘 다) <b>선택된 조각만 좌우 뒤집기</b> 됩니다 — 밀기 시작한 다른 조각은 건드리지 않아요. 옆이나 아래로 너무 휘지 않게 수평으로 밀어 주세요. 아랫줄의 회전·뒤집기 버튼도 그대로 쓸 수 있어요.</li>
@@ -230,11 +231,11 @@
 
 </main>
 
-<script src="solutions.js?v=16"></script>
-<script src="solutions-5x12.js?v=16"></script>
-<script src="solutions-8x8h.js?v=16"></script>
-<script src="engine.js?v=16"></script>
-<script src="sound.js?v=16"></script>
-<script src="script.js?v=16"></script>
+<script src="solutions.js?v=17"></script>
+<script src="solutions-5x12.js?v=17"></script>
+<script src="solutions-8x8h.js?v=17"></script>
+<script src="engine.js?v=17"></script>
+<script src="sound.js?v=17"></script>
+<script src="script.js?v=17"></script>
 </body>
 </html>

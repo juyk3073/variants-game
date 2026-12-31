@@ -1,4 +1,7 @@
-/* 펜토미노 — script.js · 화면·입력·상태·저장 (v16)
+/* 펜토미노 — script.js · 화면·입력·상태·저장 (v17)
+ *  · v17 Lv.1 튜토리얼 배너 이전/다음 — '이전' 버튼(tutPrev)으로 한 단계 뒤로(1단계에서는 비활성),
+ *      '다음' 버튼(tutNext)으로 한 단계 앞으로(4단계에서는 비활성 — 다음으로 배너가 닫히지 않고 × 로만 닫힘).
+ *      단계 이동 시 문구·도트·카운트 즉시 갱신 · 튕김 힌트(tutHint) 숨김 · 실제 조작 자동 진행은 그대로.
  *  · v16 정답 1개 = 현재 배치 기준 — doHint 가 E.solveFromCurrent(puzzle, placements, { maxNodes: SOLVE_MAX_NODES }) 로
  *      지금 배치에서 실제로 완성되는 해답 1개를 구해 hintSolution = { sig, status, solution } 에 캐시하고,
  *      solvable 이면 그 해답의 남은 조각 자리만 고스트로 표시한다. unsolvable 이면 고스트 없이 안내 토스트,
@@ -120,7 +123,7 @@
   var btnMenu = $('btnMenu'), stage = $('stage'), board = $('board'), pieceLayer = $('pieceLayer'), toastEl = $('toast');
   var btnTopHelp = $('btnTopHelp');
   var levelsCollection = $('levelsCollection');
-  var tutBanner = $('tutBanner'), tutDots = $('tutDots'), tutCount = $('tutCount'), tutGoal = $('tutGoal'), tutText = $('tutText'), tutHint = $('tutHint'), tutNext = $('tutNext'), tutClose = $('tutClose');
+  var tutBanner = $('tutBanner'), tutDots = $('tutDots'), tutCount = $('tutCount'), tutGoal = $('tutGoal'), tutText = $('tutText'), tutHint = $('tutHint'), tutPrev = $('tutPrev'), tutNext = $('tutNext'), tutClose = $('tutClose');
   var btnCollection = $('btnCollection'), collBadge = $('collBadge');
   var collectionSheet = $('collectionSheet'), collectionGrid = $('collectionGrid'), collectionCount = $('collectionCount'), collectionEmpty = $('collectionEmpty'), collectionClose = $('collectionClose');
   var collectionProgress = $('collectionProgress'), collectionProgressFill = $('collectionProgressFill');
@@ -457,6 +460,9 @@
     tutCount.textContent = (step + 1) + '/' + TUT_STEPS.length;
     tutGoal.textContent = TUT_GOAL;
     tutText.textContent = TUT_STEPS[step];
+    /* v17: 1단계에서는 이전 비활성 · 마지막 4단계에서는 다음 비활성(× 로만 닫힘) */
+    tutPrev.disabled = step <= 0;
+    tutNext.disabled = step >= TUT_STEPS.length - 1;
   }
   function tutorialReset() {
     window.clearTimeout(tutorial.hintTimer); tutorial.hintTimer = 0;
@@ -479,6 +485,23 @@
     emitState();
   }
   function tutorialStepNext() { tutorialAdvance(tutorial.step + 1); }
+  /* v17: 이전 단계로 한 단계 이동 — 문구·도트·카운트 즉시 갱신, 튕김 힌트는 지운다 */
+  function tutorialSetStep(toStep) {
+    if (!tutorialActive()) return;
+    if (toStep < 0) toStep = 0;
+    if (toStep > TUT_DONE_STEP - 1) toStep = TUT_DONE_STEP - 1;
+    if (toStep === tutorial.step) return;
+    tutorial.step = toStep;
+    hideTutHint();
+    renderTutorial();
+    if (!tutBanner.hidden) {
+      tutText.classList.remove('flash');
+      void tutText.offsetWidth;
+      tutText.classList.add('flash');
+    }
+    emitState();
+  }
+  function tutorialStepPrev() { tutorialSetStep(tutorial.step - 1); }
   function tutorialOnSelect(piece) { if (tutorialActive() && piece && piece === tutorial.target) tutorialAdvance(1); }
   function tutorialAfterTransform(animKind) {
     if (!tutorialActive()) return;
@@ -720,7 +743,7 @@
     var starThreshold = E.starThresholdsForLevel(level);
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     return {
-      version: 16,
+      version: 17,
       screen: screen,
       boardId: boardId,
       boardLabel: B ? B.label : '',
@@ -2051,6 +2074,7 @@
   btnHowto.addEventListener('click', openHelp);
   levelsCollection.addEventListener('click', openCollection);
   btnTopHelp.addEventListener('click', onTopHelp);
+  tutPrev.addEventListener('click', tutorialStepPrev);
   tutNext.addEventListener('click', tutorialStepNext);
   tutClose.addEventListener('click', function () { tutorial.visible = false; hideTutHint(); renderTutorial(); renderTray(); renderBoardPieces(); emitState(); });
   levelsSfx.addEventListener('click', toggleSfxSound);
@@ -2155,7 +2179,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 16,
+    version: 17,
     getState: getState,
     getBoardId: function () { return boardId; },
     switchBoard: switchBoard,
