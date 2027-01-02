@@ -487,9 +487,10 @@ function v1Holes(lv, pid) {
   return out;
 }
 
-var V2_ALL = { puzzles: 0, disconnected: [], nonUnit: [], ratioCapViolation: [], thinBand: [], holesMismatch: 0, nondeterministic: 0 };
+var V2_ALL = { puzzles: 0, disconnected: [], nonUnit: [], aspectViolation: [], lowFill: [], holesMismatch: 0, nondeterministic: 0 };
 var V2_PER_LEVEL = {};   // lv → { v1Ratio, v1Density, v1Connected, v2Ratio, v2Density, v2Connected, minDensity, maxRatio, shapes }
-var V2_RATIO_CAP = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1.1667, 8: 1.3334, 9: 1.5, 10: 1.6667, 11: 1.6667, 12: 1.6667 };
+/* v23: Lv.1~6 빈칸은 종횡비 3 이하·채울률 0.83 이상인 직사각형에 가까운 모양을 고른다 (v2 의 종횡비 1.0 강제는 v23 에서 대체) */
+var V23_HOLE_MAX_RATIO = 3;
 
 for (var vlv = 1; vlv <= 12; vlv++) {
   var st = { v1Ratio: 0, v1Density: 0, v1Connected: 0, v2Ratio: 0, v2Density: 0, v2Connected: 0, minDensity: 9, maxRatio: 0, shapes: {} };
@@ -501,9 +502,11 @@ for (var vlv = 1; vlv <= 12; vlv++) {
     var vs = holeShapeV2(vpz.holes);
     if (vs.components !== 1) V2_ALL.disconnected.push('L' + vlv + 'P' + vpid + ':' + vs.components);
     if (vs.components !== 1) V2_ALL.nonUnit.push(vpz.key);
-    if (vs.ratio > V2_RATIO_CAP[vlv] + 1e-6) V2_ALL.ratioCapViolation.push(vpz.key + ' ' + vs.w + 'x' + vs.h);
-    /* 길쭉한 세로 띠 금지: Lv.1~10 은 짧은 변이 3칸 이상, 종횡비 1.67 이하 */
-    if (vlv <= 10 && (Math.min(vs.w, vs.h) < 3 || vs.ratio > 1.6667)) V2_ALL.thinBand.push(vpz.key + ' ' + vs.w + 'x' + vs.h);
+    /* 빈칸 초점(Lv.1~6): 너무 길쭉한 막대 금지(종횡비 ≤ 3) · 바운딩 박스를 꽉 채운다(6×10 은 구멍 없음 → density = fill ≥ 0.83) */
+    if (vlv <= 6) {
+      if (vs.ratio > V23_HOLE_MAX_RATIO + 1e-6) V2_ALL.aspectViolation.push(vpz.key + ' ' + vs.w + 'x' + vs.h);
+      if (vs.density < 0.83 - 1e-9) V2_ALL.lowFill.push(vpz.key + ' ' + vs.density.toFixed(3));
+    }
     /* 빈칸 = 빠진 조각의 해답 칸 합집합 */
     var expectHoles = [];
     vpz.missing.forEach(function (p) { expectHoles = expectHoles.concat(E.solutionCellsOf(vpz, p)); });
@@ -527,35 +530,36 @@ for (var vlv = 1; vlv <= 12; vlv++) {
   eq(V2_ALL.disconnected.length, 0, '576개 퍼즐 전부 빠진 조각 칸이 변으로 이어진 정확히 1개 컴포넌트 (불일치 ' + V2_ALL.disconnected.slice(0, 5).join(', ') + ')');
   eq(V2_ALL.holesMismatch, 0, '576개 퍼즐 전부 빈칸 = 빠진 조각 해답 칸 합집합');
   eq(V2_ALL.nondeterministic, 0, '576개 퍼즐 전부 (level, puzzleId) → 항상 같은 퍼즐');
-  eq(V2_ALL.ratioCapViolation.length, 0, '576개 퍼즐 전부 바운딩 박스 종횡비가 레벨별 상한 이하 (' + V2_ALL.ratioCapViolation.slice(0, 5).join(', ') + ')');
-  eq(V2_ALL.thinBand.length, 0, 'Lv.1~10 576개 중 길쭉한 띠(짧은 변 < 3 또는 종횡비 > 1.67) 0건 (' + V2_ALL.thinBand.slice(0, 5).join(', ') + ')');
+  eq(V2_ALL.aspectViolation.length, 0, 'v23 Lv.1~6 빈칸 종횡비 ≤ 3 (너무 길쭉한 막대 없음) (' + V2_ALL.aspectViolation.slice(0, 5).join(', ') + ')');
+  eq(V2_ALL.lowFill.length, 0, 'v23 Lv.1~6 빈칸 채울률 ≥ 0.83 — 바운딩 박스에 꽉 찬 직사각형에 가까움 (' + V2_ALL.lowFill.slice(0, 5).join(', ') + ')');
 }
 
 /* 수치 비교 출력 + 개선 단언 */
-console.log('   lv |  v1 종횡비 · 밀도 · 한덩어리% |  v2 종횡비 · 밀도 · 한덩어리% | v2 최대 종횡비 | v2 바운딩 박스');
+console.log('   lv |  v1 종횡비 · 밀도 · 한덩어리% |  v23 빈칸 종횡비 · 밀도 · 한덩어리% | v23 최대 종횡비 | v23 바운딩 박스');
 for (var tlv = 1; tlv <= 12; tlv++) {
   var ts = V2_PER_LEVEL[tlv];
   console.log('   ' + (tlv < 10 ? ' ' : '') + tlv + ' |  ' + ts.v1Ratio.toFixed(3) + ' · ' + ts.v1Density.toFixed(3) + ' · ' + (100 * ts.v1Connected).toFixed(1) + '% |  ' +
     ts.v2Ratio.toFixed(3) + ' · ' + ts.v2Density.toFixed(3) + ' · ' + (100 * ts.v2Connected).toFixed(1) + '% | ' + ts.maxRatio.toFixed(3) + ' | ' +
     Object.keys(ts.shapes).map(function (k) { return k + '×' + ts.shapes[k]; }).join(' '));
 }
-/* v1 랜덤 방식 대비: 한 덩어리 비율 100% · 종횡비 뚜렷한 감소 · 밀도 증가 */
-ok(V2_PER_LEVEL[4].v1Connected < 0.5 && V2_PER_LEVEL[4].v2Connected === 1, 'Lv.4 v1 한덩어리 비율 < 50% → v2 100%');
-ok(V2_PER_LEVEL[6].v1Connected < 0.5 && V2_PER_LEVEL[6].v2Connected === 1, 'Lv.6 v1 한덩어리 비율 < 50% → v2 100%');
-ok(V2_PER_LEVEL[8].v1Connected < 0.7 && V2_PER_LEVEL[8].v2Connected === 1, 'Lv.8 v1 한덩어리 비율 < 70% → v2 100%');
-ok(V2_PER_LEVEL[4].v2Ratio <= 1.001 && V2_PER_LEVEL[4].v1Ratio - V2_PER_LEVEL[4].v2Ratio > 0.4, 'Lv.4 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[4].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[4].v2Ratio.toFixed(3) + ')');
-ok(V2_PER_LEVEL[6].v2Ratio <= 1.001 && V2_PER_LEVEL[6].v1Ratio - V2_PER_LEVEL[6].v2Ratio > 0.4, 'Lv.6 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[6].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[6].v2Ratio.toFixed(3) + ')');
-ok(V2_PER_LEVEL[8].v2Ratio <= 1.34 && V2_PER_LEVEL[8].v1Ratio - V2_PER_LEVEL[8].v2Ratio > 0.2, 'Lv.8 평균 종횡비 뚜렷하게 감소 (v1 ' + V2_PER_LEVEL[8].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[8].v2Ratio.toFixed(3) + ')');
-ok(V2_PER_LEVEL[4].v2Density > V2_PER_LEVEL[4].v1Density + 0.2, 'Lv.4 평균 밀도 증가 (v1 ' + V2_PER_LEVEL[4].v1Density.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[4].v2Density.toFixed(3) + ')');
-ok(V2_PER_LEVEL[6].v2Density > V2_PER_LEVEL[6].v1Density + 0.2, 'Lv.6 평균 밀도 증가 (v1 ' + V2_PER_LEVEL[6].v1Density.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[6].v2Density.toFixed(3) + ')');
-ok(V2_PER_LEVEL[8].v2Density > V2_PER_LEVEL[8].v1Density + 0.1, 'Lv.8 평균 밀도 증가 (v1 ' + V2_PER_LEVEL[8].v1Density.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[8].v2Density.toFixed(3) + ')');
-ok(V2_PER_LEVEL[3].v2Ratio <= 1.001 && V2_PER_LEVEL[3].v1Ratio - V2_PER_LEVEL[3].v2Ratio > 0.3, 'Lv.3 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[3].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[3].v2Ratio.toFixed(3) + ')');
-ok(V2_PER_LEVEL[2].v2Ratio <= 1.001 && V2_PER_LEVEL[2].v1Ratio - V2_PER_LEVEL[2].v2Ratio > 0.5, 'Lv.2 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[2].v1Ratio.toFixed(3) + ' → v2 ' + V2_PER_LEVEL[2].v2Ratio.toFixed(3) + ')');
+/* v1 랜덤 방식 대비: 한 덩어리 비율 100% · 빈칸 채울률(밀도) 뚜렷한 증가 */
+ok(V2_PER_LEVEL[4].v1Connected < 0.5 && V2_PER_LEVEL[4].v2Connected === 1, 'Lv.4 v1 한덩어리 비율 < 50% → v23 100%');
+ok(V2_PER_LEVEL[6].v1Connected < 0.5 && V2_PER_LEVEL[6].v2Connected === 1, 'Lv.6 v1 한덩어리 비율 < 50% → v23 100%');
+ok(V2_PER_LEVEL[8].v1Connected < 0.7 && V2_PER_LEVEL[8].v2Connected === 1, 'Lv.8 v1 한덩어리 비율 < 70% → v23 100%');
+ok(V2_PER_LEVEL[2].v2Density > V2_PER_LEVEL[2].v1Density + 0.2, 'Lv.2 평균 빈칸 채울률 증가 (v1 ' + V2_PER_LEVEL[2].v1Density.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[2].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[3].v2Density > V2_PER_LEVEL[3].v1Density + 0.3, 'Lv.3 평균 빈칸 채울률 증가 (v1 ' + V2_PER_LEVEL[3].v1Density.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[3].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[4].v2Density > V2_PER_LEVEL[4].v1Density + 0.3, 'Lv.4 평균 빈칸 채울률 증가 (v1 ' + V2_PER_LEVEL[4].v1Density.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[4].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[5].v2Density > V2_PER_LEVEL[5].v1Density + 0.3, 'Lv.5 평균 빈칸 채울률 증가 (v1 ' + V2_PER_LEVEL[5].v1Density.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[5].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[6].v2Density > V2_PER_LEVEL[6].v1Density + 0.2, 'Lv.6 평균 빈칸 채울률 증가 (v1 ' + V2_PER_LEVEL[6].v1Density.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[6].v2Density.toFixed(3) + ')');
+ok(V2_PER_LEVEL[4].v2Ratio <= 1.5 + 1e-9 && V2_PER_LEVEL[4].v1Ratio - V2_PER_LEVEL[4].v2Ratio > 0.05, 'Lv.4 평균 종횡비 감소 (v1 ' + V2_PER_LEVEL[4].v1Ratio.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[4].v2Ratio.toFixed(3) + ')');
+ok(V2_PER_LEVEL[2].v2Ratio <= 1.34 + 1e-9 && V2_PER_LEVEL[2].v1Ratio - V2_PER_LEVEL[2].v2Ratio > 0.5, 'Lv.2 평균 종횡비 크게 감소 (v1 ' + V2_PER_LEVEL[2].v1Ratio.toFixed(3) + ' → v23 ' + V2_PER_LEVEL[2].v2Ratio.toFixed(3) + ')');
 /* 엔진 holeMetrics 와 테스트 독립 계산 일치 */
 (function () {
   var pz = E.generatePuzzle(5, 3, SOL);
   var m = E.holeMetrics(pz.holes), s = holeShapeV2(pz.holes);
   ok(m.w === s.w && m.h === s.h && m.components === s.components && Math.abs(m.ratio - s.ratio) < 1e-12 && Math.abs(m.density - s.density) < 1e-12 && m.area === s.area, 'engine.holeMetrics = 테스트 독립 계산');
+  ok(m.blockedIn === 0 && m.effectiveArea === m.area && Math.abs(m.fill - m.density) < 1e-12 && m.crossesHole === false, 'v23 holeMetrics 확장 필드 (blockedIn=0 · effectiveArea=area · fill=density · crossesHole=false)');
+  eq(m.excess, m.perimeter - 2 * (m.w + m.h), 'v23 holeMetrics excess = perimeter − 2(w+h)');
   eq(E.holeComponentCount(pz.holes), 1, 'engine.holeComponentCount 한 덩어리');
 })();
 /* Lv.12 는 빈 보드(60칸)라 바운딩 박스가 보드 전체 6×10 고정 */
@@ -563,6 +567,153 @@ ok(V2_PER_LEVEL[2].v2Ratio <= 1.001 && V2_PER_LEVEL[2].v1Ratio - V2_PER_LEVEL[2]
   var r = V2_PER_LEVEL[12];
   ok(Math.abs(r.v2Ratio - 10 / 6) < 1e-9, 'Lv.12 바운딩 박스 6×10 종횡비 1.667 고정');
   eq(r.shapes['6x10'], 48, 'Lv.12 48개 모두 6×10');
+})();
+
+/* ─────────────────────────────────────────── 5b-2. v23 직사각형 우선 출제 */
+group('5b-2. v23 직사각형 우선 출제 — 빈칸(Lv.1~6)·기존 배치 도형(Lv.7~11) 컴팩트 + 8×8h 구멍 회피');
+
+/* 독립 구현: 초점 칸 목록의 바운딩 박스 · 구멍 칸 수 · 유효 넓이 · 채움률 · 들쭉날쭉 둘레 · 종횡비 */
+function regionMetricsV23(B, cells) {
+  var cols = B.cols, rows = B.rows, set = {}, i;
+  for (i = 0; i < cells.length; i++) set[cells[i]] = 1;
+  var x0 = cols, x1 = -1, y0 = rows, y1 = -1;
+  for (i = 0; i < cells.length; i++) {
+    var x = cells[i] % cols, y = Math.floor(cells[i] / cols);
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  var w = x1 - x0 + 1, h = y1 - y0 + 1, per = 0;
+  for (i = 0; i < cells.length; i++) {
+    var c = cells[i], cx = c % cols, cy = Math.floor(c / cols);
+    if (cx === 0 || !set[c - 1]) per++;
+    if (cx === cols - 1 || !set[c + 1]) per++;
+    if (cy === 0 || !set[c - cols]) per++;
+    if (cy === rows - 1 || !set[c + cols]) per++;
+  }
+  var blk = 0;
+  (B.blocked || []).forEach(function (b) {
+    var bx = b % cols, by = Math.floor(b / cols);
+    if (bx >= x0 && bx <= x1 && by >= y0 && by <= y1) blk++;
+  });
+  var eff = w * h - blk;
+  return {
+    w: w, h: h, blk: blk, eff: eff, fill: cells.length / eff,
+    ratio: Math.max(w, h) / Math.min(w, h), excess: per - 2 * (w + h), perimeter: per,
+    components: B.holeComponentCount(cells)
+  };
+}
+
+var V23_BOARDS = [
+  { id: '6x10', bank: SOL, cross: {} },
+  { id: '5x12', bank: SOL5, cross: {} },
+  /* 8×8h: 구멍을 피한 후보가 있는 레벨은 구멍을 가로지르는 선택이 0건이어야 한다.
+   *   Lv.1~3(빈칸 5~15칸) 0건 · Lv.4(빈칸 20칸) 구멍을 피한 후보가 있는 36개만 회피(나머지 12개는 불가피) ·
+   *   Lv.8~11(고정 20~5칸) 0건. Lv.5~7 은 20칸 초과/고정 25칸으로 구멍을 피할 수 없다. */
+  { id: '8x8h', bank: SOL8, cross: { 1: 0, 2: 0, 3: 0, 4: 12, 8: 0, 9: 0, 10: 0, 11: 0 } }
+];
+/* 레벨별 최소 채움률 (실측 최악값보다 약간 여유): Lv.1~6 빈칸 · Lv.7~11 고정 도형 */
+var V23_MIN_FILL = { 1: 0.83, 2: 0.66, 3: 0.75, 4: 0.80, 5: 0.83, 6: 0.83, 7: 0.83, 8: 0.80, 9: 0.71, 10: 0.83, 11: 0.83 };
+
+(function () {
+  var badFocusConn = [], badHoleConn = [], badAspect = [], badFill = [], badDet = 0, badSol = 0, badMeta = 0;
+  var fillByLevel = {}, crossByBoardLevel = {}, perBoardLevel = {};
+  var checked = 0;
+  V23_BOARDS.forEach(function (bd) {
+    var B = E.getBoard(bd.id);
+    for (var lv = 1; lv <= 11; lv++) {
+      fillByLevel[lv] = fillByLevel[lv] || { sum: 0, n: 0, min: 9, max: 0 };
+      var key = bd.id + '|' + lv;
+      perBoardLevel[key] = { fillSum: 0, fillMin: 9, ratioMax: 0, excessSum: 0, cross: 0 };
+      for (var pid = 0; pid < 48; pid++) {
+        var pz = B.generatePuzzle(lv, pid, bd.bank);
+        checked++;
+        if (JSON.stringify(B.generatePuzzle(lv, pid, bd.bank)) !== JSON.stringify(pz)) badDet++;
+        var lockedCells = [];
+        pz.locked.forEach(function (l) { lockedCells = lockedCells.concat(l.cells); });
+        var focus = lv <= 6 ? pz.holes : lockedCells;      // Lv.1~6 빈칸 · Lv.7~11 기존 배치 도형
+        var wantFocus = (lv <= 6 ? lv : 12 - lv) * 5;
+        if (focus.length !== wantFocus || pz.missing.length !== lv || pz.locked.length !== 12 - lv) badMeta++;
+        var fm = regionMetricsV23(B, focus), hm = regionMetricsV23(B, pz.holes);
+        if (fm.components !== 1) badFocusConn.push(bd.id + ' L' + lv + 'P' + pid);
+        if (hm.components !== 1) badHoleConn.push(bd.id + ' L' + lv + 'P' + pid);
+        if (fm.ratio > 3 + 1e-9) badAspect.push(bd.id + ' L' + lv + 'P' + pid + ' ' + fm.w + 'x' + fm.h);
+        if (fm.fill < V23_MIN_FILL[lv] - 1e-9) badFill.push(bd.id + ' L' + lv + 'P' + pid + ' ' + fm.fill.toFixed(3));
+        fillByLevel[lv].sum += fm.fill; fillByLevel[lv].n++;
+        if (fm.fill < fillByLevel[lv].min) fillByLevel[lv].min = fm.fill;
+        if (fm.fill > fillByLevel[lv].max) fillByLevel[lv].max = fm.fill;
+        var pb = perBoardLevel[key];
+        pb.fillSum += fm.fill; if (fm.fill < pb.fillMin) pb.fillMin = fm.fill;
+        if (fm.ratio > pb.ratioMax) pb.ratioMax = fm.ratio;
+        pb.excessSum += fm.excess;
+        if (fm.blk > 0) { pb.cross++; if (bd.cross[lv] === undefined) crossByBoardLevel[bd.id + '|' + lv] = (crossByBoardLevel[bd.id + '|' + lv] || 0) + 1; }
+        if (pid === 0) {
+          var pls = {};
+          pz.missing.forEach(function (m) { var sp = B.solutionPlacementOf(pz, m); if (sp && pls) pls = B.placeAny(pz, pls, m, sp.o, sp.x, sp.y); });
+          if (!pls || !B.isComplete(pz, pls)) badSol++;
+        }
+      }
+    }
+  });
+  eq(checked, 3 * 11 * 48, 'v23 검증 퍼즐 3보드 × Lv.1~11 × 48 = 1,584');
+  eq(badMeta, 0, 'v23 초점 영역 = Lv.1~6 빈칸(5×lv칸) · Lv.7~11 고정 도형(5×(12−lv)칸) · missing/locked 수 일치');
+  eq(badFocusConn.length, 0, 'v23 초점 영역 1,584개 모두 변으로 이어진 한 덩어리 (' + badFocusConn.slice(0, 3).join(', ') + ')');
+  eq(badHoleConn.length, 0, 'v23 빈칸은 모든 레벨에서 한 덩어리 유지 (' + badHoleConn.slice(0, 3).join(', ') + ')');
+  eq(badAspect.length, 0, 'v23 초점 영역 종횡비 ≤ 3.0 — 너무 길쭉한 막대 없음 (' + badAspect.slice(0, 3).join(', ') + ')');
+  eq(badFill.length, 0, 'v23 초점 영역 레벨별 최소 채움률 충족 — 바운딩 박스에 최대한 꽉 찬 직사각형에 가까움 (' + badFill.slice(0, 3).join(', ') + ')');
+  eq(badDet, 0, 'v23 (board, level, puzzleId) → 항상 같은 퍼즐 (결정적)');
+  eq(badSol, 0, 'v23 Lv.1~11 pid 0 해답대로 놓으면 클리어 (풀 수 있음 유지)');
+
+  /* 구멍 회피: 8×8h 에서 구멍을 가로지르지 않는 후보가 있는 레벨은 모두 회피 */
+  V23_BOARDS.forEach(function (bd) {
+    Object.keys(bd.cross).forEach(function (lv) {
+      var got = perBoardLevel[bd.id + '|' + lv].cross;
+      eq(got, bd.cross[lv], 'v23 ' + bd.id + ' Lv.' + lv + ' 구멍 가로지름 ' + bd.cross[lv] + '/48 (구멍을 피한 후보 우선)');
+    });
+  });
+
+  /* 레벨별 평균·최악 채움률 출력 + 하한 단언 */
+  console.log('   v23 lv | 초점(빈칸 Lv1~6 · 고정 Lv7~11) 채움률 평균 · 최악 · 최고 | 목표');
+  for (var lv2 = 1; lv2 <= 11; lv2++) {
+    var fl = fillByLevel[lv2];
+    var avg = fl.sum / fl.n;
+    console.log('   ' + (lv2 < 10 ? ' ' : '') + lv2 + ' | ' + avg.toFixed(3) + ' · ' + fl.min.toFixed(3) + ' · ' + fl.max.toFixed(3) + ' | ≥ ' + V23_MIN_FILL[lv2].toFixed(2));
+    ok(avg >= 0.81, 'v23 Lv.' + lv2 + ' 초점 채움률 3보드 평균 ' + avg.toFixed(3) + ' ≥ 0.81');
+    ok(fl.min >= V23_MIN_FILL[lv2] - 1e-9, 'v23 Lv.' + lv2 + ' 초점 채움률 최악 ' + fl.min.toFixed(3) + ' ≥ ' + V23_MIN_FILL[lv2].toFixed(2));
+  }
+
+  /* 스크린샷 지적(8×8h Lv.4) — v22: 빈칸 채움률 평균 0.535 · 최악 0.444 · 48/48 이 구멍을 가로질러 ㄱ자로 감쌈
+   *   → v23: 평균 ≥ 0.85 · 최악 ≥ 0.83 · 36/48 이 구멍을 피한 8×3/3×8 띠(채움률 0.833~0.909) */
+  ok(perBoardLevel['8x8h|4'].fillSum / 48 >= 0.85, 'v23 8×8h Lv.4 빈칸 채움률 평균 ' + (perBoardLevel['8x8h|4'].fillSum / 48).toFixed(3) + ' ≥ 0.85 (v22 0.535)');
+  ok(perBoardLevel['8x8h|4'].fillMin >= 0.83 - 1e-9, 'v23 8×8h Lv.4 빈칸 채움률 최악 ' + perBoardLevel['8x8h|4'].fillMin.toFixed(3) + ' ≥ 0.83 (v22 0.444)');
+  ok(perBoardLevel['8x8h|4'].cross === 12, 'v23 8×8h Lv.4 구멍 가로지름 12/48 — 36개는 구멍을 피함 (v22 48/48)');
+  ok(perBoardLevel['8x8h|4'].ratioMax <= 2.67 + 1e-9, 'v23 8×8h Lv.4 초점 종횡비 최대 ' + perBoardLevel['8x8h|4'].ratioMax.toFixed(2) + ' ≤ 2.67');
+
+  /* 8×8h Lv.8 (고정 도형 4개) — 고정 도형이 구멍을 피해 직사각형에 가깝게 모임: v22 구멍 가로지름 48/48 → v23 0/48 */
+  ok(perBoardLevel['8x8h|8'].fillSum / 48 >= 0.83, 'v23 8×8h Lv.8 고정 도형 채움률 평균 ' + (perBoardLevel['8x8h|8'].fillSum / 48).toFixed(3) + ' ≥ 0.83 (고정 도형 4개가 8×3/3×8 띠로 모임)');
+  eq(perBoardLevel['8x8h|8'].cross, 0, 'v23 8×8h Lv.8 고정 도형은 구멍을 가로지르지 않음 0/48 (v22 48/48)');
+  ok(perBoardLevel['8x8h|8'].ratioMax <= 2.67 + 1e-9, 'v23 8×8h Lv.8 고정 도형 종횡비 최대 ' + perBoardLevel['8x8h|8'].ratioMax.toFixed(2) + ' ≤ 2.67');
+
+  /* 6×10 · 5×12 Lv.4·Lv.8 구체 수치 */
+  ok(perBoardLevel['6x10|4'].fillMin >= 0.83 - 1e-9 && perBoardLevel['6x10|4'].ratioMax <= 1.5 + 1e-9, 'v23 6×10 Lv.4 빈칸: 48개 모두 채움률 ≥ 0.83 · 종횡비 ≤ 1.5 (6×4/4×6)');
+  ok(perBoardLevel['5x12|4'].fillMin >= 0.80 - 1e-9, 'v23 5×12 Lv.4 빈칸 채움률 최악 ' + perBoardLevel['5x12|4'].fillMin.toFixed(3) + ' ≥ 0.80');
+  ok(perBoardLevel['5x12|8'].fillSum / 48 >= 0.82, 'v23 5×12 Lv.8 고정 도형 채움률 평균 ' + (perBoardLevel['5x12|8'].fillSum / 48).toFixed(3) + ' ≥ 0.82 (4×6/5×5 블록)');
+  ok(perBoardLevel['6x10|8'].fillSum / 48 >= 0.82, 'v23 6×10 Lv.8 고정 도형 채움률 평균 ' + (perBoardLevel['6x10|8'].fillSum / 48).toFixed(3) + ' ≥ 0.82');
+
+  /* Lv.12(컬렉션 빈 판)는 그대로 — 고정 0개 · 빈칸 60칸 · 후보 1개 */
+  V23_BOARDS.forEach(function (bd) {
+    var B = E.getBoard(bd.id);
+    var pz12 = B.generatePuzzle(12, 0, bd.bank);
+    eq(pz12.locked.length, 0, 'v23 ' + bd.id + ' Lv.12 고정 조각 0개 그대로');
+    eq(pz12.missing.length, 12, 'v23 ' + bd.id + ' Lv.12 빠진 조각 12개 그대로');
+    eq(pz12.holes.length, 60, 'v23 ' + bd.id + ' Lv.12 빈칸 60칸 그대로');
+  });
+
+  /* 엔진 holeMetrics 확장 필드 = 테스트 독립 계산 (8×8h 구멍 가로지르는 경우 포함) */
+  (function () {
+    var B8 = E.getBoard('8x8h');
+    var pz = B8.generatePuzzle(4, 1, SOL8);
+    var m = B8.holeMetrics(pz.holes), s = regionMetricsV23(B8, pz.holes);
+    ok(m.w === s.w && m.h === s.h && m.blockedIn === s.blk && m.effectiveArea === s.eff && Math.abs(m.fill - s.fill) < 1e-12 && m.excess === s.excess && m.crossesHole === (s.blk > 0), 'v23 8×8h holeMetrics = 독립 계산 (blockedIn · effectiveArea · fill · excess)');
+  })();
 })();
 
 /* ─────────────────────────────────────────── 5c. 별 (v3) */
@@ -1783,13 +1934,13 @@ group('5j. v10 보드 3종 — 6×10 클래식 · 5×12 세로 · 8×8 가운데
 group('6. 정적 배선');
 ok(/<title>[^<]*펜토미노/.test(html), 'index.html 제목 펜토미노');
 ok(/name="viewport"[^>]*viewport-fit=cover/.test(html), 'viewport-fit=cover');
-ok(html.indexOf('style.css?v=22') >= 0, 'style.css ?v=22');
-ok(html.indexOf('solutions.js?v=22') >= 0, 'solutions.js ?v=22');
-ok(html.indexOf('solutions-5x12.js?v=22') >= 0, 'solutions-5x12.js ?v=22');
-ok(html.indexOf('solutions-8x8h.js?v=22') >= 0, 'solutions-8x8h.js ?v=22');
-ok(html.indexOf('engine.js?v=22') >= 0, 'engine.js ?v=22');
-ok(html.indexOf('sound.js?v=22') >= 0, 'sound.js ?v=22');
-ok(html.indexOf('script.js?v=22') >= 0, 'script.js ?v=22');
+ok(html.indexOf('style.css?v=23') >= 0, 'style.css ?v=23');
+ok(html.indexOf('solutions.js?v=23') >= 0, 'solutions.js ?v=23');
+ok(html.indexOf('solutions-5x12.js?v=23') >= 0, 'solutions-5x12.js ?v=23');
+ok(html.indexOf('solutions-8x8h.js?v=23') >= 0, 'solutions-8x8h.js ?v=23');
+ok(html.indexOf('engine.js?v=23') >= 0, 'engine.js ?v=23');
+ok(html.indexOf('sound.js?v=23') >= 0, 'sound.js ?v=23');
+ok(html.indexOf('script.js?v=23') >= 0, 'script.js ?v=23');
 ok(!/\?v=(?:[1-9])(?!\d)/.test(html), 'index.html 에 ?v=1~?v=9 남아 있지 않음');
 ['levelGrid', 'screenLevels', 'screenGame', 'board', 'pieceLayer', 'tray', 'trayInner', 'dragLayer',
   'btnRotate', 'btnFlip', 'btnRemove', 'btnUndo', 'btnHint', 'btnBack', 'btnMenu', 'clearOverlay', 'clearTitle',
@@ -1812,8 +1963,8 @@ ok(js.indexOf('window.PentominoGame = {') >= 0, 'window.PentominoGame 공개');
   'floating:', 'floatingCount:', 'selected:', 'lv12Count:', 'lv12Total:', 'lv12Solutions:', 'lv12Meta:', 'lv12Entries:', 'tutorial:', 'starThreshold:', 'nextStarThreshold:', 'nextPuzzleId:'].forEach(function (s) {
   ok(js.indexOf(s) >= 0, 'getState 필드 ' + s);
 });
-ok(js.indexOf('version: 22,') >= 0, 'getState version 22');
-ok(js.indexOf('version: 22,') >= 0 && /window\.PentominoGame = \{\s*version: 22,/.test(js), 'window.PentominoGame.version = 22');
+ok(js.indexOf('version: 23,') >= 0, 'getState version 23');
+ok(js.indexOf('version: 23,') >= 0 && /window\.PentominoGame = \{\s*version: 23,/.test(js), 'window.PentominoGame.version = 23');
 ok(js.indexOf("'pentomino:state'") >= 0, 'pentomino:state 이벤트 발행');
 ok(js.indexOf("'pentomino.save.v1'") >= 0, 'localStorage 키 pentomino.save.v1');
 ok(js.indexOf('E.generatePuzzle(level, puzzleId, SOL)') >= 0, '퍼즐 생성은 engine.generatePuzzle(level, puzzleId) 결정적 호출');
@@ -1992,7 +2143,7 @@ ok(js.indexOf('var maxCs = Math.min(66, Math.floor((Math.min(vw, 480) - 22) / E.
 ok(js.indexOf('boardCols: E.COLS') >= 0 && js.indexOf('boardRows: E.ROWS') >= 0 && js.indexOf('boardCells: E.CELLS') >= 0, 'v10 getState 보드 크기 노출');
 ok(html.indexOf('보드 3종') >= 0 && html.indexOf('1,010') >= 0 && html.indexOf('65개') >= 0, 'v10 도움말·문구 보드 3종 안내');
 ok(html.indexOf('8×8 가운데 2×2 구멍') >= 0 && js.indexOf('8×8 가운데 2×2 구멍') >= 0, 'v10 8×8 가운데 2×2 구멍 표기');
-ok(js.indexOf('boardId: boardId') >= 0 && /version: 22,/.test(js), 'v22 버전 22');
+ok(js.indexOf('boardId: boardId') >= 0 && /version: 23,/.test(js), 'v23 버전 23');
 ok(engSrc.indexOf('BOARD_CONFIGS') >= 0 && engSrc.indexOf("blocked: [27, 28, 35, 36]") >= 0 && engSrc.indexOf("sym: 'D4'") >= 0, 'v10 engine 보드 설정 3종 · 8×8h 구멍 27,28,35,36 · D4');
 ok(engSrc.indexOf("id: '5x12'") >= 0 && engSrc.indexOf('total: 1010') >= 0 && engSrc.indexOf('total: 65') >= 0 && engSrc.indexOf('total: 2339') >= 0, 'v10 engine 보드별 고유 해답 수(2,339 / 1,010 / 65)');
 ok(engSrc.indexOf('function getBoard') >= 0 && engSrc.indexOf('function setActiveBoard') >= 0 && engSrc.indexOf('function makeBoard') >= 0, 'v10 engine 보드 팩토리·라우팅');
@@ -2254,7 +2405,7 @@ ok(js.indexOf('helperAnalysis: function') >= 0 && js.indexOf('canSolveNow: funct
 ok(html.indexOf('보조기능 · 상점 · 퀘스트 (3보드 공통)') >= 0 && html.indexOf('<b>후보</b>') >= 0 && html.indexOf('<b>자릿수</b>') < 0 && html.indexOf('<b>풀 수 있나?</b>') >= 0 && html.indexOf('<b>정답 1개</b>') >= 0, 'v18 도움말 보조기능 3개 안내(보석 · 상점 · 퀘스트 · 30초 제한)');
 ok(html.indexOf('흑백') < 0 && html.indexOf('X 필수') < 0 && html.indexOf('? 찍기') < 0 && html.indexOf('복귀') < 0, 'v12 도움말에 흑백 · 체크포인트 표현 없음');
 ok(html.indexOf('퍼즐마다 3회') < 0 && html.indexOf('퍼즐당 3회') < 0 && html.indexOf('(3)') < 0 && html.indexOf('횟수 차감') < 0, 'v12 버튼·도움말에 횟수 제한(3회 · 차감) 표현 없음');
-ok(html.indexOf('?v=22') >= 0 && !/\?v=21/.test(html) && !/\?v=20/.test(html) && !/\?v=19/.test(html) && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v22 캐시 쿼리 ?v=22 (v10~v21 없음)');
+ok(html.indexOf('?v=23') >= 0 && !/\?v=22/.test(html) && !/\?v=21/.test(html) && !/\?v=20/.test(html) && !/\?v=19/.test(html) && !/\?v=18/.test(html) && !/\?v=17/.test(html) && !/\?v=16/.test(html) && !/\?v=14/.test(html) && !/\?v=13/.test(html) && !/\?v=12/.test(html) && !/\?v=11/.test(html) && !/\?v=10/.test(html), 'v23 캐시 쿼리 ?v=23 (v10~v22 없음)');
 /* v12 트레이: 슬롯 상자 전체 터치 인식 · 보드별 동적 스케일 */
 ok(js.indexOf('function hitTestTraySlot(slot, clientX, clientY) {\n    if (!slot) return null;\n    var piece = slot.getAttribute(\'data-piece\');') >= 0 && js.indexOf('or.cells[i][0] === col') < 0, 'v12 트레이 슬롯은 상자 전체 인정 (셀 단위 빈 모서리 거부 제거)');
 ok(js.indexOf('function nearestTraySlotAt') >= 0 && js.indexOf('nearestTraySlotAt(e.clientX, e.clientY)') >= 0 && js.indexOf('TRAY_SLOT_GRAB_GAP = 18') >= 0, 'v12 슬롯 바로 바깥 빈틈도 가장 가까운 슬롯으로 (18px)');
@@ -2568,7 +2719,7 @@ ok(js.indexOf('if (!order.length) order = Object.keys(hs.solution).filter(functi
 ok(js.indexOf('var orderT = remaining.length ? remaining : originalHintOrder();') >= 0, 'v20 timeout — 트레이가 비어 있으면 originalHintOrder 순환');
 ok(js.indexOf("if (hs.status === 'unsolvable') {", js.indexOf('function doHint()')) > js.indexOf('if (quests.wallet.hint <= 0) {', js.indexOf('function doHint()')), 'v20 unsolvable 분기는 보유량 확인 뒤 · remaining 와 무관하게 원본 기준 1조각');
 ok(css.indexOf('.piece.ghost.hint {') >= 0 && /\.piece\.ghost\.hint \{[^}]*pointer-events: none; z-index: 40;/.test(css), 'v20 고스트 최상단 z-index 40 유지 (모든 조각 위)');
-ok(html.indexOf('?v=22') >= 0 && js.indexOf('version: 22,') >= 0, 'v22 캐시 ?v=22 · version 22');
+ok(html.indexOf('?v=23') >= 0 && js.indexOf('version: 23,') >= 0, 'v23 캐시 ?v=23 · version 23');
 
 /* v21 상점 볼륨 바(슬라이더) 다중 구매 */
 group('6i. v21 상점 힌트 볼륨 바 다중 구매');
@@ -2681,7 +2832,7 @@ ok(js.indexOf("note: '12조각 · 6×10 · 60칸 · Lv.1 튜토리얼 (1회 ★�
 ok(js.indexOf('<b>Lv.9 컬렉션</b> — 6×10') >= 0 && js.indexOf('<b>Lv.9 컬렉션</b> — 5×12') >= 0 && js.indexOf('<b>Lv.12 컬렉션</b> — 8×8') >= 0, 'v22 보드별 컬렉션 도움말(Lv.9 / Lv.9 / Lv.12)');
 ok(html.indexOf('6×10·5×12의 Lv.9</b>') >= 0 && html.indexOf('8×8 구멍의 Lv.12</b>') >= 0 && html.indexOf('Lv.9 컬렉션') >= 0, 'v22 index.html 도움말 — 보드별 컬렉션 레벨 안내');
 ok(html.indexOf('Lv.7~8(8×8 구멍은 Lv.9까지)은 1·5·10회') >= 0, 'v22 도움말 별 기준 — 6×10·5×12 Lv.7~8 / 8×8h Lv.7~9');
-ok(html.indexOf('?v=22') >= 0 && js.indexOf('version: 22,') >= 0 && js.indexOf('version: 22,\n    getState: getState,') >= 0, 'v22 캐시 ?v=22 · version 22');
+ok(html.indexOf('?v=23') >= 0 && js.indexOf('version: 23,') >= 0 && js.indexOf('version: 23,\n    getState: getState,') >= 0, 'v23 캐시 ?v=23 · version 23');
 
 /* ─────────────────────────────────────────── v11 정적 배선 끝 */
 

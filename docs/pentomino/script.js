@@ -1107,7 +1107,7 @@
     var floating = puzzle ? E.floatingPieces(puzzle, placements) : [];
     var hintCellsNow = (hintPiece && hintCellsFor(hintPiece)) ? hintCellsFor(hintPiece).slice() : null;
     return {
-      version: 22,
+      version: 23,
       screen: screen,
       gems: quests.gems,
       wallet: { candidates: quests.wallet.candidates, solve: quests.wallet.solve, hint: quests.wallet.hint },
@@ -2945,7 +2945,7 @@
 
   /* ── 공개 상태 (향후 온라인 대전 연동용) ─────────────── */
   window.PentominoGame = {
-    version: 22,
+    version: 23,
     getState: getState,
     getLevelList: function () { return boardLevelList(); },
     displayLevelOf: displayLevelOf,

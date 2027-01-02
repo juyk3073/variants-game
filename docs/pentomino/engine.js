@@ -1,4 +1,13 @@
-/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍) · v22: 보드별 레벨 목록
+/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍) · v22: 보드별 레벨 목록 · v23: 직사각형 우선 출제
+ *
+ *  · v23 직사각형 우선 출제(selectRegionCandidate):
+ *      - 빠진 조각 ≤ 6 (Lv.1~6): 빈칸(빠진 조각 칸)이 초점 — 한 덩어리이면서 바운딩 박스에 최대한 꽉 차게(직사각형에 가깝게).
+ *      - 빠진 조각 ≥ 7 (Lv.7~11): 고정 조각(기존 배치 도형)이 초점 — 한 덩어리·직사각형에 가깝게. 빈칸도 한 덩어리 유지.
+ *        (Lv.12 = 고정 0개 · 빠진 조각 12개는 빈 판 그대로 — 후보 1개)
+ *      - 지표: 채움률 fill = 초점 칸 수 ÷ 유효 바운딩 넓이(구멍 칸 제외) · 들쭉날쭉 둘레 excess = 둘레 − 2(w+h) · 종횡비 ratio
+ *      - 순서: ① 종횡비 ≤ 3 인 후보가 있으면 그 안에서(너무 길쭉한 막대 배제) ② 8×8h 중앙 구멍을 가로지르지 않는
+ *        (blockedIn=0) 후보가 있으면 그 안에서 ③ 유효 넓이 최소(=채움률 최대) → excess 최소 → ratio 최소 → mask 순.
+ *        상위 후보 묶음(채움률 −0.02 · excess +2 · ratio +0.01) 안에서 (level,puzzleId) 시드로 결정적 선택(다양성).
  *
  *  · v22 보드별 레벨 목록: 6×10 · 5×12 는 Lv.1~8 + 마지막 컬렉션(화면 표시 Lv.9 = 실제 레벨 12, 12조각 전부 빠짐),
  *      8×8h 는 Lv.1~12 그대로. 표시 번호는 levels() 목록의 1-based 순번(displayOf/actualOf), 옛 9·10·11 은 resolveLevel 이 8 로 폴백.
@@ -22,9 +31,9 @@
  *  · 레벨 = 빠진 조각 수(Lv.1~Lv.12). Lv.k 는 검증된 완전 해답 하나에서 조각 k개를 빼고
  *    나머지 12-k 개를 고정(잠금)한다 → 정답이 항상 최소 1개 존재.
  *  · 퍼즐 생성은 결정적이다: (boardId, level, puzzleId) → 항상 같은 해답·고정 조각·트레이 방향.
- *  · 빠진 조각(빈칸) 선택 v2: k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
- *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 max(w,h)/min(w,h) 최소 →
- *    밀도 최대 → 외곽 둘레 최소) 점수화한 상위 후보 중에서 (level, puzzleId) 시드로 결정적으로 고른다.
+ *  · 빠진 조각(빈칸) 선택 v2(과거): k개 빠진 조각은 항상 변(상하좌우)으로 이어진 한 덩어리(연결 컴포넌트 1개)
+ *    이고, 빈칸 5k칸의 바운딩 박스가 정사각형에 가장 가깝도록(종횡비 최소 → 밀도 최대 → 둘레 최소) 고르던 방식.
+ *    → v23 에서는 '직사각형에 꽉 찬 정도(채움률)' 우선으로 대체됐고, 빈칸 한 덩어리 조건은 그대로 유지한다.
  *  · 배치 판정 (v5 UI 기준): 보드 안이면 어디에나 내려놓는다(placeAny — clampToBoard 후 배치).
  *    겹치지 않는 자리면 바닥(placed), 고정 조각·다른 조각과 겹치면 위 층(floating)에 얹힌다.
  *    엄격 배치 canPlace / place 와 자유 배치 placeFree(v3 호환)는 호환용 API로 남아 있고, 겹침 검사
@@ -385,7 +394,9 @@
       return comps;
     }
 
-    /* 빈칸 칸 목록 → 바운딩 박스 w×h · 종횡비 max/min · 밀도(칸 수 ÷ 넓이) · 외곽 둘레 · 연결 컴포넌트 수 */
+    /* 빈칸 칸 목록 → 바운딩 박스 w×h · 종횡비 max/min · 밀도(칸 수 ÷ 넓이) · 외곽 둘레 · 연결 컴포넌트 수
+     *   v23 추가: blockedIn(바운딩 박스 안 구멍 칸 수) · effectiveArea(w*h − blockedIn) ·
+     *              fill(칸 수 ÷ effectiveArea = 1 이면 빈틈없는 직사각형) · excess(둘레 − 2(w+h), 직사각형 대비 들쭉날쭉함) */
     function holeMetrics(cells) {
       var minX = cols, maxX = -1, minY = rows, maxY = -1, set = {}, i;
       for (i = 0; i < cells.length; i++) {
@@ -397,6 +408,7 @@
         if (y > maxY) maxY = y;
       }
       var w = maxX - minX + 1, h = maxY - minY + 1;
+      if (maxX < 0) { w = 0; h = 0; }
       var perimeter = 0;
       for (i = 0; i < cells.length; i++) {
         var cc = cells[i], cx = cc % cols, cy = Math.floor(cc / cols);
@@ -405,11 +417,20 @@
         if (cy === 0 || !set[cc - cols]) perimeter++;
         if (cy === rows - 1 || !set[cc + cols]) perimeter++;
       }
+      var blockedIn = 0;
+      for (i = 0; i < blocked.length; i++) {
+        var bx = blocked[i] % cols, by = Math.floor(blocked[i] / cols);
+        if (bx >= minX && bx <= maxX && by >= minY && by <= maxY) blockedIn++;
+      }
+      var effectiveArea = w * h - blockedIn;
       var longSide = Math.max(w, h), shortSide = Math.min(w, h);
       return {
-        w: w, h: h, area: w * h,
-        ratio: longSide / shortSide,               // 1.0 = 정사각형에 가장 가까움
-        density: cells.length / (w * h),           // 바운딩 박스 밀도
+        w: w, h: h, area: w * h, blockedIn: blockedIn, effectiveArea: effectiveArea,
+        crossesHole: blockedIn > 0,
+        fill: effectiveArea > 0 ? cells.length / effectiveArea : 0,
+        excess: perimeter - 2 * (w + h),
+        ratio: shortSide > 0 ? longSide / shortSide : 0,               // 1.0 = 정사각형에 가장 가까움
+        density: w * h ? cells.length / (w * h) : 0,                   // 바운딩 박스 밀도 (구멍 칸 포함)
         perimeter: perimeter,                      // 빈칸 외곽선 길이(꼬리·띠 억제)
         components: holeComponentCount(cells)
       };
@@ -435,30 +456,73 @@
       return out;
     }
 
-    /* 정렬: ① 종횡비 최소(정사각형) → ② 밀도 최대 → ③ 외곽 둘레 최소 → ④ 마스크 순(결정적) */
+    /* 정렬: ① 유효 넓이 최소(=채움률 최대) → ② excess(들쭉날쭉 둘레) 최소 → ③ 종횡비 최소 → ④ 마스크 순(결정적) */
     function compareHoleCandidates(a, b) {
       var ma = a.metrics, mb = b.metrics;
-      if (ma.ratio !== mb.ratio) return ma.ratio - mb.ratio;
-      if (ma.density !== mb.density) return mb.density - ma.density;
-      if (ma.perimeter !== mb.perimeter) return ma.perimeter - mb.perimeter;
+      if (ma.effectiveArea !== mb.effectiveArea) return ma.effectiveArea - mb.effectiveArea;
+      if (ma.excess !== mb.excess) return ma.excess - mb.excess;
+      var la = Math.max(ma.w, ma.h), sa = Math.min(ma.w, ma.h);
+      var lb = Math.max(mb.w, mb.h), sb = Math.min(mb.w, mb.h);
+      if (la * sb !== lb * sa) return la * sb - lb * sa;
       return a.mask - b.mask;
     }
 
-    var HOLE_POOL_PERIMETER_SLACK = 2;   // 상위 후보 묶음에 넣는 둘레 여유(칸)
+    var RECT_MAX_ASPECT = 3;             // 너무 길쭉한 막대(1×5 I 등) 배제 — 이 비율 이하 후보가 있으면 그 안에서만 고른다
+    var RECT_POOL_FILL_SLACK = 0.02;     // 상위 후보 묶음 채움률 여유
+    var RECT_POOL_EXCESS_SLACK = 2;      // 상위 후보 묶음 둘레 여유(칸)
+    var RECT_POOL_RATIO_SLACK = 0.01;    // 상위 후보 묶음 종횡비 여유
 
-    /* 상위권 후보(종횡비·밀도가 최적과 같고 둘레가 최적+2 이하) 중에서 rnd 로 결정적 선택 */
-    function selectMissingCandidate(cands, rnd) {
-      cands.sort(compareHoleCandidates);
-      var best = cands[0].metrics;
-      var pool = cands.filter(function (c) {
+    /* v23 선택: 후보군에서 ① 종횡비 ≤ 3 → ② 8×8h 중앙 구멍을 가로지르지 않는(blockedIn=0) 후보 우선,
+     *   그 안에서 채움률 최대·excess 최소·종횡비 최소 순으로 정렬한 뒤
+     *   상위 후보 묶음(채움률 −0.02 · excess +2 · ratio +0.01) 안에서 rnd 로 결정적으로 고른다. */
+    function selectRegionCandidate(cands, rnd) {
+      var pool = cands.filter(function (c) { return c.metrics.ratio <= RECT_MAX_ASPECT + 1e-9; });
+      if (!pool.length) pool = cands.slice();
+      var noCross = pool.filter(function (c) { return !c.metrics.crossesHole; });
+      if (noCross.length) pool = noCross;
+      pool.sort(compareHoleCandidates);
+      var best = pool[0].metrics;
+      var top = pool.filter(function (c) {
         var m = c.metrics;
-        return m.ratio === best.ratio &&
-          m.density >= best.density - 1e-9 &&
-          m.perimeter <= best.perimeter + HOLE_POOL_PERIMETER_SLACK;
+        return m.fill >= best.fill - RECT_POOL_FILL_SLACK - 1e-9 &&
+          m.excess <= best.excess + RECT_POOL_EXCESS_SLACK &&
+          m.ratio <= best.ratio + RECT_POOL_RATIO_SLACK;
       });
-      var pick = Math.floor(rnd() * pool.length);
-      if (pick >= pool.length) pick = pool.length - 1;
-      return pool[pick];
+      var pick = Math.floor(rnd() * top.length);
+      if (pick >= top.length) pick = top.length - 1;
+      return top[pick];
+    }
+
+    /* ── 고정 조각 후보 (v23 · Lv.7~11) ─────────────────────
+     *   초점 = 기존 배치 도형(고정 조각 12-lv 개). 고정 칸이 한 덩어리이고 빈칸도 한 덩어리인 조합만.
+     *   후보 형식은 holeCandidates 와 같다(mask · names = 빠질 조각 · cells = 초점 칸 · metrics). */
+    function lockedCandidates(sol, lv) {
+      var lockedCount = PIECES.length - lv;
+      var out = [];
+      var playable = [];
+      for (var pc = 0; pc < gridCells; pc++) if (!blockedSet[pc]) playable.push(pc);
+      function add(lockMask, cells) {
+        var m = holeMetrics(cells);
+        if (m.components !== 1) return;                 // 고정 칸 한 덩어리
+        var missMask = 0, names = [], holeCells = [], i;
+        for (i = 0; i < PIECES.length; i++) {
+          if (!(lockMask & (1 << i))) {
+            missMask |= (1 << i);
+            names.push(PIECES[i]);
+            holeCells = holeCells.concat(sol[PIECES[i]]);
+          }
+        }
+        if (holeComponentCount(holeCells) !== 1) return; // 빈칸도 쪼개지지 않게
+        out.push({ mask: missMask, names: names, cells: cells.slice().sort(function (a, b) { return a - b; }), metrics: m });
+      }
+      function walk(start, left, lockMask, cells) {
+        if (left === 0) { add(lockMask, cells); return; }
+        for (var i = start; i <= PIECES.length - left; i++) {
+          walk(i + 1, left - 1, lockMask | (1 << i), cells.concat(sol[PIECES[i]]));
+        }
+      }
+      walk(0, lockedCount, 0, []);
+      return out;
     }
 
     /* ── 퍼즐 생성 (결정적) ──────────────────────────────── */
@@ -471,11 +535,19 @@
       var sol = bank[si];
       var rnd = mulberry32(hashSeed(lv, pid));
 
-      /* 빠질 조각 k개 결정 (v2) — 한 덩어리로 이어지고 정사각형에 가까운 빈칸을 만드는 조합 중
-       * 상위권 후보에서 시드로 결정적 선택. (조각 간 인접 그래프가 연결돼 있어 k=1..12 모두 후보가 있다) */
-      var holeCands = holeCandidates(sol, lv);
-      if (!holeCands.length) throw new Error('빈칸 후보 없음: ' + boardId + ' L' + lv + ' 해답 ' + si);
-      var chosenHole = selectMissingCandidate(holeCands, rnd);
+      /* v23: 빠진 조각 ≤ 6(Lv.1~6) → 빈칸을 직사각형에 가깝게,
+       *      빠진 조각 ≥ 7(Lv.7~11) → 고정 조각(기존 배치 도형)을 직사각형에 가깝게.
+       *      Lv.12(고정 0 · 빠진 조각 12)는 빈 판 그대로 후보 1개. */
+      var useLockedFocus = lv >= 7 && lv < PIECES.length;
+      var regionCands;
+      if (useLockedFocus) {
+        regionCands = lockedCandidates(sol, lv);
+        if (!regionCands.length) throw new Error('고정 조각 후보 없음: ' + boardId + ' L' + lv + ' 해답 ' + si);
+      } else {
+        regionCands = holeCandidates(sol, lv);
+        if (!regionCands.length) throw new Error('빈칸 후보 없음: ' + boardId + ' L' + lv + ' 해답 ' + si);
+      }
+      var chosenHole = selectRegionCandidate(regionCands, rnd);
       var missingSet = {}, missing = [];
       chosenHole.names.forEach(function (p) { missingSet[p] = true; missing.push(p); });
 
