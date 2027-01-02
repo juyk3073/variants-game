@@ -1,4 +1,8 @@
-/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍) · v22: 보드별 레벨 목록 · v23: 직사각형 우선 출제
+/* 펜토미노 — engine.js · 순수 규칙 엔진 (DOM·소리와 무관) — v10: 3개 보드(6×10 · 5×12 · 8×8 가운데 2×2 구멍) · v22: 보드별 레벨 목록 · v23: 직사각형 우선 출제 · v24: 3보드 레벨 통일(Lv.1~8 + 컬렉션 Lv.9)
+ *
+ *  · v24 3보드 레벨 통일: 8×8h 도 6×10·5×12 와 똑같이 Lv.9~11(빠진 조각 9·10·11)을 빼고
+ *      levels = [1..8, 12] (화면 표시 Lv.1~8 + Lv.9 컬렉션 = 실제 레벨 12 · 12조각 전부 빠진 빈 판).
+ *      최대 별 = 9레벨 × 3 = 27 → 3보드 합계 81. 옛 8×8h 9·10·11 은 resolveLevel 이 8 로 폴백.
  *
  *  · v23 직사각형 우선 출제(selectRegionCandidate):
  *      - 빠진 조각 ≤ 6 (Lv.1~6): 빈칸(빠진 조각 칸)이 초점 — 한 덩어리이면서 바운딩 박스에 최대한 꽉 차게(직사각형에 가깝게).
@@ -9,9 +13,10 @@
  *        (blockedIn=0) 후보가 있으면 그 안에서 ③ 유효 넓이 최소(=채움률 최대) → excess 최소 → ratio 최소 → mask 순.
  *        상위 후보 묶음(채움률 −0.02 · excess +2 · ratio +0.01) 안에서 (level,puzzleId) 시드로 결정적 선택(다양성).
  *
- *  · v22 보드별 레벨 목록: 6×10 · 5×12 는 Lv.1~8 + 마지막 컬렉션(화면 표시 Lv.9 = 실제 레벨 12, 12조각 전부 빠짐),
- *      8×8h 는 Lv.1~12 그대로. 표시 번호는 levels() 목록의 1-based 순번(displayOf/actualOf), 옛 9·10·11 은 resolveLevel 이 8 로 폴백.
- *      최대 별 = 레벨 수 × 3 → 6×10 27 · 5×12 27 · 8×8h 36 · 전체 90.
+ *  · v22/v24 보드별 레벨 목록: 3보드 모두 Lv.1~8 + 마지막 컬렉션(화면 표시 Lv.9 = 실제 레벨 12, 12조각 전부 빠짐).
+ *      (v22 에서 6×10·5×12 만 먼저 통일했고, v24 에서 8×8h 도 같은 목록으로 맞췄다.)
+ *      표시 번호는 levels() 목록의 1-based 순번(displayOf/actualOf), 옛 9·10·11 은 resolveLevel 이 8 로 폴백.
+ *      최대 별 = 레벨 수 × 3 → 6×10 27 · 5×12 27 · 8×8h 27 · 전체 81.
  *
  *  · v10 보드 3종: 같은 엔진이 보드 설정(BOARD_CONFIGS)으로 3가지 모양을 지원한다.
  *      - '6x10' : 가로 6열 × 세로 10행 = 60칸 (v1~v9 클래식 · 고유 해답 2,339개 · D2 4대칭)
@@ -92,12 +97,12 @@
    *   total: 대칭 정규화 고유 해답 수 (전수 탐색 검산값 — tests/pentomino-engine.test.js 가 다시 센다)
    *   sym  : D2 = 4대칭(직사각형), D4 = 8대칭(정사각형) */
   var BOARD_CONFIGS = [
-    /* v22 levels: 그 보드에서 실제로 노출하는 레벨(빠진 조각 수 = 실제 레벨). 6×10·5×12 는 Lv.9~11 제거,
+    /* v22/v24 levels: 그 보드에서 실제로 노출하는 레벨(빠진 조각 수 = 실제 레벨). 3보드 모두 Lv.9~11 제거,
      *   대신 마지막 자리(화면 표시 Lv.9)가 실제 레벨 12(12조각 전부 빠진 컬렉션 챌린지)다.
-     *   8×8h 는 Lv.1~12 그대로(화면 표시 Lv.12 = 실제 12). */
+     *   (v22: 6×10·5×12 먼저 적용 · v24: 8×8h 도 동일하게) */
     { id: '6x10', label: '6×10 클래식', short: '6×10', cols: 6, rows: 10, blocked: [], sym: 'D2', total: 2339, bankVar: 'PENTOMINO_SOLUTIONS', levels: [1, 2, 3, 4, 5, 6, 7, 8, 12] },
     { id: '5x12', label: '5×12 세로', short: '5×12', cols: 5, rows: 12, blocked: [], sym: 'D2', total: 1010, bankVar: 'PENTOMINO_SOLUTIONS_5X12', levels: [1, 2, 3, 4, 5, 6, 7, 8, 12] },
-    { id: '8x8h', label: '8×8 가운데 구멍', short: '8×8 구멍', cols: 8, rows: 8, blocked: [27, 28, 35, 36], sym: 'D4', total: 65, bankVar: 'PENTOMINO_SOLUTIONS_8X8H', levels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }
+    { id: '8x8h', label: '8×8 가운데 구멍', short: '8×8 구멍', cols: 8, rows: 8, blocked: [27, 28, 35, 36], sym: 'D4', total: 65, bankVar: 'PENTOMINO_SOLUTIONS_8X8H', levels: [1, 2, 3, 4, 5, 6, 7, 8, 12] }
   ];
   var BOARD_IDS = BOARD_CONFIGS.map(function (c) { return c.id; });
 
@@ -1438,12 +1443,12 @@
     }
 
     /* ── v22 보드별 레벨 목록 · 표시 번호 매핑 ───────────────
-     *   levels()      : 이 보드의 실제 레벨 목록 (6×10·5×12 [1..8,12] · 8×8h [1..12])
-     *   displayOf(lv) : 실제 레벨 → 화면 표시 번호 (6×10·5×12 의 12 → 9, 8×8h 는 그대로). 없는 레벨이면 0
-     *   actualOf(n)   : 화면 표시 번호 → 실제 레벨 (6×10·5×12 의 9 → 12). 범위 밖이면 null
-     *   resolveLevel  : 6×10·5×12 에 옛 저장·URL 의 9/10/11 이 남아 있으면 안전하게 8 로 폴백(목록 밖은 이전 유효 레벨)
-     *   nextLevel     : 이 보드의 다음 레벨(실제). 6×10·5×12 8 → 12(표시 Lv.9) · 8×8h 8 → 9. 마지막이면 null
-     *   maxStars()    : 이 보드의 최대 별 = 레벨 수 × 3 (27 / 27 / 36) */
+     *   levels()      : 이 보드의 실제 레벨 목록 (v24: 3보드 모두 [1..8,12])
+     *   displayOf(lv) : 실제 레벨 → 화면 표시 번호 (3보드 모두 12 → 9). 없는 레벨이면 0
+     *   actualOf(n)   : 화면 표시 번호 → 실제 레벨 (3보드 모두 9 → 12). 범위 밖이면 null
+     *   resolveLevel  : 옛 저장·URL 의 9/10/11 이 남아 있으면 안전하게 8 로 폴백(목록 밖은 이전 유효 레벨)
+     *   nextLevel     : 이 보드의 다음 레벨(실제). 3보드 모두 8 → 12(표시 Lv.9). 마지막이면 null
+     *   maxStars()    : 이 보드의 최대 별 = 레벨 수 × 3 (27 / 27 / 27) */
     function levels() { return levelsList.slice(); }
     function levelCount() { return levelsList.length; }
     function maxStars() { return levelsList.length * 3; }
